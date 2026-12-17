@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>RecFrame — 按一下快捷键录屏的 Windows 小工具</title>
+  <meta name="description" content="RecFrame 是一个常驻托盘、按一下快捷键就能录屏的 Windows 小工具：MP4 自动保存到你选的文件夹。目前处于 V0.1 开发阶段。">
+  <meta name="author" content="sysyqy">
+  <meta name="robots" content="index,follow">
+  <meta name="theme-color" content="#f3f0ea">
+  <link rel="canonical" href="https://sysyqy.github.io/recframe/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RecFrame">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="RecFrame — 按一下快捷键录屏的 Windows 小工具">
+  <meta property="og:description" content="按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。V0.1 开发中。">
+  <meta property="og:url" content="https://sysyqy.github.io/recframe/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="RecFrame — 按一下快捷键录屏的 Windows 小工具">
+  <meta name="twitter:description" content="按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。V0.1 开发中。">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "RecFrame",
+    "url": "https://sysyqy.github.io/recframe/",
+    "description": "按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10 (2004 or later), x64",
+    "inLanguage": "zh-CN",
+    "author": {
+      "@type": "Person",
+      "name": "sysyqy",
+      "url": "https://sysyqy.github.io/"
+    }
+  }
+  </script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到正文</a>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top" aria-label="RecFrame 首页">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-name">RecFrame</span>
+    </a>
+    <nav class="nav" aria-label="页面导航">
+      <a href="#features">计划中的功能</a>
+      <a href="#log">开发日志</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <section class="hero" id="top">
+    <p class="eyebrow reveal" style="--d: 40ms">Windows 录屏小工具</p>
+    <h1 class="hero-title reveal" style="--d: 100ms">RecFrame</h1>
+    <p class="tagline reveal" style="--d: 180ms">按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。</p>
+    <p class="hero-text reveal" style="--d: 250ms">常驻系统托盘，启动后只等一个快捷键。默认录鼠标所在的显示器，系统声音一起收进来，麦克风默认不录。没有剪辑、云盘、账号和广告。</p>
+
+    <div class="status reveal" style="--d: 320ms" role="status">
+      <div class="status-main">
+        <p class="status-label"><span class="status-dot" aria-hidden="true"></span>当前状态</p>
+        <p class="status-value">V0.1 开发中，尚未发布</p>
+      </div>
+      <p class="status-note">Windows 开发版已经把录制主链路跑通：按 <kbd>PrtSc</kbd> 开始和结束，屏幕画面和系统声音写进一个可播放的 MP4（H.264 + AAC）。暂停与继续、设置界面、倒计时、录制边框和窗口 / 区域选择还在做；目前没有安装包，也不提供下载。</p>
+    </div>
+  </section>
+
+  <section class="section" id="features" aria-labelledby="features-title">
+    <header class="section-head">
+      <p class="section-kicker">计划中的功能</p>
+      <h2 class="section-title" id="features-title">V0.1 打算做成什么样</h2>
+      <p class="section-intro">下面写的是设计目标，不是已经交付的功能清单。标了「默认」的取值，之后都能在设置里修改。</p>
+    </header>
+
+    <div class="spec-grid">
+      <section class="spec-group">
+        <div class="spec-head">
+          <span class="spec-no" aria-hidden="true">01</span>
+          <h3>录制控制</h3>
+        </div>
+        <ul class="spec-list">
+          <li>默认 <strong>PrtSc</strong> 开始或结束录制，<strong>Shift + PrtSc</strong> 暂停或继续；快捷键可以在设置里修改，被系统或其他软件占用时明确显示未注册。</li>
+          <li>默认录制鼠标所在的显示器；可以改成每次询问，或沿用上一次选过的目标。</li>
+          <li>窗口与区域也能作为录制目标。</li>
+          <li>开始前倒计时默认关闭，可选 3 秒或 5 秒。</li>
+        </ul>
+      </section>
+
+      <section class="spec-group">
+        <div class="spec-head">
+          <span class="spec-no" aria-hidden="true">02</span>
+          <h3>画面与声音</h3>
+        </div>
+        <ul class="spec-list">
+          <li>默认 60 FPS；可选 30、60、120、240 FPS 或跟随显示器刷新率。设备或编码器达不到所选参数时，显示实际结果或给出提示，不把选项当成性能保证。</li>
+          <li>分辨率默认原生，可选 720p、1080p、1440p、2160p 或自定义宽高上限，缩放时保持宽高比。</li>
+          <li>系统声音默认开启，麦克风默认关闭；两者分开控制，麦克风可以选择设备。</li>
+        </ul>
+      </section>
+
+      <section class="spec-group">
+        <div class="spec-head">
+          <span class="spec-no" aria-hidden="true">03</span>
+          <h3>边框与保存</h3>
+        </div>
+        <ul class="spec-list">
+          <li>录制中显示相机监看风格的 REC 边框和控制条，进入、暂停、恢复、结束各有状态，可被下一次按键打断，并遵循系统的「减少动态效果」设置。</li>
+          <li>边框和控制条默认不写进视频，设置里可以分别打开；无法可靠排除时隐藏边框，只保留托盘里的录制状态。</li>
+          <li>默认保存到 <code>C:\Recording</code>，文件名是 <code>record_YYYYMMDD_HHMMSS.mp4</code>；停止后自动封装落盘，不弹「另存为」。临时文件单独放在 Cache 文件夹，只清理 RecFrame 自己的。</li>
+          <li>没有写入权限、磁盘空间不足或异常退出时给出明确结果，并尽量保留可播放的部分。</li>
+        </ul>
+      </section>
+
+      <section class="spec-group">
+        <div class="spec-head">
+          <span class="spec-no" aria-hidden="true">04</span>
+          <h3>待机与平台</h3>
+        </div>
+        <ul class="spec-list">
+          <li>待机时不采集屏幕、不持有编码器会话；停止后释放采集帧、编码器、音频会话、图形上下文和临时缓冲。</li>
+          <li>「修剪 RecFrame 闲置内存」默认关闭，只处理 RecFrame 自己的进程，在录制与文件收尾完成后运行，不申请管理员权限，也不当成系统内存加速。</li>
+          <li>V0.1 只做 Windows 10 2004 及以上的 64 位版本；macOS、Linux 和 Windows 7 之后单独评估。</li>
+        </ul>
+      </section>
+    </div>
+
+    <p class="spec-footnote">帧率、CPU 与内存占用、启动速度和安装包体积都还没有在目标机型上实测，所以这里、README 和发行说明里都不写这些数字。</p>
+  </section>
+
+  <section class="section" id="log" aria-labelledby="log-title">
+    <header class="section-head">
+      <p class="section-kicker">开发日志</p>
+      <h2 class="section-title" id="log-title">版本与记要</h2>
+    </header>
+
+    <div class="release">
+      <header class="release-head">
+        <div class="release-id">
+          <span class="release-ver">v0.1</span>
+          <span class="release-badge">开发中</span>
+        </div>
+        <time class="release-date" datetime="2026-12-17">2026-12-17</time>
+      </header>
+
+      <details class="entry" open>
+        <summary class="entry-summary">
+          <span class="entry-type">设计</span>
+          <span class="entry-title">V0.1 设计方案</span>
+          <span class="entry-hint">录屏时哪些事该默认做好</span>
+          <span class="entry-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="entry-body">
+          <p class="entry-lead">先定默认操作和平台边界，把「按一下就能录、录完自己存好」写清楚；内存与帧率表现，等程序跑稳并实测之后再说。</p>
+
+          <h3>先把范围定小</h3>
+          <p>V0.1 只做 Windows 10 2004 及以上的 64 位版本，先把录制、保存和异常收尾做稳。macOS、Linux 之后分别接入自己的原生采集接口，Windows 7 是否支持单独评估，都不在 V0.1 的承诺里。</p>
+
+          <h3>默认流程</h3>
+          <p>登录后常驻托盘，启动时只监听快捷键，不自动开始录制。默认按 <code>PrtSc</code> 开始或结束、<code>Shift + PrtSc</code> 暂停或继续；录鼠标所在的显示器，60 FPS，系统声音开启、麦克风关闭，不倒计时。成片存到 <code>C:\Recording</code>，文件名是 <code>record_YYYYMMDD_HHMMSS.mp4</code>，停止后自动封装落盘，不弹「另存为」。</p>
+
+          <h3>边框不写进成片</h3>
+          <p>录制中显示相机监看风格的 REC 边框，暂停时换成另一种状态；边框、控制条默认不录入视频，设置里可以分别打开。Windows 上优先尝试用 <code>WDA_EXCLUDEFROMCAPTURE</code> 把提示窗排除在采集之外；它从 Windows 10 2004 起受支持，但不是防截屏保证，无法确认排除时会隐藏边框，只保留托盘状态。</p>
+
+          <h3>待机少做事，录完释放自己的资源</h3>
+          <p>待机时不采集屏幕、不持有编码器会话；停止后释放采集帧、编码器、音频会话、图形上下文和临时缓冲。「修剪 RecFrame 闲置内存」默认关闭，只处理 RecFrame 自己的进程，不申请管理员权限，也不宣传成系统内存加速。</p>
+
+          <h3>哪些数字现在还不能写</h3>
+          <p>帧率、CPU 与内存占用、启动时间、安装包体积都还没有在目标机型上实测，所以页面、README 和发行说明都不写这些结论；高帧率是可选上限，不是每台电脑都能达到的保证。设计时参考了 WCap 的取舍，不复制它的代码或资源。</p>
+        </div>
+      </details>
+
+      <footer class="release-foot">之后每完成一版，会在这里补一条对应的日志。</footer>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer-row">
+      <p>RecFrame 是暂用名，正式公开前会再查重。仓库目前私有，稳定后按 GPL-3.0 公开源码与发行包。</p>
+      <p><a href="https://sysyqy.github.io/">sysyqy</a></p>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
