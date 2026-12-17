@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>RecFrame — 按一下快捷键录屏的 Windows 小工具</title>
-  <meta name="description" content="RecFrame 是一个常驻托盘、按一下快捷键就能录屏的 Windows 小工具：MP4 自动保存到你选的文件夹。目前处于 V0.1 开发阶段。">
+  <meta name="description" content="RecFrame 是一个常驻托盘、按一下快捷键就能录屏的 Windows 小工具：MP4 自动保存到你选的文件夹。v0.1.0 已发布，支持 Windows 10 2004 及以上 x64，GPL-3.0。">
   <meta name="author" content="sysyqy">
   <meta name="robots" content="index,follow">
   <meta name="theme-color" content="#f3f0ea">
@@ -14,11 +14,11 @@
   <meta property="og:site_name" content="RecFrame">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:title" content="RecFrame — 按一下快捷键录屏的 Windows 小工具">
-  <meta property="og:description" content="按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。V0.1 开发中。">
+  <meta property="og:description" content="按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。v0.1.0 已发布。">
   <meta property="og:url" content="https://sysyqy.github.io/recframe/">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="RecFrame — 按一下快捷键录屏的 Windows 小工具">
-  <meta name="twitter:description" content="按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。V0.1 开发中。">
+  <meta name="twitter:description" content="按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。v0.1.0 已发布。">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script type="application/ld+json">
@@ -30,6 +30,9 @@
     "description": "按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Windows 10 (2004 or later), x64",
+    "softwareVersion": "0.1.0",
+    "downloadUrl": "https://github.com/sysyqy/recframe/releases/tag/v0.1.0",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
     "inLanguage": "zh-CN",
     "author": {
       "@type": "Person",
@@ -49,7 +52,8 @@
       <span class="brand-name">RecFrame</span>
     </a>
     <nav class="nav" aria-label="页面导航">
-      <a href="#features">计划中的功能</a>
+      <a href="#features">功能</a>
+      <a href="#baseline">实测</a>
       <a href="#log">开发日志</a>
     </nav>
   </div>
@@ -57,25 +61,31 @@
 
 <main id="main" class="wrap">
   <section class="hero" id="top">
-    <p class="eyebrow reveal" style="--d: 40ms">Windows 录屏小工具</p>
+    <p class="eyebrow reveal" style="--d: 40ms">Windows 录屏小工具 · v0.1.0</p>
     <h1 class="hero-title reveal" style="--d: 100ms">RecFrame</h1>
     <p class="tagline reveal" style="--d: 180ms">按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。</p>
     <p class="hero-text reveal" style="--d: 250ms">常驻系统托盘，启动后只等一个快捷键。默认录鼠标所在的显示器，系统声音一起收进来，麦克风默认不录。没有剪辑、云盘、账号和广告。</p>
 
-    <div class="status reveal" style="--d: 320ms" role="status">
+    <div class="actions reveal" style="--d: 300ms">
+      <a class="btn btn-primary" href="https://github.com/sysyqy/recframe/releases/tag/v0.1.0">下载 v0.1.0（Windows x64）</a>
+      <a class="btn" href="https://github.com/sysyqy/recframe">GitHub 仓库</a>
+      <span class="actions-note">GPL-3.0 · 便携 zip，解压即用</span>
+    </div>
+
+    <div class="status reveal" style="--d: 360ms" role="status">
       <div class="status-main">
         <p class="status-label"><span class="status-dot" aria-hidden="true"></span>当前状态</p>
-        <p class="status-value">V0.1 开发中，尚未发布</p>
+        <p class="status-value">v0.1.0 已发布</p>
       </div>
-      <p class="status-note">Windows 开发版已经把录制主链路跑通：按 <kbd>PrtSc</kbd> 开始和结束，屏幕画面和系统声音写进一个可播放的 MP4（H.264 + AAC）。暂停与继续、设置界面、倒计时、录制边框和窗口 / 区域选择还在做；目前没有安装包，也不提供下载。</p>
+      <p class="status-note">2026-12-17 发布第一个可用版本：Windows 10 2004 及以上（x64）的便携包，解压运行 <code>recframe.exe</code> 即可。第一次运行会待在托盘，并默认开启登录后启动（可在设置里关掉）。暂时没有安装程序，也没有放截图，页面只写实际测过的内容。</p>
     </div>
   </section>
 
   <section class="section" id="features" aria-labelledby="features-title">
     <header class="section-head">
-      <p class="section-kicker">计划中的功能</p>
-      <h2 class="section-title" id="features-title">V0.1 打算做成什么样</h2>
-      <p class="section-intro">下面写的是设计目标，不是已经交付的功能清单。标了「默认」的取值，之后都能在设置里修改。</p>
+      <p class="section-kicker">V0.1.0 已实现</p>
+      <h2 class="section-title" id="features-title">已经能做什么</h2>
+      <p class="section-intro">下面这些都在 v0.1.0 里，并已在本机逐条验收；没有实测到的部分写在「实测与限制」里。</p>
     </header>
 
     <div class="spec-grid">
@@ -85,10 +95,9 @@
           <h3>录制控制</h3>
         </div>
         <ul class="spec-list">
-          <li>默认 <strong>PrtSc</strong> 开始或结束录制，<strong>Shift + PrtSc</strong> 暂停或继续；快捷键可以在设置里修改，被系统或其他软件占用时明确显示未注册。</li>
-          <li>默认录制鼠标所在的显示器；可以改成每次询问，或沿用上一次选过的目标。</li>
-          <li>窗口与区域也能作为录制目标。</li>
-          <li>开始前倒计时默认关闭，可选 3 秒或 5 秒。</li>
+          <li>常驻托盘。默认 <strong>PrtSc</strong> 开始或结束录制，<strong>Shift + PrtSc</strong> 暂停或继续；快捷键可以在设置里修改，被系统或其他软件占用时明确提示未注册，并允许换一个组合。</li>
+          <li>默认录制鼠标所在的显示器；可以改成每次询问（列出显示器和可见窗口，也可以框选屏幕区域），或沿用上次目标。</li>
+          <li>开始前倒计时默认关闭，可选 3 秒或 5 秒；倒计时和启动过程中再按一次开始键即可取消或立即结束。</li>
         </ul>
       </section>
 
@@ -98,9 +107,9 @@
           <h3>画面与声音</h3>
         </div>
         <ul class="spec-list">
-          <li>默认 60 FPS；可选 30、60、120、240 FPS 或跟随显示器刷新率。设备或编码器达不到所选参数时，显示实际结果或给出提示，不把选项当成性能保证。</li>
-          <li>分辨率默认原生，可选 720p、1080p、1440p、2160p 或自定义宽高上限，缩放时保持宽高比。</li>
-          <li>系统声音默认开启，麦克风默认关闭；两者分开控制，麦克风可以选择设备。</li>
+          <li>帧率可选 30、60、120、240 FPS 或跟随显示器刷新率，默认 60 FPS；达不到请求值时，保存后的通知和验收输出会给出实际帧率。</li>
+          <li>分辨率默认原生，可选 720p、1080p、1440p、2160p 或自定义宽高上限；只缩小不放大，保持宽高比，宽高取偶数。</li>
+          <li>系统声音默认开启，麦克风默认关闭；两者分开控制，麦克风可以选择设备，两路在录制时混成一条 AAC 音轨。</li>
         </ul>
       </section>
 
@@ -110,27 +119,68 @@
           <h3>边框与保存</h3>
         </div>
         <ul class="spec-list">
-          <li>录制中显示相机监看风格的 REC 边框和控制条，进入、暂停、恢复、结束各有状态，可被下一次按键打断，并遵循系统的「减少动态效果」设置。</li>
-          <li>边框和控制条默认不写进视频，设置里可以分别打开；无法可靠排除时隐藏边框，只保留托盘里的录制状态。</li>
-          <li>默认保存到 <code>C:\Recording</code>，文件名是 <code>record_YYYYMMDD_HHMMSS.mp4</code>；停止后自动封装落盘，不弹「另存为」。临时文件单独放在 Cache 文件夹，只清理 RecFrame 自己的。</li>
-          <li>没有写入权限、磁盘空间不足或异常退出时给出明确结果，并尽量保留可播放的部分。</li>
+          <li>录制中显示相机监看风格的 REC 边框、控制条和计时，进入、暂停、继续、结束各有状态，可被下一次按键打断，并遵循系统的「减少动态效果」设置。</li>
+          <li>边框和控制条默认不写进视频，用 <code>WDA_EXCLUDEFROMCAPTURE</code> 排除在采集之外；排除失败时自动隐藏对应元素。设置里可以分别把边框、控制条录入视频。</li>
+          <li>默认保存到 <code>C:\Recording</code>，文件名是 <code>record_YYYYMMDD_HHMMSS.mp4</code>；停止后自动封装落盘，不弹「另存为」。默认目录不可写时改用 <code>%LOCALAPPDATA%\RecFrame\Recording</code> 并提示。</li>
+          <li>磁盘剩余空间不足 64 MB 时提前收尾并保留可播放部分；写入失败、保存目录没有权限、系统睡眠和关机注销时都会收尾并给出结果。</li>
         </ul>
       </section>
 
       <section class="spec-group">
         <div class="spec-head">
           <span class="spec-no" aria-hidden="true">04</span>
-          <h3>待机与平台</h3>
+          <h3>资源与平台</h3>
         </div>
         <ul class="spec-list">
-          <li>待机时不采集屏幕、不持有编码器会话；停止后释放采集帧、编码器、音频会话、图形上下文和临时缓冲。</li>
-          <li>「修剪 RecFrame 闲置内存」默认关闭，只处理 RecFrame 自己的进程，在录制与文件收尾完成后运行，不申请管理员权限，也不当成系统内存加速。</li>
-          <li>V0.1 只做 Windows 10 2004 及以上的 64 位版本；macOS、Linux 和 Windows 7 之后单独评估。</li>
+          <li>待机时不采集屏幕、不持有编码器会话；停止后释放采集会话、编码器、音频线程和缓冲。缓存目录只放一个「正在录制」标记，收尾时只清理自己的标记，不碰录像。</li>
+          <li>「修剪 RecFrame 闲置内存」默认关闭，只在录制和文件收尾完成后修剪本进程工作集，不申请管理员权限，也不当成系统内存加速。</li>
+          <li>首次运行默认把当前程序写入当前用户的开机启动项，可在设置里关闭；V0.1 只做 Windows 10 2004 及以上 x64，macOS、Linux 和 Windows 7 之后单独评估。</li>
         </ul>
       </section>
     </div>
+  </section>
 
-    <p class="spec-footnote">帧率、CPU 与内存占用、启动速度和安装包体积都还没有在目标机型上实测，所以这里、README 和发行说明里都不写这些数字。</p>
+  <section class="section" id="baseline" aria-labelledby="baseline-title">
+    <header class="section-head">
+      <p class="section-kicker">实测与限制</p>
+      <h2 class="section-title" id="baseline-title">在这台机器上测到的数字</h2>
+      <p class="section-intro">2026-12-17，release 构建：Windows 11 26300、Ryzen 9 5900HX、15.4 GB 内存、RTX 3060 Laptop 与 Radeon 核显、1920×1080 @ 240 Hz、系统缩放 125%。默认设置，1080p60，系统声音开、麦克风关，不修剪内存，桌面基本静止，录制 10.25 秒；程序内诊断与任务管理器同源。</p>
+    </header>
+
+    <div class="metrics">
+      <div class="metric">
+        <p class="metric-label">待机（到 45 秒）</p>
+        <p class="metric-value">12.5 MB</p>
+        <p class="metric-sub">工作集 · 私有字节 2.7 MB · CPU 0.0%</p>
+      </div>
+      <div class="metric">
+        <p class="metric-label">录制中（1080p60）</p>
+        <p class="metric-value">303–384 MB</p>
+        <p class="metric-sub">工作集 · CPU 17%–35%（单核为 100%）</p>
+      </div>
+      <div class="metric">
+        <p class="metric-label">停止后 5–10 秒</p>
+        <p class="metric-value">60.4 MB</p>
+        <p class="metric-sub">工作集 · 私有字节 17.4 MB · CPU 0.0%</p>
+      </div>
+      <div class="metric">
+        <p class="metric-label">修剪闲置内存（可选）</p>
+        <p class="metric-value">299.1 → 0.3 MB</p>
+        <p class="metric-sub">只作用于 RecFrame 自己的进程</p>
+      </div>
+    </div>
+
+    <p class="baseline-note">成片是 1920×1080、H.264 High 60 FPS、AAC 48 kHz 立体声，10.27 秒，约 21.6 MB，ffmpeg 全片解码通过。以上是这台机器、这些设置下的单次结果，不代表所有电脑。完整测量方法见仓库里的 <a href="https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md">README</a>。</p>
+
+    <div class="limits">
+      <p class="limits-title">还没验证或已知的限制</p>
+      <ul class="spec-list">
+        <li>只在本机单显示器实测；多显示器、混合缩放比例、受保护窗口、Windows 10 实机、显卡编码不可用时的回退都还没有实测。</li>
+        <li>强制结束进程或系统崩溃时，未完成的 MP4 会保留已写入的数据，但通常无法直接播放；下次启动会提示文件位置。</li>
+        <li>「沿用上次目标」只跨次记住显示器和区域；窗口目标只在本次运行内有效，窗口尺寸变化也不会跟随。</li>
+        <li>120/240 FPS 下文件体积偏大；画面静止、采集帧变少时会补重复帧来保持恒定帧率与时长。</li>
+      </ul>
+    </div>
   </section>
 
   <section class="section" id="log" aria-labelledby="log-title">
@@ -142,13 +192,37 @@
     <div class="release">
       <header class="release-head">
         <div class="release-id">
-          <span class="release-ver">v0.1</span>
-          <span class="release-badge">开发中</span>
+          <span class="release-ver">v0.1.0</span>
+          <span class="release-badge">已发布</span>
         </div>
         <time class="release-date" datetime="2026-12-17">2026-12-17</time>
       </header>
 
       <details class="entry" open>
+        <summary class="entry-summary">
+          <span class="entry-type">发布</span>
+          <span class="entry-title">V0.1.0 首个版本</span>
+          <span class="entry-hint">托盘热键、暂停继续、录制边框、实测基线</span>
+          <span class="entry-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="entry-body">
+          <p class="entry-lead">V0.1 把「按一下就能录、录完自己存好」做完了：Windows 10 2004 及以上 x64，GPL-3.0，ZIP 便携包。</p>
+
+          <h3>这个版本有什么</h3>
+          <p>常驻托盘，默认 <code>PrtSc</code> 开始或结束、<code>Shift + PrtSc</code> 暂停或继续，快捷键可改并提示占用；录制目标支持鼠标所在显示器、每次询问（显示器、窗口、框选区域）和沿用上次；倒计时 0/3/5 秒；30/60/120/240 FPS 或跟随刷新率；原生、720p 到 2160p 或自定义上限；系统声音与麦克风分开控制并混合；可排除在采集外的 REC 边框与控制条；默认保存到 <code>C:\Recording</code>；磁盘不足、权限不足、睡眠、关机注销时收尾；可选的自身工作集修剪；开机启动项开关。</p>
+
+          <h3>实测结果</h3>
+          <p>在本页「实测与限制」那台机器上：待机约 12.5 MB 工作集、CPU 0.0%；1080p60 录制约 0.2–0.35 个核心、工作集 303–384 MB；停止后回落到约 60 MB；成片 H.264 High 60 FPS 加 AAC 48 kHz 立体声，ffmpeg 全片解码通过。暂停 3 秒后继续、倒计时与取消、启动中打断、磁盘不足提前收尾、强制结束后下次启动提示、热键被占用、系统声音与麦克风采集都逐条测过。</p>
+
+          <h3>还没验证的</h3>
+          <p>多显示器、混合缩放、受保护窗口、Windows 10 实机、硬件编码不可用时的回退没有实测；强制结束进程后保留的文件缺少索引，通常不能直接播放；120/240 FPS 下文件较大。</p>
+
+          <h3>下载</h3>
+          <p>发行包、校验值与构建信息在 <a href="https://github.com/sysyqy/recframe/releases/tag/v0.1.0">GitHub Release v0.1.0</a>；使用说明和完整限制见仓库 <a href="https://github.com/sysyqy/recframe">sysyqy/recframe</a>。</p>
+        </div>
+      </details>
+
+      <details class="entry">
         <summary class="entry-summary">
           <span class="entry-type">设计</span>
           <span class="entry-title">V0.1 设计方案</span>
@@ -171,11 +245,11 @@
           <p>待机时不采集屏幕、不持有编码器会话；停止后释放采集帧、编码器、音频会话、图形上下文和临时缓冲。「修剪 RecFrame 闲置内存」默认关闭，只处理 RecFrame 自己的进程，不申请管理员权限，也不宣传成系统内存加速。</p>
 
           <h3>哪些数字现在还不能写</h3>
-          <p>帧率、CPU 与内存占用、启动时间、安装包体积都还没有在目标机型上实测，所以页面、README 和发行说明都不写这些结论；高帧率是可选上限，不是每台电脑都能达到的保证。设计时参考了 WCap 的取舍，不复制它的代码或资源。</p>
+          <p>帧率、CPU 与内存占用、启动时间、安装包体积都要在目标机型上实测，所以页面、README 和发行说明只写测过的结果；高帧率是可选上限，不是每台电脑都能达到的保证。设计时参考了 WCap 的取舍，不复制它的代码或资源。</p>
         </div>
       </details>
 
-      <footer class="release-foot">之后每完成一版，会在这里补一条对应的日志。</footer>
+      <footer class="release-foot">更早的提交记录保留在仓库的提交历史里。</footer>
     </div>
   </section>
 </main>
@@ -183,8 +257,8 @@
 <footer class="footer">
   <div class="wrap">
     <div class="footer-row">
-      <p>RecFrame 是暂用名，正式公开前会再查重。仓库目前私有，稳定后按 GPL-3.0 公开源码与发行包。</p>
-      <p><a href="https://sysyqy.github.io/">sysyqy</a></p>
+      <p>RecFrame 是暂用名。源码与发行包以 GPL-3.0 发布，源码仓库在 GitHub。</p>
+      <p><a href="https://github.com/sysyqy/recframe">GitHub</a> <span aria-hidden="true">·</span> <a href="https://sysyqy.github.io/">sysyqy</a></p>
     </div>
   </div>
 </footer>
