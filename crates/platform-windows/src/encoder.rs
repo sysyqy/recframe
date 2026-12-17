@@ -11,11 +11,7 @@ use std::sync::{Mutex, Once};
 use recframe_core::error::{Error, Result};
 use recframe_core::log;
 use windows::core::{Interface, PCWSTR};
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device,
-    ID3D11Texture2D,
-};
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Variant::{VARIANT, VT_UI4};
 
@@ -77,7 +73,7 @@ static PREFERRED: Mutex<Option<WriterConfig>> = Mutex::new(None);
 fn candidate_configs(with_audio: bool) -> Vec<WriterConfig> {
     let mut list = Vec::new();
     if with_audio {
-        for hardware in [false, true] {
+        for hardware in [true, false] {
             for high_profile in [true, false] {
                 for audio in [Some(AacBitrate::High), Some(AacBitrate::Standard), Some(AacBitrate::Low)] {
                     list.push(WriterConfig { hardware, high_profile, audio });
@@ -85,7 +81,7 @@ fn candidate_configs(with_audio: bool) -> Vec<WriterConfig> {
             }
         }
     }
-    for hardware in [false, true] {
+    for hardware in [true, false] {
         for high_profile in [true, false] {
             list.push(WriterConfig { hardware, high_profile, audio: None });
         }
@@ -109,19 +105,6 @@ pub struct Encoder {
     frame_duration: i64,
 }
 
-/// 一帧画面的去处：一个带 D3D11 纹理的媒体样本。
-pub struct SampleTarget {
-    pub sample: IMFSample,
-    pub texture: ID3D11Texture2D,
-}
-
-/// 给帧回调用的样本来源。
-pub struct SampleSource {
-    device: Threaded<ID3D11Device>,
-    width: u32,
-    height: u32,
-}
-
 fn mf_startup() -> Result<()> {
     static INIT: Once = Once::new();
     let mut failure: Option<windows::core::Error> = None;
@@ -139,7 +122,7 @@ fn mf_startup() -> Result<()> {
 impl Encoder {
     /// 建好写入器并开始写入。返回的样本来源交给帧回调。
     /// 按优先顺序试配置：硬件编码、H.264 High 档、声音。声音实在加不上就只录画面。
-    pub fn create(request: EncoderRequest) -> Result<(Self, SampleSource)> {
+    pub fn create(request: EncoderRequest) -> Result<Self> {
         mf_startup()?;
         let mut candidates = candidate_configs(request.audio);
         let preferred = PREFERRED.lock().ok().and_then(|guard| *guard);
@@ -231,7 +214,7 @@ fn video_bitrate(request: &EncoderRequest) -> u32 {
     bits.clamp(2_000_000, 20_000_000) as u32
 }
 
-fn build(request: &EncoderRequest, config: WriterConfig) -> Result<(Encoder, SampleSource)> {
+fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
     unsafe {
         let mut manager = None;
         let mut token = 0u32;
@@ -289,18 +272,12 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<(Encoder, Sam
 
         writer.BeginWriting().map_err(fail("开始写入 MP4"))?;
 
-        let source = SampleSource {
-            device: Threaded(request.device.0.clone()),
-            width: request.width,
-            height: request.height,
-        };
-        let encoder = Encoder {
+        Ok(Encoder {
             writer,
             video_stream,
             audio_stream,
             frame_duration: 10_000_000 / request.fps.max(1) as i64,
-        };
-        Ok((encoder, source))
+        })
     }
 }
 
@@ -398,67 +375,5 @@ unsafe fn set_keyframe_interval(writer: &IMFSinkWriter, stream: u32, frames: u32
     }
     if let Err(err) = api.SetValue(&CODECAPI_AVEncVideoMaxKeyframeDistance, &value) {
         log::info(format!("设置关键帧间隔失败，不影响录制：{err}"));
-    }
-}
-
-impl SampleSource {
-    /// 申请一个空样本：新建一张 D3D11 纹理，包成 DXGI 缓冲再装进样本。
-    pub fn allocate(&self) -> Result<SampleTarget> {
-        unsafe {
-            if std::env::var("RECFRAME_CPU_SAMPLE").as_deref() == Ok("1") {
-                let bytes = self.width * self.height * 4;
-                let buffer = MFCreateMemoryBuffer(bytes).map_err(fail("创建内存缓冲"))?;
-                let mut data: *mut u8 = null_mut();
-                buffer.Lock(&mut data, None, None).map_err(fail("锁定内存缓冲"))?;
-                if !data.is_null() {
-                    std::ptr::write_bytes(data, 0, bytes as usize);
-                }
-                buffer.Unlock().map_err(fail("解锁内存缓冲"))?;
-                buffer.SetCurrentLength(bytes).map_err(fail("设置内存缓冲长度"))?;
-                let sample = MFCreateSample().map_err(fail("创建画面样本"))?;
-                sample.AddBuffer(&buffer).map_err(fail("装填画面样本"))?;
-                let desc = D3D11_TEXTURE2D_DESC {
-                    Width: self.width,
-                    Height: self.height,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                    Usage: D3D11_USAGE_DEFAULT,
-                    BindFlags: 0,
-                    CPUAccessFlags: 0,
-                    MiscFlags: 0,
-                };
-                let mut texture = None;
-                self.device.0.CreateTexture2D(&desc, None, Some(&mut texture)).map_err(fail("创建帧纹理"))?;
-                let texture = texture.ok_or_else(|| Error::message("创建帧纹理", "返回空纹理"))?;
-                return Ok(SampleTarget { sample, texture });
-            }
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: self.width,
-                Height: self.height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: 0,
-                CPUAccessFlags: 0,
-                MiscFlags: 0,
-            };
-            let mut texture = None;
-            self.device.0.CreateTexture2D(&desc, None, Some(&mut texture)).map_err(fail("创建帧纹理"))?;
-            let texture = texture.ok_or_else(|| Error::message("创建帧纹理", "返回空纹理"))?;
-            let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &texture, 0, false)
-                .map_err(fail("把纹理包成 DXGI 缓冲"))?;
-            // DXGI 表面缓冲默认长度是 0，不填长度时 Sink Writer 写入返回 E_INVALIDARG。
-            let buffer_2d: IMF2DBuffer = buffer.cast().map_err(fail("查询二维缓冲"))?;
-            let length = buffer_2d.GetContiguousLength().map_err(fail("读取缓冲长度"))?;
-            buffer.SetCurrentLength(length).map_err(fail("设置画面缓冲长度"))?;
-            let sample = MFCreateSample().map_err(fail("创建画面样本"))?;
-            sample.AddBuffer(&buffer).map_err(fail("装填画面样本"))?;
-            sample.SetSampleDuration(0).ok();
-            Ok(SampleTarget { sample, texture })
-        }
     }
 }

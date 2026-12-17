@@ -45,7 +45,7 @@ fn main() -> ExitCode {
         index += 1;
     }
 
-    let settings = Settings::default();
+    let settings = Settings::load();
     let once = seconds.is_some();
     if let Err(err) = log::init(&log::default_path(), once) {
         eprintln!("日志文件打不开：{err}");
@@ -68,20 +68,34 @@ fn main() -> ExitCode {
 }
 
 fn record_once(settings: Settings, seconds: u64) -> ExitCode {
-    println!("开始录制 {seconds} 秒，录鼠标所在的显示器……");
+    println!("开始录制 {seconds} 秒……");
     match platform::record_once(&settings, seconds) {
         Ok(summary) => {
             println!("已保存：{}", summary.path.display());
             println!(
-                "画面：{}x{}，{} 帧，丢弃 {} 帧，出错 {} 帧",
-                summary.width, summary.height, summary.video_frames, summary.dropped_frames, summary.frame_errors
+                "目标：{}；画面：{}×{}，请求 {} FPS，实际约 {:.1} FPS，{} 帧（其中补帧 {}），丢弃 {} 帧，出错 {} 帧",
+                summary.target_title,
+                summary.width,
+                summary.height,
+                summary.requested_fps,
+                summary.actual_fps,
+                summary.video_frames,
+                summary.duplicated_frames,
+                summary.dropped_frames,
+                summary.frame_errors
             );
             if summary.audio_missing {
                 println!("声音：没有采到");
             } else {
                 println!("声音：{} 包", summary.audio_packets);
             }
-            println!("时长：{:.2} 秒", summary.seconds);
+            println!("时长：{:.2} 秒；大小：{:.2} MB", summary.seconds, summary.bytes as f64 / (1024.0 * 1024.0));
+            if let Some((before, after)) = summary.trimmed {
+                println!("工作集：{before:.1} MB → {after:.1} MB");
+            }
+            for warning in &summary.warnings {
+                println!("提示：{warning}");
+            }
             ExitCode::SUCCESS
         }
         Err(err) => {

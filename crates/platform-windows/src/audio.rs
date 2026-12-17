@@ -1,5 +1,6 @@
-//! WASAPI 环回采集系统声音，统一转成 48 kHz 立体声 16 位 PCM。
+//! WASAPI 采集：系统环回声音与麦克风，统一转成 48 kHz 立体声 16 位 PCM，在同一个线程里混合后交给写入线程。
 
+use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,19 +11,34 @@ use std::time::Duration;
 
 use recframe_core::error::{Error, Result};
 use recframe_core::log;
-use windows::core::{GUID, IUnknown};
+use windows::core::{GUID, IUnknown, PCWSTR, PWSTR};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator,
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, WAVEFORMATEX,
-    WAVEFORMATEXTENSIBLE,
+    eCapture, eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceCollection,
+    IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+    DEVICE_STATE_ACTIVE, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
 
 use crate::encoder::{AUDIO_CHANNELS, AUDIO_RATE};
 use crate::recorder::Msg;
-use crate::win::{fail, qpc_to_100ns};
+use crate::win::{fail, qpc_to_100ns, wide};
+
+pub struct AudioOptions {
+    pub system: bool,
+    pub microphone: bool,
+    /// 麦克风设备 ID，空串表示系统默认录音设备。
+    pub mic_device: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct MicDevice {
+    pub id: String,
+    pub name: String,
+}
 
 pub struct AudioPacket {
     /// 第一个采样在系统时钟上的位置（100 纳秒）。
@@ -44,93 +60,324 @@ struct SourceFormat {
     float: bool,
 }
 
-/// 起一个线程采系统声音。出错时只记日志，本次录制没有声音。
-pub fn spawn(sender: SyncSender<Msg>, stop: Arc<AtomicBool>) -> Result<JoinHandle<()>> {
+/// 列出正在工作的录音设备。设置界面和麦克风采集都用它。
+pub fn microphones() -> Vec<MicDevice> {
+    unsafe {
+        let result = enumerate_microphones();
+        result.unwrap_or_default()
+    }
+}
+
+unsafe fn enumerate_microphones() -> Result<Vec<MicDevice>> {
+    let enumerator: IMMDeviceEnumerator =
+        CoCreateInstance(&MMDeviceEnumerator, None::<&IUnknown>, CLSCTX_ALL).map_err(fail("创建音频设备枚举器"))?;
+    let collection: IMMDeviceCollection = enumerator
+        .EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)
+        .map_err(fail("枚举录音设备"))?;
+    let count = collection.GetCount().map_err(fail("读取录音设备数量"))?;
+    let mut out = Vec::new();
+    for index in 0..count {
+        let Ok(device) = collection.Item(index) else {
+            continue;
+        };
+        let id = match device.GetId() {
+            Ok(id) => {
+                let text = id.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(id.0 as *const c_void));
+                text
+            }
+            Err(_) => continue,
+        };
+        let name = device_friendly_name(&device).unwrap_or_else(|| format!("录音设备 {}", index + 1));
+        out.push(MicDevice { id, name });
+    }
+    Ok(out)
+}
+
+unsafe fn device_friendly_name(device: &IMMDevice) -> Option<String> {
+    let store = device.OpenPropertyStore(STGM_READ).ok()?;
+    let value = store.GetValue(&PKEY_Device_FriendlyName).ok()?;
+    let text = propvariant_string(&value);
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+unsafe fn propvariant_string(value: &windows::Win32::System::Com::StructuredStorage::PROPVARIANT) -> String {
+    let inner = &value.Anonymous.Anonymous;
+    if inner.vt.0 == 31 {
+        // VT_LPWSTR
+        let ptr: PWSTR = inner.Anonymous.pwszVal;
+        if !ptr.0.is_null() {
+            return ptr.to_string().unwrap_or_default();
+        }
+    }
+    String::new()
+}
+
+struct Source {
+    client: IAudioClient,
+    capture: IAudioCaptureClient,
+    format: SourceFormat,
+    converter: Converter,
+}
+
+impl Source {
+    unsafe fn open_system(enumerator: &IMMDeviceEnumerator) -> Result<Self> {
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).map_err(fail("读取默认播放设备"))?;
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(fail("激活音频客户端"))?;
+        let mix = client.GetMixFormat().map_err(fail("读取混音格式"))?;
+        client
+            .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 10_000_000, 0, mix, None)
+            .map_err(fail("初始化环回采集"))?;
+        let format = read_format(mix);
+        CoTaskMemFree(Some(mix as *const c_void));
+        let format = format?;
+        let capture: IAudioCaptureClient = client.GetService().map_err(fail("读取采集客户端"))?;
+        client.Start().map_err(fail("启动环回采集"))?;
+        log::info(format!(
+            "系统声音采集已启动：{} Hz，{} 声道，{} 位{}",
+            format.rate,
+            format.channels,
+            format.bits,
+            if format.float { "浮点" } else { "整数" }
+        ));
+        Ok(Self {
+            client,
+            capture,
+            format,
+            converter: Converter::new(format),
+        })
+    }
+
+    unsafe fn open_microphone(enumerator: &IMMDeviceEnumerator, device_id: &str) -> Result<Self> {
+        let device = if device_id.is_empty() {
+            enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).map_err(fail("读取默认麦克风"))?
+        } else {
+            let wide_id = wide(device_id);
+            enumerator.GetDevice(PCWSTR(wide_id.as_ptr())).map_err(fail("打开指定麦克风"))?
+        };
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(fail("激活麦克风客户端"))?;
+        let mut wanted = WAVEFORMATEX {
+            wFormatTag: 1, // PCM
+            nChannels: AUDIO_CHANNELS as u16,
+            nSamplesPerSec: AUDIO_RATE,
+            wBitsPerSample: 16,
+            nBlockAlign: (AUDIO_CHANNELS * 2) as u16,
+            nAvgBytesPerSec: AUDIO_RATE * AUDIO_CHANNELS * 2,
+            cbSize: 0,
+        };
+        client
+            .Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                10_000_000,
+                0,
+                &mut wanted,
+                None,
+            )
+            .map_err(fail("初始化麦克风采集"))?;
+        let format = SourceFormat { channels: 2, rate: AUDIO_RATE, block_align: 4, bits: 16, float: false };
+        let capture: IAudioCaptureClient = client.GetService().map_err(fail("读取麦克风采集客户端"))?;
+        client.Start().map_err(fail("启动麦克风采集"))?;
+        let name = device_friendly_name(&device).unwrap_or_else(|| "默认麦克风".to_string());
+        log::info(format!("麦克风采集已启动：{name}"));
+        Ok(Self {
+            client,
+            capture,
+            format,
+            converter: Converter::new(format),
+        })
+    }
+
+    /// 把当前缓冲里的包全部取出来。暂停时只取走并丢弃，不让缓冲堆旧数据。
+    fn poll(&mut self, out: &mut VecDeque<AudioPacket>, paused: bool) -> Result<()> {
+        unsafe {
+            for _ in 0..16 {
+                let available = self.capture.GetNextPacketSize().map_err(fail("读取音频包大小"))?;
+                if available == 0 {
+                    break;
+                }
+                let mut data: *mut u8 = null_mut();
+                let mut frames = 0u32;
+                let mut flags = 0u32;
+                let mut qpc = 0u64;
+                self.capture
+                    .GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))
+                    .map_err(fail("读取音频包"))?;
+                let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
+                let byte_len = frames as usize * self.format.block_align;
+                let pcm = if silent || data.is_null() || byte_len == 0 {
+                    self.converter.silence(frames as usize)
+                } else {
+                    self.converter.convert(std::slice::from_raw_parts(data, byte_len), frames as usize)
+                };
+                self.capture.ReleaseBuffer(frames).map_err(fail("归还音频包"))?;
+                if paused || pcm.is_empty() {
+                    continue;
+                }
+                out.push_back(AudioPacket { time_100ns: qpc_to_100ns(qpc as i64), pcm });
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Source {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.client.Stop();
+        }
+    }
+}
+
+/// 起一个线程采声音。系统声音和麦克风按开关分别启动，一个失败不影响另一个。
+pub fn spawn(
+    sender: SyncSender<Msg>,
+    stop: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
+    options: AudioOptions,
+) -> Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("recframe-audio".to_string())
         .spawn(move || {
-            if let Err(err) = capture(&sender, &stop) {
-                log::error(format!("系统声音采集失败，本次录制没有声音：{err}"));
+            if let Err(err) = capture(&sender, &stop, &paused, &options) {
+                log::error(format!("声音采集失败：{err}"));
             }
         })
         .map_err(|err| Error::message("创建音频线程", err.to_string()))
 }
 
-fn capture(sender: &SyncSender<Msg>, stop: &AtomicBool) -> Result<()> {
+fn capture(
+    sender: &SyncSender<Msg>,
+    stop: &AtomicBool,
+    paused: &AtomicBool,
+    options: &AudioOptions,
+) -> Result<()> {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(fail("初始化音频线程 COM"))?;
-    let result = unsafe { capture_loop(sender, stop) };
+    let result = unsafe { capture_loop(sender, stop, paused, options) };
     unsafe { CoUninitialize() };
     result
 }
 
-unsafe fn capture_loop(sender: &SyncSender<Msg>, stop: &AtomicBool) -> Result<()> {
+unsafe fn capture_loop(
+    sender: &SyncSender<Msg>,
+    stop: &AtomicBool,
+    paused: &AtomicBool,
+    options: &AudioOptions,
+) -> Result<()> {
     let enumerator: IMMDeviceEnumerator =
         CoCreateInstance(&MMDeviceEnumerator, None::<&IUnknown>, CLSCTX_ALL).map_err(fail("创建音频设备枚举器"))?;
-    let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).map_err(fail("读取默认播放设备"))?;
-    let client: IAudioClient = device.Activate(CLSCTX_ALL, None).map_err(fail("激活音频客户端"))?;
-
-    let mix = client.GetMixFormat().map_err(fail("读取混音格式"))?;
-    client
-        .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 10_000_000, 0, mix, None)
-        .map_err(fail("初始化环回采集"))?;
-    let format = read_format(mix);
-    CoTaskMemFree(Some(mix as *const c_void));
-    let format = format?;
-
-    let capture: IAudioCaptureClient = client.GetService().map_err(fail("读取采集客户端"))?;
-    client.Start().map_err(fail("启动环回采集"))?;
-    log::info(format!(
-        "系统声音采集已启动：{} Hz，{} 声道，{} 位{}",
-        format.rate,
-        format.channels,
-        format.bits,
-        if format.float { "浮点" } else { "整数" }
-    ));
-
-    let mut converter = Converter::new(format);
-    let mut dropped = 0u64;
-    let result = loop {
-        if stop.load(Ordering::Relaxed) {
-            break Ok(());
+    let mut system = if options.system {
+        match Source::open_system(&enumerator) {
+            Ok(source) => Some(source),
+            Err(err) => {
+                log::error(format!("系统声音采集失败，本次不录系统声音：{err}"));
+                None
+            }
         }
-        let available = match capture.GetNextPacketSize() {
-            Ok(size) => size,
-            Err(err) => break Err(crate::win::win_error("读取音频包大小", err)),
-        };
-        if available == 0 {
+    } else {
+        None
+    };
+    let mut microphone = if options.microphone {
+        match Source::open_microphone(&enumerator, &options.mic_device) {
+            Ok(source) => Some(source),
+            Err(err) => {
+                log::error(format!("麦克风采集失败，本次不录麦克风：{err}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    if system.is_none() && microphone.is_none() {
+        log::error("没有可用的声音来源，本次录制只有画面");
+        return Ok(());
+    }
+
+    let mut system_queue: VecDeque<AudioPacket> = VecDeque::new();
+    let mut mic_queue: VecDeque<AudioPacket> = VecDeque::new();
+    let mut dropped = 0u64;
+
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let is_paused = paused.load(Ordering::Relaxed);
+        if let Some(source) = system.as_mut() {
+            if let Err(err) = source.poll(&mut system_queue, is_paused) {
+                log::error(format!("系统声音采集中断：{err}"));
+                system = None;
+            }
+        }
+        if let Some(source) = microphone.as_mut() {
+            if let Err(err) = source.poll(&mut mic_queue, is_paused) {
+                log::error(format!("麦克风采集中断：{err}"));
+                microphone = None;
+            }
+        }
+        if is_paused {
+            system_queue.clear();
+            mic_queue.clear();
             thread::sleep(Duration::from_millis(5));
             continue;
         }
-        let mut data: *mut u8 = null_mut();
-        let mut frames = 0u32;
-        let mut flags = 0u32;
-        let mut qpc = 0u64;
-        if let Err(err) = capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc)) {
-            break Err(crate::win::win_error("读取音频包", err));
-        }
-        let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0;
-        let byte_len = frames as usize * format.block_align;
-        let pcm = if silent || data.is_null() || byte_len == 0 {
-            converter.silence(frames as usize)
-        } else {
-            converter.convert(std::slice::from_raw_parts(data, byte_len), frames as usize)
-        };
-        if let Err(err) = capture.ReleaseBuffer(frames) {
-            break Err(crate::win::win_error("归还音频包", err));
-        }
-        if pcm.is_empty() {
-            continue;
-        }
-        let packet = AudioPacket { time_100ns: qpc_to_100ns(qpc as i64), pcm };
-        if sender.try_send(Msg::Audio(packet)).is_err() {
-            dropped += 1;
-            if dropped == 1 {
-                log::error("音频包来不及处理，开始丢弃");
+
+        let has_system = system.is_some();
+        let has_mic = microphone.is_some();
+        let mut outgoing: Vec<AudioPacket> = Vec::new();
+        match (has_system, has_mic) {
+            (true, true) => {
+                while !system_queue.is_empty() && !mic_queue.is_empty() {
+                    let a = system_queue.pop_front().unwrap();
+                    let b = mic_queue.pop_front().unwrap();
+                    outgoing.push(mix_packets(a, b));
+                }
+            }
+            (true, false) => {
+                while let Some(packet) = system_queue.pop_front() {
+                    outgoing.push(packet);
+                }
+            }
+            (false, true) => {
+                while let Some(packet) = mic_queue.pop_front() {
+                    outgoing.push(packet);
+                }
+            }
+            (false, false) => {
+                log::error("声音来源都中断了，后面的录制没有声音");
+                break;
             }
         }
-    };
-    let _ = client.Stop();
-    result
+        for packet in outgoing {
+            if sender.try_send(Msg::Audio(packet)).is_err() {
+                dropped += 1;
+                if dropped == 1 {
+                    log::error("音频包来不及处理，开始丢弃");
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(4));
+    }
+    let _ = sender;
+    Ok(())
+}
+
+/// 把系统声音和麦克风两路对齐混合，长度取较长的一路，短的一路补零。
+fn mix_packets(a: AudioPacket, b: AudioPacket) -> AudioPacket {
+    let time = a.time_100ns.min(b.time_100ns);
+    let frames_a = a.pcm.len() / AUDIO_CHANNELS as usize;
+    let frames_b = b.pcm.len() / AUDIO_CHANNELS as usize;
+    let frames = frames_a.max(frames_b);
+    let mut pcm = vec![0i16; frames * AUDIO_CHANNELS as usize];
+    for (index, slot) in pcm.iter_mut().enumerate() {
+        let left = a.pcm.get(index).copied().unwrap_or(0) as i32;
+        let right = b.pcm.get(index).copied().unwrap_or(0) as i32;
+        *slot = (left + right).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+    }
+    AudioPacket { time_100ns: time, pcm }
 }
 
 unsafe fn read_format(mix: *const WAVEFORMATEX) -> Result<SourceFormat> {

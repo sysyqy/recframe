@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// RegisterHotKey 的修饰键，取值与 Win32 的 MOD_* 相同。
 pub const MOD_ALT: u32 = 0x0001;
@@ -42,40 +43,526 @@ impl KeyCombo {
     }
 }
 
-fn key_name(key: u32) -> String {
+/// 设置界面可以选的键。第一项是默认的 PrtSc。
+pub const KEY_CHOICES: &[(u32, &str)] = &[
+    (VK_SNAPSHOT, "PrtSc"),
+    (0x70, "F1"),
+    (0x71, "F2"),
+    (0x72, "F3"),
+    (0x73, "F4"),
+    (0x74, "F5"),
+    (0x75, "F6"),
+    (0x76, "F7"),
+    (0x77, "F8"),
+    (0x78, "F9"),
+    (0x79, "F10"),
+    (0x7A, "F11"),
+    (0x7B, "F12"),
+    (0x13, "Pause"),
+    (0x2D, "Insert"),
+    (0x24, "Home"),
+    (0x23, "End"),
+    (0x21, "PgUp"),
+    (0x22, "PgDn"),
+    (0x91, "ScrollLock"),
+];
+
+pub fn key_name(key: u32) -> String {
+    if let Some((_, name)) = KEY_CHOICES.iter().find(|(code, _)| *code == key) {
+        return (*name).to_string();
+    }
     match key {
-        VK_SNAPSHOT => "PrtSc".to_string(),
         0x20 => "Space".to_string(),
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(key).unwrap_or('?').to_string(),
-        0x70..=0x7B => format!("F{}", key - 0x6F),
         _ => format!("键码 0x{key:02X}"),
     }
 }
 
-/// V0.1 的默认值。设置界面在第二步加入。
-#[derive(Clone, Debug)]
+/// 只保留修饰键和 NOREPEAT，避免存进奇怪的高位。
+pub fn normalize_combo(mut combo: KeyCombo) -> KeyCombo {
+    combo.modifiers &= MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN | MOD_NOREPEAT;
+    combo.modifiers |= MOD_NOREPEAT;
+    combo
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FpsMode {
+    Fixed(u32),
+    FollowRefresh,
+}
+
+pub const FPS_CHOICES: &[u32] = &[30, 60, 120, 240];
+
+impl FpsMode {
+    pub fn requested(self, monitor_hz: u32) -> u32 {
+        match self {
+            Self::Fixed(fps) => fps,
+            Self::FollowRefresh => {
+                if (30..=360).contains(&monitor_hz) {
+                    monitor_hz
+                } else {
+                    60
+                }
+            }
+        }
+    }
+
+    pub fn describe(self) -> String {
+        match self {
+            Self::Fixed(fps) => format!("{fps} FPS"),
+            Self::FollowRefresh => "跟随显示器刷新率".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResolutionMode {
+    Native,
+    Height(u32),
+    Custom { max_width: u32, max_height: u32 },
+}
+
+pub const RESOLUTION_CHOICES: &[u32] = &[720, 1080, 1440, 2160];
+
+impl ResolutionMode {
+    pub fn describe(self) -> String {
+        match self {
+            Self::Native => "原生分辨率".to_string(),
+            Self::Height(height) => format!("{height}p"),
+            Self::Custom { max_width, max_height } => format!("自定义（上限 {max_width}×{max_height}）"),
+        }
+    }
+}
+
+/// 按所选分辨率上限计算输出尺寸：保持宽高比、只缩小不放大、宽高取偶数。
+pub fn output_size(source_width: u32, source_height: u32, mode: ResolutionMode) -> (u32, u32) {
+    let (sw, sh) = (source_width.max(2), source_height.max(2));
+    let (max_w, max_h) = match mode {
+        ResolutionMode::Native => (sw, sh),
+        ResolutionMode::Height(height) => {
+            if sh <= height {
+                (sw, sh)
+            } else {
+                let w = ((sw as u64 * height as u64 + sh as u64 / 2) / sh as u64) as u32;
+                (w.max(2), height)
+            }
+        }
+        ResolutionMode::Custom { max_width, max_height } => (max_width.max(2), max_height.max(2)),
+    };
+    if sw <= max_w && sh <= max_h {
+        return (even(sw), even(sh));
+    }
+    let scale_w = max_w as f64 / sw as f64;
+    let scale_h = max_h as f64 / sh as f64;
+    let scale = scale_w.min(scale_h);
+    let w = even(((sw as f64 * scale).round() as u32).max(2));
+    let h = even(((sh as f64 * scale).round() as u32).max(2));
+    (w.min(even(max_w)).max(2), h.min(even(max_h)).max(2))
+}
+
+fn even(value: u32) -> u32 {
+    value & !1
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetMode {
+    /// 录鼠标所在的显示器。
+    Mouse,
+    /// 每次开始前弹出目标选择。
+    Ask,
+    /// 沿用上一次的目标，没有记录时退回鼠标所在显示器。
+    Last,
+}
+
+impl TargetMode {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Mouse => "鼠标所在的显示器",
+            Self::Ask => "每次询问",
+            Self::Last => "沿用上次目标",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedTarget {
+    Monitor(usize),
+    Region { x: i32, y: i32, width: u32, height: u32 },
+}
+
+impl SavedTarget {
+    pub fn describe(self) -> String {
+        match self {
+            Self::Monitor(index) => format!("显示器 {}", index + 1),
+            Self::Region { x, y, width, height } => format!("区域 {width}×{height}（{x}, {y}）"),
+        }
+    }
+}
+
+/// V0.1 的全部设置。
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub output_dir: PathBuf,
-    pub cache_dir: PathBuf,
-    pub fps: u32,
+    pub fps: FpsMode,
+    pub resolution: ResolutionMode,
     pub record_system_audio: bool,
     pub record_microphone: bool,
+    /// 麦克风设备 ID，空串表示系统默认录音设备。
+    pub mic_device: String,
+    pub target: TargetMode,
+    pub last_target: Option<SavedTarget>,
     pub countdown_seconds: u32,
     pub start_stop: KeyCombo,
     pub pause_resume: KeyCombo,
+    pub show_border: bool,
+    pub record_border: bool,
+    pub record_control_bar: bool,
+    pub trim_memory: bool,
+    pub autostart: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             output_dir: PathBuf::from(r"C:\Recording"),
-            cache_dir: PathBuf::from(r"C:\Recording\Cache"),
-            fps: 60,
+            fps: FpsMode::Fixed(60),
+            resolution: ResolutionMode::Native,
             record_system_audio: true,
             record_microphone: false,
+            mic_device: String::new(),
+            target: TargetMode::Mouse,
+            last_target: None,
             countdown_seconds: 0,
             start_stop: KeyCombo::new(MOD_NOREPEAT, VK_SNAPSHOT),
             pause_resume: KeyCombo::new(MOD_SHIFT | MOD_NOREPEAT, VK_SNAPSHOT),
+            show_border: true,
+            record_border: false,
+            record_control_bar: false,
+            trim_memory: false,
+            autostart: true,
         }
+    }
+}
+
+impl Settings {
+    /// 录制时的缓存目录：输出目录下的 Cache。
+    pub fn cache_dir(&self) -> PathBuf {
+        self.output_dir.join("Cache")
+    }
+
+    /// 输出目录不可写时的恢复路径。
+    pub fn fallback_output_dir() -> PathBuf {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        base.join("RecFrame").join("Recording")
+    }
+
+    /// 设置文件：%LOCALAPPDATA%\RecFrame\settings.ini
+    pub fn default_path() -> PathBuf {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        base.join("RecFrame").join("settings.ini")
+    }
+
+    /// 修正越界或互相冲突的取值。设置界面和读取文件都会过一遍。
+    pub fn normalize(&mut self) {
+        self.fps = match self.fps {
+            FpsMode::Fixed(fps) if FPS_CHOICES.contains(&fps) => FpsMode::Fixed(fps),
+            FpsMode::FollowRefresh => FpsMode::FollowRefresh,
+            FpsMode::Fixed(_) => FpsMode::Fixed(60),
+        };
+        self.resolution = match self.resolution {
+            ResolutionMode::Height(h) if RESOLUTION_CHOICES.contains(&h) => ResolutionMode::Height(h),
+            ResolutionMode::Height(_) => ResolutionMode::Native,
+            ResolutionMode::Custom { max_width, max_height } => ResolutionMode::Custom {
+                max_width: max_width.clamp(320, 16384),
+                max_height: max_height.clamp(240, 16384),
+            },
+            ResolutionMode::Native => ResolutionMode::Native,
+        };
+        if !matches!(self.countdown_seconds, 0 | 3 | 5) {
+            self.countdown_seconds = 0;
+        }
+        self.start_stop = normalize_combo(self.start_stop);
+        self.pause_resume = normalize_combo(self.pause_resume);
+        if self.start_stop.key == 0 {
+            self.start_stop = Settings::default().start_stop;
+        }
+        if self.pause_resume.key == 0 {
+            self.pause_resume = Settings::default().pause_resume;
+        }
+        if self.start_stop == self.pause_resume {
+            self.pause_resume = Settings::default().pause_resume;
+            if self.start_stop == self.pause_resume {
+                self.start_stop = Settings::default().start_stop;
+            }
+        }
+        if self.output_dir.as_os_str().is_empty() {
+            self.output_dir = Settings::default().output_dir;
+        }
+        if self.output_dir.to_string_lossy().contains(['\r', '\n']) {
+            self.output_dir = Settings::default().output_dir;
+        }
+        if self.mic_device.contains(['\r', '\n']) {
+            self.mic_device.clear();
+        }
+    }
+
+    pub fn load() -> Self {
+        Self::load_from(&Self::default_path())
+    }
+
+    pub fn load_from(path: &Path) -> Self {
+        match fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        self.save_to(&Self::default_path())
+    }
+
+    pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut copy = self.clone();
+        copy.normalize();
+        let text = copy.serialize();
+        let tmp = path.with_extension("ini.tmp");
+        fs::write(&tmp, text.as_bytes())?;
+        fs::rename(&tmp, path)
+    }
+
+    fn serialize(&self) -> String {
+        let mut out = String::new();
+        out.push_str("# RecFrame settings\n");
+        out.push_str(&format!("output_dir={}\n", self.output_dir.display()));
+        out.push_str(&format!(
+            "fps={}\n",
+            match self.fps {
+                FpsMode::Fixed(fps) => fps.to_string(),
+                FpsMode::FollowRefresh => "follow".to_string(),
+            }
+        ));
+        out.push_str(&format!(
+            "resolution={}\n",
+            match self.resolution {
+                ResolutionMode::Native => "native".to_string(),
+                ResolutionMode::Height(h) => format!("{h}p"),
+                ResolutionMode::Custom { max_width, max_height } => format!("custom:{max_width}x{max_height}"),
+            }
+        ));
+        out.push_str(&format!("system_audio={}\n", self.record_system_audio));
+        out.push_str(&format!("microphone={}\n", self.record_microphone));
+        out.push_str(&format!("mic_device={}\n", self.mic_device));
+        out.push_str(&format!(
+            "target={}\n",
+            match self.target {
+                TargetMode::Mouse => "mouse",
+                TargetMode::Ask => "ask",
+                TargetMode::Last => "last",
+            }
+        ));
+        let last = match self.last_target {
+            None => String::new(),
+            Some(SavedTarget::Monitor(index)) => format!("monitor:{index}"),
+            Some(SavedTarget::Region { x, y, width, height }) => format!("region:{x},{y},{width},{height}"),
+        };
+        out.push_str(&format!("last_target={last}\n"));
+        out.push_str(&format!("countdown={}\n", self.countdown_seconds));
+        out.push_str(&format!(
+            "start_stop=0x{:X}:0x{:X}\n",
+            self.start_stop.modifiers, self.start_stop.key
+        ));
+        out.push_str(&format!(
+            "pause_resume=0x{:X}:0x{:X}\n",
+            self.pause_resume.modifiers, self.pause_resume.key
+        ));
+        out.push_str(&format!("show_border={}\n", self.show_border));
+        out.push_str(&format!("record_border={}\n", self.record_border));
+        out.push_str(&format!("record_control_bar={}\n", self.record_control_bar));
+        out.push_str(&format!("trim_memory={}\n", self.trim_memory));
+        out.push_str(&format!("autostart={}\n", self.autostart));
+        out
+    }
+
+    fn parse(text: &str) -> Self {
+        let mut settings = Self::default();
+        for raw in text.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "output_dir" if !value.is_empty() => settings.output_dir = PathBuf::from(value),
+                "fps" => {
+                    settings.fps = match value {
+                        "follow" => FpsMode::FollowRefresh,
+                        other => match other.parse::<u32>() {
+                            Ok(fps) => FpsMode::Fixed(fps),
+                            Err(_) => settings.fps,
+                        },
+                    };
+                }
+                "resolution" => {
+                    settings.resolution = match value {
+                        "native" => ResolutionMode::Native,
+                        other => {
+                            if let Some(rest) = other.strip_prefix("custom:") {
+                                let mut parts = rest.split(['x', 'X']);
+                                match (
+                                    parts.next().and_then(|v| v.parse::<u32>().ok()),
+                                    parts.next().and_then(|v| v.parse::<u32>().ok()),
+                                ) {
+                                    (Some(w), Some(h)) => ResolutionMode::Custom { max_width: w, max_height: h },
+                                    _ => settings.resolution,
+                                }
+                            } else if let Some(h) = other.strip_suffix('p').and_then(|v| v.parse::<u32>().ok()) {
+                                ResolutionMode::Height(h)
+                            } else {
+                                settings.resolution
+                            }
+                        }
+                    };
+                }
+                "system_audio" => settings.record_system_audio = parse_bool(value, settings.record_system_audio),
+                "microphone" => settings.record_microphone = parse_bool(value, settings.record_microphone),
+                "mic_device" => settings.mic_device = value.to_string(),
+                "target" => {
+                    settings.target = match value {
+                        "ask" => TargetMode::Ask,
+                        "last" => TargetMode::Last,
+                        _ => TargetMode::Mouse,
+                    };
+                }
+                "last_target" => {
+                    settings.last_target = if let Some(rest) = value.strip_prefix("monitor:") {
+                        rest.parse::<usize>().ok().map(SavedTarget::Monitor)
+                    } else if let Some(rest) = value.strip_prefix("region:") {
+                        let nums: Vec<i64> = rest.split(',').filter_map(|v| v.trim().parse::<i64>().ok()).collect();
+                        match nums.as_slice() {
+                            [x, y, w, h] if *w > 0 && *h > 0 => Some(SavedTarget::Region {
+                                x: *x as i32,
+                                y: *y as i32,
+                                width: (*w).min(u32::MAX as i64) as u32,
+                                height: (*h).min(u32::MAX as i64) as u32,
+                            }),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                }
+                "countdown" => {
+                    if let Ok(seconds) = value.parse::<u32>() {
+                        settings.countdown_seconds = seconds;
+                    }
+                }
+                "start_stop" => {
+                    if let Some(combo) = parse_combo(value) {
+                        settings.start_stop = combo;
+                    }
+                }
+                "pause_resume" => {
+                    if let Some(combo) = parse_combo(value) {
+                        settings.pause_resume = combo;
+                    }
+                }
+                "show_border" => settings.show_border = parse_bool(value, settings.show_border),
+                "record_border" => settings.record_border = parse_bool(value, settings.record_border),
+                "record_control_bar" => {
+                    settings.record_control_bar = parse_bool(value, settings.record_control_bar)
+                }
+                "trim_memory" => settings.trim_memory = parse_bool(value, settings.trim_memory),
+                "autostart" => settings.autostart = parse_bool(value, settings.autostart),
+                _ => {}
+            }
+        }
+        settings.normalize();
+        settings
+    }
+}
+
+fn parse_bool(value: &str, fallback: bool) -> bool {
+    match value {
+        "true" | "1" | "yes" | "on" => true,
+        "false" | "0" | "no" | "off" => false,
+        _ => fallback,
+    }
+}
+
+fn parse_combo(value: &str) -> Option<KeyCombo> {
+    let (mods, key) = value.split_once(':')?;
+    let mods = u32::from_str_radix(mods.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok()?;
+    let key = u32::from_str_radix(key.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok()?;
+    Some(normalize_combo(KeyCombo::new(mods, key)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_round_trip() {
+        let settings = Settings::default();
+        let parsed = Settings::parse(&settings.serialize());
+        assert_eq!(settings, parsed);
+    }
+
+    #[test]
+    fn custom_round_trip() {
+        let mut settings = Settings::default();
+        settings.output_dir = PathBuf::from(r"D:\clips");
+        settings.fps = FpsMode::FollowRefresh;
+        settings.resolution = ResolutionMode::Custom { max_width: 1600, max_height: 900 };
+        settings.record_microphone = true;
+        settings.mic_device = "mic-1".to_string();
+        settings.target = TargetMode::Last;
+        settings.last_target = Some(SavedTarget::Region { x: -100, y: 20, width: 800, height: 600 });
+        settings.countdown_seconds = 3;
+        settings.start_stop = KeyCombo::new(MOD_CONTROL | MOD_NOREPEAT, 0x7B);
+        settings.pause_resume = KeyCombo::new(MOD_ALT | MOD_NOREPEAT, 0x7A);
+        settings.show_border = false;
+        settings.record_border = true;
+        settings.record_control_bar = true;
+        settings.trim_memory = true;
+        settings.autostart = false;
+        let parsed = Settings::parse(&settings.serialize());
+        assert_eq!(settings, parsed);
+    }
+
+    #[test]
+    fn output_sizes_keep_aspect_and_even() {
+        assert_eq!(output_size(1920, 1080, ResolutionMode::Native), (1920, 1080));
+        assert_eq!(output_size(1921, 1081, ResolutionMode::Native), (1920, 1080));
+        assert_eq!(output_size(1920, 1080, ResolutionMode::Height(720)), (1280, 720));
+        assert_eq!(output_size(2560, 1440, ResolutionMode::Height(1080)), (1920, 1080));
+        assert_eq!(output_size(1280, 720, ResolutionMode::Height(1080)), (1280, 720));
+        assert_eq!(
+            output_size(3840, 2160, ResolutionMode::Custom { max_width: 1920, max_height: 1200 }),
+            (1920, 1080)
+        );
+        assert_eq!(
+            output_size(1920, 1080, ResolutionMode::Custom { max_width: 800, max_height: 1200 }),
+            (800, 450)
+        );
+        assert_eq!(output_size(1920, 1080, ResolutionMode::Height(2160)), (1920, 1080));
+    }
+
+    #[test]
+    fn conflicting_hotkeys_fall_back() {
+        let mut settings = Settings::default();
+        settings.pause_resume = settings.start_stop;
+        settings.normalize();
+        assert_ne!(settings.start_stop, settings.pause_resume);
+        assert_eq!(settings.pause_resume.describe(), "Shift + PrtSc");
     }
 }
