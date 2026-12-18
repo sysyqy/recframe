@@ -2,9 +2,9 @@
 
 Press a hotkey to record your screen. The MP4 is saved to the folder you picked.
 
-> Status: V0.1.0 released (2026-12-18). A portable Windows 10 2004+ (x64) build: unzip and run `recframe.exe`. No installer yet.
+> Status: V0.2.0 released (2026-12-18). A portable Windows 10 2004+ (x64) build: unzip and run `recframe.exe`. No installer yet.
 
-- Release and checksums: <https://github.com/sysyqy/recframe/releases/tag/v0.1.0>
+- Release and checksums: <https://github.com/sysyqy/recframe/releases/tag/v0.2.0>
 - Platform: Windows 10 version 2004 or later, x64
 - License: GPL-3.0, see [LICENSE](LICENSE)
 - Spec: [PROJECT_SPEC_V0.1.md](PROJECT_SPEC_V0.1.md)
@@ -15,39 +15,37 @@ Press a hotkey to record your screen. The MP4 is saved to the folder you picked.
 - Target: the monitor under the mouse by default. Settings can ask every time (lists monitors and visible windows, and lets you drag a region) or reuse the last target.
 - Countdown before recording: off (default), 3 or 5 seconds. Pressing the start hotkey during the countdown or while starting cancels or stops it.
 - Frame rate: 30, 60 (default), 120, 240 FPS, or follow the monitor refresh rate.
-- Resolution: native (default), 720p, 1080p, 1440p, 2160p, or a custom maximum width and height. Only scales down, keeps the aspect ratio and uses even dimensions.
-- Audio: system sound on by default, microphone off by default. They are controlled separately, the microphone device can be chosen, and both are mixed into one AAC track.
-- Recording border and control bar: a camera-monitor style REC frame, bar and timer with enter, pause, resume and end states; state changes can be interrupted by the next hotkey and follow the system "reduce motion" setting. Neither is written into the video by default: both are excluded with `WDA_EXCLUDEFROMCAPTURE`, and an element that cannot be excluded is hidden. Settings can record the border and the control bar into the video separately.
-- Saving: `C:\Recording` by default, named `record_YYYYMMDD_HHMMSS.mp4`, finalized automatically on stop without a "Save as" dialog. Only a small marker lives in the `Cache` folder and only RecFrame's own marker is cleaned up.
+- Resolution & bitrate: native (default), 720p, 1080p, 1440p, 2160p, or a custom maximum width and height (only scales down, keeps the aspect ratio and uses even dimensions); supports Auto bitrate, 8 / 16 / 32 / 50 Mbps presets, or custom 1–200 Mbps.
+- Cursor & GPU pipeline: toggle mouse cursor capture (on by default); converts BGRA to NV12 on the GPU via `ID3D11VideoProcessor` with a fixed 18-slot texture pool, falling back to RGB32 if an encoder rejects NV12.
+- Audio & sound cues: system sound on by default, microphone off by default. They are controlled separately, the microphone device can be chosen, and both are mixed into one AAC track. Built-in in-memory synthesized start/pause/resume/stop audio cues (toggleable and previewable in settings).
+- Recording border and control bar: a Sony-cinema-monitor style red REC viewfinder frame, bar and timer (pure keyboard minimal UX, click-through) with enter, pause, resume and end states; state changes can be interrupted by the next hotkey and follow the system "reduce motion" setting. Neither is written into the video by default: both are excluded with `WDA_EXCLUDEFROMCAPTURE`, and an element that cannot be excluded is hidden. Settings can record the border and the control bar into the video separately.
+- Saving: `C:\Recording` by default, named `record_YYYYMMDD_HHMMSS.mp4`, finalized automatically on stop without a "Save as" dialog. Temporary markers live in `Cache` and are automatically cleaned up on stop (never touching `.mp4` files).
 - Failure handling: stops early and keeps a playable part when free disk space drops below 64 MB; finalizes on write errors, unwritable folders, sleep and shutdown/logoff. When the default folder is unwritable it falls back to `%LOCALAPPDATA%\RecFrame\Recording` and says so; a custom folder that is unwritable is reported as an error.
-- Resources: nothing is captured and no encoder session is held while idle; capture, encoder, audio threads and buffers are released on stop. The optional "trim RecFrame idle memory" setting is off by default and only trims this process's working set after the recording and file are finished; no administrator rights are requested.
+- Resources: nothing is captured and no encoder session is held while idle; capture, encoder, audio threads and buffers are released on stop. "Trim RecFrame idle memory" is enabled by default and only trims this process's working set after the recording and file are finished; no administrator rights are requested.
 - The first run adds the program to the current user's startup items (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`); it can be turned off in settings, and turning it off and saving removes the entry right away.
 - Tray menu: start/stop, pause/resume, settings, open output folder, open diagnostics log, exit.
 
 ## Usage
 
-1. Download `recframe-v0.1.0-windows-x64.zip` from Releases, unzip and run `recframe.exe`; or build from source with `cargo build --release` and run `target\release\recframe.exe`.
+1. Download `recframe-v0.2.0-windows-x64.zip` from Releases, unzip and run `recframe.exe`; or build from source with `cargo build --release` and run `target\release\recframe.exe`.
 2. Use `PrtSc` to start/stop and `Shift + PrtSc` to pause/resume, or right-click / double-click the tray icon.
 3. Settings live in `%LOCALAPPDATA%\RecFrame\settings.ini`; logs are in `%LOCALAPPDATA%\RecFrame\logs\recframe.log` and `diagnostics.log`.
 
-## Measured baseline (2026-12-17)
+## Measured baseline (2026-12-18 · V0.2.0)
 
 Test machine: Windows 11 Home 10.0.26300 (Chinese), AMD Ryzen 9 5900HX (8 cores, 16 threads), 15.4 GB RAM, NVIDIA GeForce RTX 3060 Laptop GPU with AMD Radeon integrated graphics (1920×1080 at 240 Hz, 125% scaling), rustc 1.100.1, release build.
 
-Method: the in-app diagnostics log reads this process's CPU time, working set, private bytes, handles and I/O counters through `GetProcessTimes`, `GetProcessMemoryInfo` and `GetProcessIoCounters` (the same sources as Task Manager), sampling every 2 seconds while recording. Scenario: default settings, 1920×1080, 60 FPS, system audio on, microphone off, memory trim off, mostly static desktop, 10.25 seconds long.
+Method: the in-app diagnostics log (`diagnostics.log`) reads this process's CPU time, working set, private bytes, handles and I/O counters through `GetProcessTimes`, `GetProcessMemoryInfo` and `GetProcessIoCounters` (the same sources as Task Manager). Scenario: V0.2.0 default settings (1920×1080, 60 FPS, GPU NV12 pipeline, Auto bitrate, cursor on, system audio on, microphone off, idle memory trim on, auto cache cleanup on), 9.99 s long.
 
-| Stage | CPU | Working set | Private bytes | Handles |
-| --- | --- | --- | --- | --- |
-| About 4 s after launch | 31 ms total, about 0% | 10.9 MB | 2.5 MB | 171 |
-| Idle until 45 s | 0.0% over the window | 12.5 MB | 2.7 MB | 199 |
-| Settings window open | 4.2% at open, 0.0% idle | 17.9 MB | 3.3 MB | 246 |
-| Recording (sample every 2 s) | 17%–35% (one core = 100%) | 303–384 MB | 361–366 MB | 863–867 |
-| 5–10 s after stop | 0.0% | 60.4 MB | 17.4 MB | 505 |
+| Stage / Metric | V0.2.0 measured | Compared to V0.1.0 |
+| --- | --- | --- |
+| At recording start | Working set `45.38 MB` · Private `26.48 MB` · Handles `785` | — |
+| At 10 s stop (before → after trim) | Interval CPU `18.2%` (single-core scale, ~`1.1%` total across 16 threads) · Private `50.30 MB` · Working set `74.6 MB → 0.2 MB` · Handles `689` | Private bytes reduced from `313–394 MB` to `50.30 MB` (~84% lower) |
+| Output MP4 (Auto bitrate) | 1920×1080, H.264 High (`yuv420p`), `60.0 FPS` actual, 599 frames, `0` dropped, AAC 48 kHz stereo 192 kbps, 9.99 s, `8.59 MB` (`9,007,993` bytes) | Hardware GPU NV12 conversion, zero dropped frames |
+| Fixed bitrate + cursor off (2 s) | With `bitrate=8` and `record_cursor=false`: log confirmed `8.0 Mbps` and cursor off; 2.00 s, 121 frames, `0` dropped, `1.90 MB` | Supports 8 / 16 / 32 / 50 Mbps or custom 1–200 Mbps |
 
-- Output: 1920×1080, H.264 High 60 FPS, AAC 48 kHz stereo, 10.27 s, 616 frames, about 21.6 MB; checked with `ffprobe` and fully decoded by `ffmpeg` without errors.
-- With "trim RecFrame idle memory" on: working set 299.1 MB → 0.3 MB (this process only).
-- Also measured: 720p/30 FPS, custom 800×450/30 FPS, region 640×360/60 FPS, window 1426×732/60 FPS, 120 FPS (about 117 actual), 240 FPS (about 226 actual, about 19 MB/s), a 3-second pause in the middle (6.62 s output, audio/video track length difference 3.4 ms), a 3-second countdown and cancel, stopping while starting, automatic finalize on a sleep message, simulated low disk space, a forced process kill (file kept, notice on next launch), enabling and disabling the startup item, an occupied hotkey being reported and replaced, a 440 Hz test tone captured through loopback, and non-zero signal from a UGREEN USB microphone.
 - These are single-run results on this machine and these settings, not a promise for other machines; comparisons with other tools need the same machine, display target, resolution, frame rate and encoder conditions.
+- Earlier V0.1.0 scenario checks (720p/30 FPS, custom 800×450, region, window, 120/240 FPS, pause/resume, countdown cancel, sleep/low-disk/kill recovery, occupied hotkey replacement, loopback & USB mic) remain intact.
 
 ## Not verified / known limits
 
