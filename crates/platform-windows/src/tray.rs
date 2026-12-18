@@ -23,9 +23,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetCursorPos, GetMessageW, KillTimer, LoadIconW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage,
-    HWND_MESSAGE, IDI_APPLICATION, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
+    GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HICON, HWND_MESSAGE, MF_GRAYED, MF_SEPARATOR,
+    MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
     WM_HOTKEY, WM_LBUTTONDBLCLK, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
@@ -36,6 +36,7 @@ use crate::overlay::{Overlay, OverlayMode, ShowSpec};
 use crate::recorder::{self, Recorder, RecordingSummary, StartRequest};
 use crate::settings_ui;
 use crate::targets::{self, TargetChoice};
+use crate::ui;
 use crate::win::{fail, wide, Threaded};
 
 const CLASS_NAME: &str = "RecFrameTrayWindow";
@@ -57,8 +58,7 @@ const ID_OPEN_FOLDER: usize = 1002;
 const ID_QUIT: usize = 1003;
 const ID_PAUSE: usize = 1004;
 const ID_SETTINGS: usize = 1005;
-const ID_OPEN_LOG: usize = 1006;
-const ID_OPEN_DIAG: usize = 1007;
+const ID_OPEN_DIAG: usize = 1006;
 
 struct HandOff {
     recorder: Option<Recorder>,
@@ -83,6 +83,7 @@ struct App {
     recorder: Option<Recorder>,
     overlay: Overlay,
     overlay_shown: bool,
+    icons: ui::TrayIcons,
     registered_start: Option<KeyCombo>,
     registered_pause: Option<KeyCombo>,
     hotkey_errors: Vec<String>,
@@ -93,6 +94,8 @@ struct App {
     last_picker_choice: Option<TargetChoice>,
     suspend_note: Option<String>,
 }
+
+unsafe impl Send for App {}
 
 static APP: Mutex<Option<App>> = Mutex::new(None);
 
@@ -135,14 +138,16 @@ pub fn run(settings: Settings) -> Result<()> {
         )
         .map_err(fail("创建隐藏窗口"))?;
 
+        let icon_size = GetSystemMetrics(SM_CXSMICON).max(16);
+        let icons = ui::TrayIcons::new(icon_size);
+        let idle_icon = icons.idle;
+
         let (registered_start, registered_pause, hotkey_errors) = register_hotkeys(hwnd, &settings);
-        let data = tray_data(hwnd, NOTIFY_ICON_DATA_FLAGS(NIF_ICON.0 | NIF_MESSAGE.0 | NIF_TIP.0));
+        let data = tray_data(hwnd, idle_icon, NOTIFY_ICON_DATA_FLAGS(NIF_ICON.0 | NIF_MESSAGE.0 | NIF_TIP.0));
         Shell_NotifyIconW(NIM_ADD, &data).ok().map_err(fail("添加托盘图标"))?;
 
-        // 上次没正常收尾的录制：保留文件并提示一次。
         check_pending_recovery(hwnd, &settings);
 
-        // 让开机启动项和设置保持一致；失败只记日志，不影响启动。
         if let Err(err) = autostart::reconcile(settings.autostart) {
             log::error(format!("同步开机启动项失败：{err}"));
         }
@@ -155,6 +160,7 @@ pub fn run(settings: Settings) -> Result<()> {
                 recorder: None,
                 overlay: Overlay::spawn(),
                 overlay_shown: false,
+                icons,
                 registered_start,
                 registered_pause,
                 hotkey_errors: hotkey_errors.clone(),
@@ -166,7 +172,7 @@ pub fn run(settings: Settings) -> Result<()> {
                 suspend_note: None,
             });
         }
-        update_tooltip(hwnd, "RecFrame");
+        update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
         SetTimer(Some(hwnd), TIMER_IDLE_DIAG, 30_000, None);
         SetTimer(Some(hwnd), TIMER_RECORD_DIAG, 2_000, None);
         for error in &hotkey_errors {
@@ -201,18 +207,17 @@ fn single_instance() -> Result<Option<HANDLE>> {
         unsafe { CloseHandle(handle) }.map_err(fail("关闭互斥量"))?;
         return Ok(None);
     }
-    // 句柄故意留到进程退出，保证互斥量一直有效。
     Ok(Some(handle))
 }
 
-unsafe fn tray_data(hwnd: HWND, flags: NOTIFY_ICON_DATA_FLAGS) -> NOTIFYICONDATAW {
+unsafe fn tray_data(hwnd: HWND, icon: HICON, flags: NOTIFY_ICON_DATA_FLAGS) -> NOTIFYICONDATAW {
     let mut data: NOTIFYICONDATAW = std::mem::zeroed();
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
     data.uID = TRAY_ID;
     data.uFlags = flags;
     data.uCallbackMessage = WM_TRAY;
-    data.hIcon = LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
+    data.hIcon = icon;
     copy_wide(&mut data.szTip, "RecFrame");
     data
 }
@@ -230,9 +235,26 @@ fn copy_wide(target: &mut [u16], text: &str) {
     target[count] = 0;
 }
 
-fn update_tooltip(hwnd: HWND, tip: &str) {
+fn update_tray_state(hwnd: HWND, state: RecordingState, tip: &str) {
+    let icon = APP
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard.as_ref().map(|app| match state {
+                RecordingState::Idle | RecordingState::Stopping => app.icons.idle,
+                RecordingState::Countdown | RecordingState::Starting => app.icons.countdown,
+                RecordingState::Recording => app.icons.recording,
+                RecordingState::Paused => app.icons.paused,
+            })
+        })
+        .unwrap_or_default();
     unsafe {
-        let mut data = tray_data(hwnd, NOTIFY_ICON_DATA_FLAGS(NIF_TIP.0));
+        let flags = if icon.0.is_null() {
+            NOTIFY_ICON_DATA_FLAGS(NIF_TIP.0)
+        } else {
+            NOTIFY_ICON_DATA_FLAGS(NIF_ICON.0 | NIF_TIP.0)
+        };
+        let mut data = tray_data(hwnd, icon, flags);
         copy_wide(&mut data.szTip, tip);
         let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
     }
@@ -240,7 +262,7 @@ fn update_tooltip(hwnd: HWND, tip: &str) {
 
 fn notify(hwnd: HWND, title: &str, text: &str) {
     unsafe {
-        let mut data = tray_data(hwnd, NOTIFY_ICON_DATA_FLAGS(NIF_INFO.0));
+        let mut data = tray_data(hwnd, HICON::default(), NOTIFY_ICON_DATA_FLAGS(NIF_INFO.0));
         copy_wide(&mut data.szInfoTitle, title);
         copy_wide(&mut data.szInfo, text);
         data.dwInfoFlags = NIIF_INFO;
@@ -313,7 +335,6 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
     unregister_all(hwnd);
     let (start_ok, pause_ok, errors) = register_hotkeys(hwnd, &new_settings);
     if !errors.is_empty() {
-        // 恢复旧的热键，设置保持不变。
         unregister_all(hwnd);
         let mut restored_start = None;
         let mut restored_pause = None;
@@ -345,14 +366,19 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         log::error(format!("保存设置失败：{err}"));
         return Err(format!("设置文件写入失败：{err}"));
     }
-    if let Ok(mut guard) = APP.lock() {
+    let state_after = if let Ok(mut guard) = APP.lock() {
         if let Some(app) = guard.as_mut() {
             app.settings = new_settings.clone();
             app.registered_start = start_ok;
             app.registered_pause = pause_ok;
             app.hotkey_errors.clear();
+            Some(app.state)
+        } else {
+            None
         }
-    }
+    } else {
+        None
+    };
     log::info(format!(
         "设置已更新：保存目录={}，帧率={}，分辨率={}，目标={}，倒计时={} 秒，开机启动={}",
         new_settings.output_dir.display(),
@@ -363,12 +389,8 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         new_settings.autostart
     ));
     let _ = old_settings;
-    if let Ok(guard) = APP.lock() {
-        if let Some(app) = guard.as_ref() {
-            if app.state == RecordingState::Idle {
-                update_tooltip(app.hwnd.0, "RecFrame");
-            }
-        }
+    if state_after == Some(RecordingState::Idle) {
+        update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
     }
     Ok(())
 }
@@ -402,7 +424,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 ID_PAUSE => on_pause_resume(hwnd),
                 ID_SETTINGS => open_settings(hwnd),
                 ID_OPEN_FOLDER => open_output_folder(),
-                ID_OPEN_LOG => open_diagnostics(),
+                ID_OPEN_DIAG => open_diagnostics(),
                 ID_QUIT => {
                     let _ = DestroyWindow(hwnd);
                 }
@@ -452,7 +474,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             LRESULT(0)
         }
         WM_QUERYENDSESSION => {
-            // 系统要关机或注销：先把正在录的文件收尾。
             graceful_stop_for_session();
             LRESULT(1)
         }
@@ -561,7 +582,6 @@ fn start_flow(hwnd: HWND, settings: &Settings, session_last: Option<TargetChoice
         log::info(warning);
     }
     if settings.countdown_seconds > 0 {
-        // 先解析出矩形给倒计时覆盖层用；解析失败直接报错。
         let target = match targets::resolve(&choice) {
             Ok(target) => target,
             Err(err) => {
@@ -569,10 +589,11 @@ fn start_flow(hwnd: HWND, settings: &Settings, session_last: Option<TargetChoice
                 return;
             }
         };
+        let left = settings.countdown_seconds;
         if let Ok(mut guard) = APP.lock() {
             if let Some(app) = guard.as_mut() {
                 app.state = RecordingState::Countdown;
-                app.countdown_left = settings.countdown_seconds;
+                app.countdown_left = left;
                 app.countdown_choice = Some(choice);
                 app.pending_stop = false;
                 if settings.show_border {
@@ -583,13 +604,13 @@ fn start_flow(hwnd: HWND, settings: &Settings, session_last: Option<TargetChoice
                     ));
                     app.overlay_shown = true;
                 }
-                update_tooltip(hwnd, &format!("RecFrame · 倒计时 {} 秒", app.countdown_left));
                 log::info(format!("开始倒计时：{} 秒", app.countdown_left));
                 unsafe {
                     SetTimer(Some(hwnd), TIMER_COUNTDOWN, 1000, None);
                 }
             }
         }
+        update_tray_state(hwnd, RecordingState::Countdown, &format!("RecFrame · 倒计时 {left} 秒"));
         return;
     }
     begin_recording(hwnd, settings, choice);
@@ -597,6 +618,7 @@ fn start_flow(hwnd: HWND, settings: &Settings, session_last: Option<TargetChoice
 
 fn countdown_tick(hwnd: HWND) {
     let mut begin: Option<(Settings, TargetChoice)> = None;
+    let mut left_now: Option<u32> = None;
     if let Ok(mut guard) = APP.lock() {
         let Some(app) = guard.as_mut() else { return };
         if app.state != RecordingState::Countdown {
@@ -611,7 +633,7 @@ fn countdown_tick(hwnd: HWND) {
             if app.overlay_shown {
                 app.overlay.set_mode(OverlayMode::Countdown(seconds));
             }
-            update_tooltip(hwnd, &format!("RecFrame · 倒计时 {seconds} 秒"));
+            left_now = Some(seconds);
         } else {
             let settings = app.settings.clone();
             let Some(choice) = app.countdown_choice.take() else {
@@ -622,6 +644,9 @@ fn countdown_tick(hwnd: HWND) {
             app.countdown_left = 0;
             begin = Some((settings, choice));
         }
+    }
+    if let Some(seconds) = left_now {
+        update_tray_state(hwnd, RecordingState::Countdown, &format!("RecFrame · 倒计时 {seconds} 秒"));
     }
     if let Some((settings, choice)) = begin {
         unsafe {
@@ -642,10 +667,10 @@ fn cancel_countdown(hwnd: HWND) {
             unsafe {
                 let _ = KillTimer(Some(hwnd), TIMER_COUNTDOWN);
             }
-            update_tooltip(hwnd, "RecFrame");
             log::info("倒计时已取消");
         }
     }
+    update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
 }
 
 fn overlay_spec(rect: windows::Win32::Foundation::RECT, mode: OverlayMode, settings: &Settings) -> ShowSpec {
@@ -664,9 +689,9 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
         if let Some(app) = guard.as_mut() {
             app.state = RecordingState::Starting;
             app.pending_stop = false;
-            update_tooltip(hwnd, "RecFrame · 正在启动录制…");
         }
     }
+    update_tray_state(hwnd, RecordingState::Starting, "RecFrame · 正在启动录制…");
     let settings = settings.clone();
     let target_handle = Threaded(hwnd);
     thread::spawn(move || {
@@ -723,11 +748,11 @@ fn started(hwnd: HWND, ok: bool) {
             return;
         };
         let mut warnings_to_show = warnings.clone();
+        let mut notify_info: Option<(String, String, String)> = None;
         if let Ok(mut guard) = APP.lock() {
             let Some(app) = guard.as_mut() else { return };
             app.recorder = Some(recorder);
             app.session_last = Some(choice.clone());
-            // 记住这次的目标（显示器或区域）；窗口无法跨次沿用。
             if let Some(saved) = match &choice {
                 TargetChoice::Monitor(index) => Some(recframe_core::settings::SavedTarget::Monitor(*index)),
                 TargetChoice::Region { rect } => Some(recframe_core::settings::SavedTarget::Region {
@@ -753,12 +778,15 @@ fn started(hwnd: HWND, ok: bool) {
                 app.overlay.show(overlay_spec(rect, OverlayMode::Recording, &settings));
                 app.overlay_shown = true;
             }
-            update_tooltip(hwnd, "RecFrame · 正在录制");
             let stop_key = settings.start_stop.describe();
             let pause_key = settings.pause_resume.describe();
-            notify(hwnd, "开始录制", &format!("{title} · 再按 {stop_key} 结束，{pause_key} 暂停"));
+            notify_info = Some((title, stop_key, pause_key));
             stop_now = app.pending_stop;
             app.pending_stop = false;
+        }
+        update_tray_state(hwnd, RecordingState::Recording, "RecFrame · 正在录制");
+        if let Some((title, stop_key, pause_key)) = notify_info {
+            notify(hwnd, "开始录制", &format!("{title} · 再按 {stop_key} 结束，{pause_key} 暂停"));
         }
         if let Some(first) = warnings_to_show.drain(..).next() {
             notify(hwnd, "录制提示", &first);
@@ -780,14 +808,15 @@ fn started(hwnd: HWND, ok: bool) {
                     app.overlay.hide();
                     app.overlay_shown = false;
                 }
-                update_tooltip(hwnd, "RecFrame");
             }
         }
+        update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
         notify(hwnd, "启动录制失败", &message);
     }
 }
 
 fn on_pause_resume(hwnd: HWND) {
+    let mut changed: Option<(RecordingState, String)> = None;
     if let Ok(mut guard) = APP.lock() {
         let Some(app) = guard.as_mut() else { return };
         match app.state {
@@ -799,9 +828,7 @@ fn on_pause_resume(hwnd: HWND) {
                 if app.overlay_shown {
                     app.overlay.set_mode(OverlayMode::Paused);
                 }
-                update_tooltip(hwnd, "RecFrame · 已暂停");
-                let resume = app.settings.pause_resume.describe();
-                notify(hwnd, "已暂停", &format!("按 {resume} 继续录制"));
+                changed = Some((RecordingState::Paused, app.settings.pause_resume.describe()));
             }
             RecordingState::Paused => {
                 if let Some(recorder) = app.recorder.as_ref() {
@@ -811,7 +838,19 @@ fn on_pause_resume(hwnd: HWND) {
                 if app.overlay_shown {
                     app.overlay.set_mode(OverlayMode::Recording);
                 }
-                update_tooltip(hwnd, "RecFrame · 正在录制");
+                changed = Some((RecordingState::Recording, String::new()));
+            }
+            _ => {}
+        }
+    }
+    if let Some((state, resume)) = changed {
+        match state {
+            RecordingState::Paused => {
+                update_tray_state(hwnd, RecordingState::Paused, "RecFrame · 已暂停");
+                notify(hwnd, "已暂停", &format!("按 {resume} 继续录制"));
+            }
+            RecordingState::Recording => {
+                update_tray_state(hwnd, RecordingState::Recording, "RecFrame · 正在录制");
             }
             _ => {}
         }
@@ -829,9 +868,9 @@ fn stop_flow(hwnd: HWND) {
         app.state = RecordingState::Stopping;
         app.overlay.hide();
         app.overlay_shown = false;
-        update_tooltip(hwnd, "RecFrame · 正在保存…");
         recorder
     };
+    update_tray_state(hwnd, RecordingState::Stopping, "RecFrame · 正在保存…");
     let target = Threaded(hwnd);
     thread::spawn(move || {
         let result = recorder.stop().map_err(|err| err.to_string());
@@ -845,7 +884,6 @@ fn stop_flow(hwnd: HWND) {
 
 fn stopped(hwnd: HWND, ok: bool) {
     let summary = HANDOFF.lock().ok().and_then(|mut guard| guard.summary.take());
-    let mut state_after = RecordingState::Idle;
     if let Ok(mut guard) = APP.lock() {
         if let Some(app) = guard.as_mut() {
             app.state = RecordingState::Idle;
@@ -853,11 +891,9 @@ fn stopped(hwnd: HWND, ok: bool) {
                 app.overlay.hide();
                 app.overlay_shown = false;
             }
-            update_tooltip(hwnd, "RecFrame");
-            state_after = app.state;
         }
     }
-    let _ = state_after;
+    update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
     match summary {
         Some(Ok(summary)) => {
             let file = summary
@@ -919,40 +955,56 @@ fn open_diagnostics() {
 }
 
 fn show_menu(hwnd: HWND) {
-    let (state, start_ok, pause_ok, hotkey_errors) = {
+    let (state, start_ok, pause_ok, start_key, pause_key) = {
         let Ok(guard) = APP.lock() else { return };
         let Some(app) = guard.as_ref() else { return };
-        (app.state, app.registered_start.is_some(), app.registered_pause.is_some(), app.hotkey_errors.clone())
+        (
+            app.state,
+            app.registered_start.is_some(),
+            app.registered_pause.is_some(),
+            app.settings.start_stop.describe(),
+            app.settings.pause_resume.describe(),
+        )
     };
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        let toggle_label = if start_ok {
-            match state {
-                RecordingState::Idle => "开始录制".to_string(),
-                RecordingState::Countdown => "取消倒计时".to_string(),
-                RecordingState::Starting => "正在启动…".to_string(),
-                RecordingState::Recording | RecordingState::Paused => "停止录制".to_string(),
-                RecordingState::Stopping => "正在保存…".to_string(),
-            }
-        } else {
-            format!("开始热键未注册：{}", hotkey_errors.first().cloned().unwrap_or_default())
+        let toggle_base = match state {
+            RecordingState::Idle => "开始录制",
+            RecordingState::Countdown => "取消倒计时",
+            RecordingState::Starting => "正在启动…",
+            RecordingState::Recording | RecordingState::Paused => "停止录制",
+            RecordingState::Stopping => "正在保存…",
         };
-        let toggle_text = wide(&toggle_label);
-        let toggle_flags = if start_ok { MF_STRING } else { MF_STRING | MF_GRAYED };
-        let _ = AppendMenuW(menu, toggle_flags, ID_TOGGLE, PCWSTR(toggle_text.as_ptr()));
-        let pause_label = match state {
+        let toggle_label = format!("{toggle_base}\t{start_key}");
+        let toggle_flags = if matches!(state, RecordingState::Starting | RecordingState::Stopping) {
+            MF_STRING | MF_GRAYED
+        } else {
+            MF_STRING
+        };
+        let _ = AppendMenuW(menu, toggle_flags, ID_TOGGLE, PCWSTR(wide(&toggle_label).as_ptr()));
+
+        let pause_base = match state {
             RecordingState::Paused => "继续录制",
             _ => "暂停录制",
         };
-        let pause_text = wide(pause_label);
+        let pause_label = format!("{pause_base}\t{pause_key}");
         let pause_flags = if matches!(state, RecordingState::Recording | RecordingState::Paused) {
             MF_STRING
         } else {
             MF_STRING | MF_GRAYED
         };
-        let _ = AppendMenuW(menu, pause_flags, ID_PAUSE, PCWSTR(pause_text.as_ptr()));
-        if !pause_ok {
-            let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(wide("暂停热键未注册").as_ptr()));
+        let _ = AppendMenuW(menu, pause_flags, ID_PAUSE, PCWSTR(wide(&pause_label).as_ptr()));
+
+        if !start_ok || !pause_ok {
+            let msg = match (start_ok, pause_ok) {
+                (false, false) => "开始与暂停热键均未注册（请在设置中更换）",
+                (false, true) => "开始热键未注册（请在设置中更换）",
+                (true, false) => "暂停热键未注册（请在设置中更换）",
+                (true, true) => "",
+            };
+            if !msg.is_empty() {
+                let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, PCWSTR(wide(msg).as_ptr()));
+            }
         }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, ID_SETTINGS, PCWSTR(wide("设置…").as_ptr()));
@@ -1031,7 +1083,7 @@ fn handle_power(hwnd: HWND, event: usize) {
                     }
                 }
             }
-            update_tooltip(hwnd, "RecFrame");
+            update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
         }
     } else if event == PBT_APMRESUMESUSPEND || event == PBT_APMRESUMEAUTOMATIC {
         let note = APP.lock().ok().and_then(|mut guard| guard.as_mut().and_then(|app| app.suspend_note.take()));
@@ -1049,7 +1101,7 @@ fn cleanup(hwnd: HWND) {
         let _ = KillTimer(Some(hwnd), TIMER_COUNTDOWN);
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_START);
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_PAUSE);
-        let data = tray_data(hwnd, NOTIFY_ICON_DATA_FLAGS(0));
+        let data = tray_data(hwnd, HICON::default(), NOTIFY_ICON_DATA_FLAGS(0));
         let _ = Shell_NotifyIconW(NIM_DELETE, &data);
     }
     let recorder = APP.lock().ok().and_then(|mut guard| guard.as_mut().and_then(|app| app.recorder.take()));
@@ -1058,6 +1110,9 @@ fn cleanup(hwnd: HWND) {
             Ok(summary) => log::info(format!("退出前已保存 {}", summary.path.display())),
             Err(err) => log::error(format!("退出前停止录制失败：{err}")),
         }
+    }
+    if let Ok(mut guard) = APP.lock() {
+        *guard = None;
     }
     diagnostics::log("exit", None, "");
     unsafe { PostQuitMessage(0) };

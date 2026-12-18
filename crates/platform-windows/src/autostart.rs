@@ -61,7 +61,7 @@ pub fn enable() -> Result<()> {
         )
     };
     if code != ERROR_SUCCESS {
-        return Err(Error::message("打开发开机启动项", format!("注册表错误 {}", code.0)));
+        return Err(Error::message("打开开机启动项", format!("注册表错误 {}", code.0)));
     }
     let name = wide(VALUE_NAME);
     let bytes = (command.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>())

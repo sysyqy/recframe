@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 use std::process::ExitCode;
 
 use recframe_core::{log, settings::Settings};
@@ -16,6 +18,9 @@ RecFrame：按一下 PrtSc 录屏的 Windows 小工具
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        platform::attach_parent_console();
+    }
     let mut seconds: Option<u64> = None;
     let mut index = 0;
     while index < args.len() {
