@@ -1,0 +1,92 @@
+name: Release Windows Bundle
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package zip and checksums
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $env:GITHUB_REF_NAME
+          } else {
+            $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+            "v$ver"
+          }
+          $stage = Join-Path $env:RUNNER_TEMP "recframe-$tag-windows-x64"
+          $dist = Join-Path $PWD 'dist'
+          New-Item -ItemType Directory -Force -Path $stage, $dist | Out-Null
+
+          Copy-Item 'target\release\recframe.exe' $stage
+          Copy-Item 'LICENSE', 'README.zh-CN.md', 'README.md' $stage
+
+          $zipName = "recframe-$tag-windows-x64.zip"
+          $zipPath = Join-Path $dist $zipName
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -CompressionLevel Optimal
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumPath = Join-Path $dist 'SHA256SUMS.txt'
+          [System.IO.File]::WriteAllText($sumPath, "$hash  $zipName`n", [System.Text.UTF8Encoding]::new($false))
+
+          $rustc = (rustc --version)
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $notesPath = Join-Path $dist 'RELEASE_NOTES.md'
+          $notes = @(
+            "RecFrame $tag (Windows x64 portable zip)",
+            "",
+            "- Commit: $sha",
+            "- Toolchain: $rustc",
+            "- SHA-256 ($zipName): ``$hash``"
+          ) -join "`n"
+          [System.IO.File]::WriteAllText($notesPath, "$notes`n", [System.Text.UTF8Encoding]::new($false))
+
+          "ZIP_PATH=$zipPath" >> $env:GITHUB_ENV
+          "SUM_PATH=$sumPath" >> $env:GITHUB_ENV
+          "NOTES_PATH=$notesPath" >> $env:GITHUB_ENV
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: recframe-windows-x64
+          path: |
+            ${{ env.ZIP_PATH }}
+            ${{ env.SUM_PATH }}
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: ${{ env.NOTES_PATH }}
+          files: |
+            ${{ env.ZIP_PATH }}
+            ${{ env.SUM_PATH }}
+          generate_release_notes: true

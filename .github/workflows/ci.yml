@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/**'
       - 'crates/**'
+      - 'assets/**'
+      - 'build.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/ci.yml'
@@ -13,6 +15,8 @@ on:
     paths:
       - 'src/**'
       - 'crates/**'
+      - 'assets/**'
+      - 'build.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/ci.yml'
@@ -30,7 +34,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
       - name: Cache cargo
         uses: actions/cache@v4
         with:

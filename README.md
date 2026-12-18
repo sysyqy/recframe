@@ -2,7 +2,7 @@
 
 Press a hotkey to record your screen. The MP4 is saved to the folder you picked.
 
-> Status: V0.1.0 released (2026-12-17). A portable Windows 10 2004+ (x64) build: unzip and run `recframe.exe`. No installer yet.
+> Status: V0.1.0 released (2026-12-18). A portable Windows 10 2004+ (x64) build: unzip and run `recframe.exe`. No installer yet.
 
 - Release and checksums: <https://github.com/sysyqy/recframe/releases/tag/v0.1.0>
 - Platform: Windows 10 version 2004 or later, x64
@@ -21,7 +21,7 @@ Press a hotkey to record your screen. The MP4 is saved to the folder you picked.
 - Saving: `C:\Recording` by default, named `record_YYYYMMDD_HHMMSS.mp4`, finalized automatically on stop without a "Save as" dialog. Only a small marker lives in the `Cache` folder and only RecFrame's own marker is cleaned up.
 - Failure handling: stops early and keeps a playable part when free disk space drops below 64 MB; finalizes on write errors, unwritable folders, sleep and shutdown/logoff. When the default folder is unwritable it falls back to `%LOCALAPPDATA%\RecFrame\Recording` and says so; a custom folder that is unwritable is reported as an error.
 - Resources: nothing is captured and no encoder session is held while idle; capture, encoder, audio threads and buffers are released on stop. The optional "trim RecFrame idle memory" setting is off by default and only trims this process's working set after the recording and file are finished; no administrator rights are requested.
-- The first run adds the program to the current user's startup items (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`); it can be turned off in settings, and turning it off removes the entry on the next start.
+- The first run adds the program to the current user's startup items (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`); it can be turned off in settings, and turning it off and saving removes the entry right away.
 - Tray menu: start/stop, pause/resume, settings, open output folder, open diagnostics log, exit.
 
 ## Usage
@@ -80,6 +80,7 @@ RecFrame is a working name. A public project with the same name exists on GitHub
 - `AGENTS.md`: rules for AI collaborators
 - `README.md` / `README.zh-CN.md`: this file
 - `LICENSE`: GPL-3.0 license text
-- `Cargo.toml`, `src/`, `crates/`: the V0.1 Windows implementation in Rust
+- `Cargo.toml`, `build.rs`, `assets/`, `src/`, `crates/`: the V0.1 Windows implementation in Rust with icon and manifest resources
 - `web/`: source of the project page, deployed by `.github/workflows/deploy.yml`
 - `.github/workflows/ci.yml`: test and build check on Windows
+- `.github/workflows/release-windows.yml`: builds and publishes the Windows x64 portable zip and checksums on `v*` tags

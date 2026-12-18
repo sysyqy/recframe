@@ -2,7 +2,7 @@
 
 按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。
 
-> 状态：V0.1.0 已发布（2026-12-17）。Windows 10 2004 及以上（x64）的便携包，解压运行 `recframe.exe` 即可；暂时没有安装程序。
+> 状态：V0.1.0 已发布（2026-12-18）。Windows 10 2004 及以上（x64）的便携包，解压运行 `recframe.exe` 即可；暂时没有安装程序。
 
 - 发行版与校验值：<https://github.com/sysyqy/recframe/releases/tag/v0.1.0>
 - 平台：Windows 10 2004 及以上，x64
@@ -21,7 +21,7 @@
 - 保存：默认 `C:\Recording`，文件名 `record_YYYYMMDD_HHMMSS.mp4`，停止后自动封装落盘，不弹「另存为」。临时标记只放在其下的 `Cache` 文件夹，收尾时只清理 RecFrame 自己的标记，不碰录像。
 - 异常处理：磁盘剩余空间低于 64 MB 时提前收尾并保留可播放部分；写入失败、保存目录没有权限、系统睡眠、关机或注销时会收尾并给出结果。默认目录不可写时改用 `%LOCALAPPDATA%\RecFrame\Recording` 并提示；自定义目录不可写时明确报错。
 - 资源：待机时不采集屏幕、不持有编码器会话；停止后释放采集会话、编码器、音频线程和缓冲。可选的「修剪 RecFrame 闲置内存」默认关闭，只在录制和文件收尾完成后修剪本进程工作集，不申请管理员权限。
-- 首次运行默认把当前程序写入当前用户的开机启动项（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`），可以在设置里关闭；关闭后下次启动会移除该项。
+- 首次运行默认把当前程序写入当前用户的开机启动项（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`），可以在设置里关闭；关闭并保存后会立即移除该项。
 - 托盘右键菜单：开始/停止、暂停/继续、设置…、打开输出文件夹、打开诊断日志、退出。
 
 ## 使用
@@ -80,6 +80,7 @@ RecFrame 是暂用名。GitHub 上已有同名的公开项目 [fillin-inc/RecFra
 - `AGENTS.md`：给 AI 协作者的约定
 - `README.md` / `README.zh-CN.md`：本文件
 - `LICENSE`：GPL-3.0 许可证原文
-- `Cargo.toml`、`src/`、`crates/`：V0.1 的 Windows 实现（Rust）
+- `Cargo.toml`、`build.rs`、`assets/`、`src/`、`crates/`：V0.1 的 Windows 实现（Rust）与应用图标、清单资源
 - `web/`：项目页源码，由 `.github/workflows/deploy.yml` 发布
 - `.github/workflows/ci.yml`：Windows 上的测试与构建检查
+- `.github/workflows/release-windows.yml`：推送 `v*` 标签时构建并发布 Windows x64 便携包与校验值

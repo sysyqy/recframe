@@ -14,7 +14,7 @@
 
 ## 目录
 
-规格第 6 节给了建议结构。只建当前用得到的目录，不提前加其他平台的空壳和发布脚本。`web/` 是项目页源码，由 `.github/workflows/deploy.yml` 发布；`.github/workflows/ci.yml` 在 Windows 上跑测试和发布构建。
+规格第 6 节给了建议结构。只建当前用得到的目录，不提前加其他平台的空壳。`assets/` 与 `build.rs` 负责图标与 Windows 清单资源；`web/` 是项目页源码，由 `.github/workflows/deploy.yml` 发布；`.github/workflows/ci.yml` 在 Windows 上跑测试和发布构建；`.github/workflows/release-windows.yml` 在推送 `v*` 标签时打包并发布发行版。
 
 ## 提交
 
