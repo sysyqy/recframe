@@ -1,8 +1,4 @@
-//! Media Foundation 编码：H.264 画面加 AAC 声音写进 MP4。
-//!
-//! 写入器在写入线程里创建。帧回调每来一帧就新建一张纹理，把画面拷进去，
-//! 再包成带 IMFDXGI 缓冲的样本交给写入线程。
-
+//! Media Foundation 编码：H.264 画面（NV12 硬件直通优先，支持自定义码率）加 AAC 声音写进 MP4。
 
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -10,7 +6,7 @@ use std::sync::{Mutex, Once};
 
 use recframe_core::error::{Error, Result};
 use recframe_core::log;
-use windows::core::{Interface, PCWSTR};
+use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Variant::{VARIANT, VT_UI4};
@@ -26,15 +22,10 @@ const H264_PROFILE_MAIN: u32 = 77;
 /// eAVEncH264VProfile_High。
 const H264_PROFILE_HIGH: u32 = 100;
 
-
-/// AAC 输出码率。不同机器上的编码器支持的档位不一样，按顺序试。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AacBitrate {
-    /// 每秒 24000 字节（192 kbps）。
     High,
-    /// 每秒 16000 字节（128 kbps）。
     Standard,
-    /// 每秒 12000 字节（96 kbps）。
     Low,
 }
 
@@ -56,20 +47,15 @@ impl AacBitrate {
     }
 }
 
-/// 写入器的一种配置。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct WriterConfig {
-    /// 允许使用硬件编码器。
     hardware: bool,
-    /// H.264 指定 High 档。
     high_profile: bool,
     audio: Option<AacBitrate>,
 }
 
-/// 上次录制成功用过的配置，下次优先试它。
 static PREFERRED: Mutex<Option<WriterConfig>> = Mutex::new(None);
 
-/// 按优先顺序列出要试的配置。
 fn candidate_configs(with_audio: bool) -> Vec<WriterConfig> {
     let mut list = Vec::new();
     if with_audio {
@@ -95,6 +81,8 @@ pub struct EncoderRequest {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    pub bitrate_bps: u32,
+    pub input_nv12: bool,
     pub audio: bool,
 }
 
@@ -120,8 +108,6 @@ fn mf_startup() -> Result<()> {
 }
 
 impl Encoder {
-    /// 建好写入器并开始写入。返回的样本来源交给帧回调。
-    /// 按优先顺序试配置：硬件编码、H.264 High 档、声音。声音实在加不上就只录画面。
     pub fn create(request: EncoderRequest) -> Result<Self> {
         mf_startup()?;
         let mut candidates = candidate_configs(request.audio);
@@ -139,17 +125,20 @@ impl Encoder {
                         *guard = Some(config);
                     }
                     log::info(format!(
-                        "写入器就绪：硬件编码{}，H.264 {} 档，声音{}",
+                        "写入器就绪：硬件编码{}，{}，H.264 {} 档，码率 {:.1} Mbps，声音{}",
                         if config.hardware { "开" } else { "关" },
+                        if request.input_nv12 { "NV12" } else { "RGB32" },
                         if config.high_profile { "High" } else { "Main" },
+                        request.bitrate_bps as f64 / 1_000_000.0,
                         config.audio.map(AacBitrate::describe).unwrap_or("关")
                     ));
                     return Ok(built);
                 }
                 Err(err) => {
                     log::info(format!(
-                        "写入器配置不可用（硬件编码{}，H.264 {} 档，声音{}）：{err}",
+                        "写入器配置不可用（硬件编码{}，{}，H.264 {} 档，声音{}）：{err}",
                         if config.hardware { "开" } else { "关" },
+                        if request.input_nv12 { "NV12" } else { "RGB32" },
                         if config.high_profile { "High" } else { "Main" },
                         config.audio.map(AacBitrate::describe).unwrap_or("关")
                     ));
@@ -207,13 +196,6 @@ impl Encoder {
     }
 }
 
-/// 画面码率：按分辨率和帧率给每像素每帧 0.07 位，限制在 2–20 Mbps。
-fn video_bitrate(request: &EncoderRequest) -> u32 {
-    let pixels_per_second = request.width as u64 * request.height as u64 * request.fps.max(1) as u64;
-    let bits = pixels_per_second * 7 / 100;
-    bits.clamp(2_000_000, 20_000_000) as u32
-}
-
 fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
     unsafe {
         let mut manager = None;
@@ -223,7 +205,7 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
         manager.ResetDevice(&request.device.0, token).map_err(fail("绑定显卡设备"))?;
 
         let mut attributes = None;
-        MFCreateAttributes(&mut attributes, 2).map_err(fail("创建写入器属性"))?;
+        MFCreateAttributes(&mut attributes, 3).map_err(fail("创建写入器属性"))?;
         let attributes = attributes.ok_or_else(|| Error::message("创建写入器属性", "返回空对象"))?;
         attributes
             .SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &manager)
@@ -238,11 +220,12 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
         let writer = MFCreateSinkWriterFromURL(PCWSTR(path.as_ptr()), None::<&IMFByteStream>, &attributes)
             .map_err(fail("创建 MP4 写入器"))?;
 
+        let bitrate = request.bitrate_bps.clamp(1_000_000, 200_000_000);
         let video_output = MFCreateMediaType().map_err(fail("创建画面输出类型"))?;
         video_output.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(fail("设置画面类型"))?;
         video_output.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(fail("设置画面编码"))?;
         set_video_format(&video_output, request)?;
-        video_output.SetUINT32(&MF_MT_AVG_BITRATE, video_bitrate(request)).map_err(fail("设置画面码率"))?;
+        video_output.SetUINT32(&MF_MT_AVG_BITRATE, bitrate).map_err(fail("设置画面码率"))?;
         video_output
             .SetUINT32(&MF_MT_MPEG2_PROFILE, if config.high_profile { H264_PROFILE_HIGH } else { H264_PROFILE_MAIN })
             .map_err(fail("设置 H.264 档位"))?;
@@ -250,20 +233,31 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
         video_output
             .SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, keyframe_spacing)
             .map_err(fail("设置关键帧间隔"))?;
+        let _ = video_output.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32);
+        let _ = video_output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32);
         let video_stream = writer.AddStream(&video_output).map_err(fail("添加画面流"))?;
 
         let video_input = MFCreateMediaType().map_err(fail("创建画面输入类型"))?;
         video_input.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(fail("设置画面类型"))?;
-        video_input.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(fail("设置画面像素格式"))?;
+        let input_subtype = if request.input_nv12 {
+            MFVideoFormat_NV12
+        } else {
+            MFVideoFormat_RGB32
+        };
+        video_input.SetGUID(&MF_MT_SUBTYPE, &input_subtype).map_err(fail("设置画面像素格式"))?;
         set_video_format(&video_input, request)?;
+        if request.input_nv12 {
+            let _ = video_input.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32);
+            let _ = video_input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32);
+        }
         writer
             .SetInputMediaType(video_stream, &video_input, None::<&IMFAttributes>)
             .map_err(fail("设置画面输入类型"))?;
-        set_keyframe_interval(&writer, video_stream, keyframe_spacing);
+        configure_encoder(&writer, video_stream, keyframe_spacing, bitrate);
         log_pipeline(&writer, video_stream, "画面");
 
         let audio_stream = match config.audio {
-            Some(bitrate) => Some(add_audio(&writer, bitrate)?),
+            Some(audio_bitrate) => Some(add_audio(&writer, audio_bitrate)?),
             None => None,
         };
         if let Some(stream) = audio_stream {
@@ -293,7 +287,6 @@ unsafe fn set_video_format(media_type: &IMFMediaType, request: &EncoderRequest) 
     Ok(())
 }
 
-/// 加一条 AAC 音轨。输出类型按 Microsoft 文档的写法填：位深、采样率、声道数、码率和 AAC 规格。
 unsafe fn add_audio(writer: &IMFSinkWriter, bitrate: AacBitrate) -> Result<u32> {
     let output = MFCreateMediaType().map_err(fail("创建音频输出类型"))?;
     output.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).map_err(fail("设置音频类型"))?;
@@ -324,7 +317,6 @@ unsafe fn add_audio(writer: &IMFSinkWriter, bitrate: AacBitrate) -> Result<u32> 
     Ok(stream)
 }
 
-/// 把某条流的转换链写进日志，排查用的是哪个编码器。
 unsafe fn log_pipeline(writer: &IMFSinkWriter, stream: u32, label: &str) {
     let Ok(ex) = writer.cast::<IMFSinkWriterEx>() else {
         return;
@@ -337,43 +329,62 @@ unsafe fn log_pipeline(writer: &IMFSinkWriter, stream: u32, label: &str) {
         let Some(transform) = transform else {
             continue;
         };
-        let name = match transform.GetAttributes() {
+        let (name, clsid) = match transform.GetAttributes() {
             Ok(attrs) => {
                 let mut buffer = [0u16; 256];
                 let mut length = 0u32;
-                match attrs.GetString(&MFT_FRIENDLY_NAME_Attribute, &mut buffer, Some(&mut length)) {
+                let friendly = match attrs.GetString(&MFT_FRIENDLY_NAME_Attribute, &mut buffer, Some(&mut length)) {
                     Ok(()) => String::from_utf16_lossy(&buffer[..(length as usize).min(buffer.len())]),
                     Err(_) => String::new(),
-                }
+                };
+                let guid = attrs.GetGUID(&MFT_TRANSFORM_CLSID_Attribute).ok();
+                (friendly, guid)
             }
-            Err(_) => String::new(),
+            Err(_) => (String::new(), None),
         };
-        log::info(format!("{label}转换 {index}：{}", if name.is_empty() { "（无名称）" } else { &name }));
+        let desc = match (name.is_empty(), clsid) {
+            (false, Some(g)) => format!("{name} ({g:?})"),
+            (false, None) => name,
+            (true, Some(g)) => format!("{g:?}"),
+            (true, None) => "（无名称）".to_string(),
+        };
+        log::info(format!("{label}转换 {index}：{desc}"));
     }
 }
 
-/// 让编码器每 `frames` 帧出一个关键帧。拿不到编码器时只记日志，不影响录制。
-unsafe fn set_keyframe_interval(writer: &IMFSinkWriter, stream: u32, frames: u32) {
-    let Ok(ex) = writer.cast::<IMFSinkWriterEx>() else {
-        return;
-    };
-    let mut transform = None;
-    if ex.GetTransformForStream(stream, 0, None, &mut transform).is_err() {
-        return;
-    }
-    let Some(transform) = transform else {
-        return;
-    };
-    let Ok(api) = transform.cast::<ICodecAPI>() else {
-        return;
-    };
+unsafe fn set_u32_prop(api: &ICodecAPI, key: &GUID, val: u32) {
     let mut value = VARIANT::default();
     {
         let inner = &mut *value.Anonymous.Anonymous;
         inner.vt = VT_UI4;
-        inner.Anonymous.ulVal = frames;
+        inner.Anonymous.ulVal = val;
     }
-    if let Err(err) = api.SetValue(&CODECAPI_AVEncVideoMaxKeyframeDistance, &value) {
-        log::info(format!("设置关键帧间隔失败，不影响录制：{err}"));
+    let _ = api.SetValue(key, &value);
+}
+
+/// 枚举转换链并给支持 ICodecAPI 的视频编码器配置关键帧间隔与目标码率。
+unsafe fn configure_encoder(writer: &IMFSinkWriter, stream: u32, keyframe_frames: u32, bitrate_bps: u32) {
+    let Ok(ex) = writer.cast::<IMFSinkWriterEx>() else {
+        return;
+    };
+    for index in 0..4 {
+        let mut transform = None;
+        if ex.GetTransformForStream(stream, index, None, &mut transform).is_err() {
+            break;
+        }
+        let Some(transform) = transform else {
+            continue;
+        };
+        let Ok(api) = transform.cast::<ICodecAPI>() else {
+            continue;
+        };
+        set_u32_prop(&api, &CODECAPI_AVEncVideoMaxKeyframeDistance, keyframe_frames);
+        set_u32_prop(
+            &api,
+            &CODECAPI_AVEncCommonRateControlMode,
+            eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32,
+        );
+        set_u32_prop(&api, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps);
+        set_u32_prop(&api, &CODECAPI_AVEncCommonMaxBitRate, bitrate_bps.saturating_mul(3) / 2);
     }
 }

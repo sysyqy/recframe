@@ -14,19 +14,18 @@ use recframe_core::log;
 use recframe_core::naming;
 use recframe_core::settings::{output_size, Settings, TargetMode};
 use windows::Win32::Foundation::RECT;
-use windows::Win32::Media::MediaFoundation::IMFSample;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 use crate::audio::{self, AudioOptions, AudioPacket};
-use crate::capture::{self, CaptureSession, FrameSink, GraphicsDevice, SampleSource};
+use crate::capture::{self, CaptureSession, FrameSink, GraphicsDevice, SampleSlot, SampleSource};
 use crate::diagnostics;
 use crate::encoder::{Encoder, EncoderRequest, AUDIO_CHANNELS, AUDIO_RATE};
 use crate::targets::{self, ResolvedTarget, TargetChoice};
 use crate::win::{fail, qpc_now, qpc_to_100ns, Threaded};
 
 pub enum Msg {
-    /// 一帧画面和它在系统时钟上的位置（100 纳秒）。
-    Video(Threaded<IMFSample>, i64),
+    /// 一帧画面样本槽位和它在系统时钟上的位置（100 纳秒）。
+    Video(Threaded<SampleSlot>, i64),
     /// 一段 PCM 和它在系统时钟上的位置（100 纳秒）。
     Audio(AudioPacket),
     Pause,
@@ -124,6 +123,36 @@ pub fn clear_recovery_marker(cache_dir: &Path) {
     let _ = fs::remove_file(cache_dir.join("current.recording"));
 }
 
+/// 清理 Cache 目录内的临时文件（严格校验末级目录名为 Cache，且绝不触碰任何 .mp4）。
+pub fn clean_cache_dir(cache_dir: &Path) -> Result<usize> {
+    if cache_dir.file_name().and_then(|n| n.to_str()) != Some("Cache") {
+        return Err(Error::message("清理缓存", "目录名称不是 Cache，已跳过"));
+    }
+    if !cache_dir.exists() {
+        return Ok(0);
+    }
+    let mut removed = 0usize;
+    let entries = fs::read_dir(cache_dir).map_err(|err| Error::message("读取缓存目录", err.to_string()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            continue;
+        }
+        let is_mp4 = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("mp4"))
+            .unwrap_or(false);
+        if is_mp4 {
+            continue;
+        }
+        if fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 pub struct StartRequest<'a> {
     pub settings: &'a Settings,
     pub target: &'a ResolvedTarget,
@@ -144,6 +173,7 @@ pub struct Recorder {
     cache_dir: PathBuf,
     output_dir: PathBuf,
     trim_memory: bool,
+    auto_clean_cache: bool,
     width: u32,
     height: u32,
     requested_fps: u32,
@@ -279,8 +309,16 @@ impl Recorder {
                 }
             }
         }
-        // 成片已经收尾：只清理 RecFrame 自己的临时标记，不碰录像文件。
-        clear_recovery_marker(&self.cache_dir);
+        // 成片已经收尾：按设置清理 Cache 临时文件或仅清恢复标记，不碰录像文件。
+        if self.auto_clean_cache {
+            if let Ok(removed) = clean_cache_dir(&self.cache_dir) {
+                if removed > 0 {
+                    log::info(format!("已清理临时缓存：{removed} 个文件"));
+                }
+            }
+        } else {
+            clear_recovery_marker(&self.cache_dir);
+        }
         let summary_out = RecordingSummary {
             path: summary.path,
             width: summary.width,
@@ -369,8 +407,9 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     let _ = fs::create_dir_all(&cache_dir);
     let _ = fs::write(cache_dir.join("current.recording"), request.path.to_string_lossy().as_bytes());
 
-    let source = SampleSource::new(&device, item.frame_width, item.frame_height, item.source_rect, width, height, fps)?;
-    let (sender, receiver) = mpsc::sync_channel::<Msg>(CHANNEL_DEPTH);
+    let bitrate_bps = settings.bitrate.target_bps(width, height, fps);
+    let mut source = SampleSource::new(&device, item.frame_width, item.frame_height, item.source_rect, width, height, fps)?;
+    let (mut sender, mut receiver) = mpsc::sync_channel::<Msg>(CHANNEL_DEPTH);
     let (ready_sender, ready_receiver) = mpsc::sync_channel::<Result<()>>(1);
     let encoder_request = EncoderRequest {
         path: request.path.clone(),
@@ -378,10 +417,12 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         width,
         height,
         fps,
+        bitrate_bps,
+        input_nv12: source.nv12,
         audio: settings.record_system_audio || settings.record_microphone,
     };
     let writer_output_dir = request.output_dir.clone();
-    let writer = thread::Builder::new()
+    let mut writer = thread::Builder::new()
         .name("recframe-writer".to_string())
         .spawn(move || run_writer(receiver, encoder_request, ready_sender, writer_output_dir))
         .map_err(|err| Error::message("创建写入线程", err.to_string()))?;
@@ -390,8 +431,54 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         Ok(Ok(())) => {}
         Ok(Err(err)) => {
             let _ = writer.join();
-            clear_recovery_marker(&cache_dir);
-            return Err(err);
+            if source.nv12 {
+                log::info(format!("NV12 编码器就绪失败，回退 RGB32：{err}"));
+                source = SampleSource::new_with_format(
+                    &device,
+                    item.frame_width,
+                    item.frame_height,
+                    item.source_rect,
+                    width,
+                    height,
+                    fps,
+                    false,
+                )?;
+                let pair = mpsc::sync_channel::<Msg>(CHANNEL_DEPTH);
+                sender = pair.0;
+                receiver = pair.1;
+                let (rs2, rr2) = mpsc::sync_channel::<Result<()>>(1);
+                let req2 = EncoderRequest {
+                    path: request.path.clone(),
+                    device: Threaded(device.d3d.0.clone()),
+                    width,
+                    height,
+                    fps,
+                    bitrate_bps,
+                    input_nv12: false,
+                    audio: settings.record_system_audio || settings.record_microphone,
+                };
+                let wod2 = request.output_dir.clone();
+                writer = thread::Builder::new()
+                    .name("recframe-writer".to_string())
+                    .spawn(move || run_writer(receiver, req2, rs2, wod2))
+                    .map_err(|e| Error::message("创建写入线程", e.to_string()))?;
+                match rr2.recv() {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e2)) => {
+                        let _ = writer.join();
+                        clear_recovery_marker(&cache_dir);
+                        return Err(e2);
+                    }
+                    Err(_) => {
+                        let _ = writer.join();
+                        clear_recovery_marker(&cache_dir);
+                        return Err(Error::message("启动录制", "写入线程没有回应"));
+                    }
+                }
+            } else {
+                clear_recovery_marker(&cache_dir);
+                return Err(err);
+            }
         }
         Err(_) => {
             let _ = writer.join();
@@ -419,8 +506,16 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     } else {
         None
     };
+    let pixel_fmt = if source.nv12 { "NV12" } else { "RGB32" };
     let sink = FrameSink::new(device.context.0.clone(), source, sender.clone(), paused.clone(), fps);
-    let session = match CaptureSession::start(&device, &item.item, item.frame_width, item.frame_height, sink.clone()) {
+    let session = match CaptureSession::start(
+        &device,
+        &item.item,
+        item.frame_width,
+        item.frame_height,
+        settings.record_cursor,
+        sink.clone(),
+    ) {
         Ok(session) => session,
         Err(err) => {
             stop.store(true, Ordering::Relaxed);
@@ -434,7 +529,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         }
     };
     log::info(format!(
-        "开始录制：{}，采集 {}×{}，输出 {}×{}，请求 {} FPS（显示器 {} Hz），输出 {}",
+        "开始录制：{}，采集 {}×{}，输出 {}×{}，请求 {} FPS（显示器 {} Hz），{}，码率 {:.1} Mbps，光标{}，输出 {}",
         target.title,
         item.frame_width,
         item.frame_height,
@@ -442,6 +537,9 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         height,
         fps,
         monitor_hz,
+        pixel_fmt,
+        bitrate_bps as f64 / 1_000_000.0,
+        if settings.record_cursor { "开" } else { "关" },
         request.path.display()
     ));
     diagnostics::log(
@@ -462,6 +560,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         cache_dir,
         output_dir: request.output_dir,
         trim_memory: settings.trim_memory,
+        auto_clean_cache: settings.auto_clean_cache,
         width,
         height,
         requested_fps: fps,
@@ -657,7 +756,7 @@ struct Writer {
 impl Writer {
     fn handle(&mut self, message: Msg) {
         match message {
-            Msg::Video(sample, raw) => {
+            Msg::Video(slot, raw) => {
                 if self.paused_since.is_some() || self.abort.is_some() {
                     return;
                 }
@@ -669,7 +768,7 @@ impl Writer {
                 if self.encoder.has_audio() {
                     self.advance_audio(relative - AUDIO_GUARD);
                 }
-                if let Err(err) = self.encoder.write_video(&sample.0, relative) {
+                if let Err(err) = self.encoder.write_video(slot.0.sample(), relative) {
                     let disk_full = is_disk_full(err.hresult);
                     log::error(format!(
                         "写入第 {} 帧失败（本帧 {}，上一帧 {}）：{err}",

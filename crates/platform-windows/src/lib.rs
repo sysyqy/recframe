@@ -8,6 +8,7 @@ pub mod encoder;
 pub mod overlay;
 pub mod recorder;
 pub mod settings_ui;
+pub mod sound;
 pub mod targets;
 pub mod tray;
 pub mod ui;

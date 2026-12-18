@@ -124,6 +124,34 @@ pub enum ResolutionMode {
 
 pub const RESOLUTION_CHOICES: &[u32] = &[720, 1080, 1440, 2160];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BitrateMode {
+    Auto,
+    FixedMbps(u32),
+}
+
+pub const BITRATE_CHOICES: &[u32] = &[8, 16, 32, 50];
+
+impl BitrateMode {
+    pub fn target_bps(self, width: u32, height: u32, fps: u32) -> u32 {
+        match self {
+            Self::Auto => {
+                let pixels_per_second = width as u64 * height as u64 * fps.max(1) as u64;
+                let bits = pixels_per_second * 7 / 100;
+                bits.clamp(2_000_000, 25_000_000) as u32
+            }
+            Self::FixedMbps(mbps) => mbps.clamp(1, 200) * 1_000_000,
+        }
+    }
+
+    pub fn describe(self) -> String {
+        match self {
+            Self::Auto => "自动".to_string(),
+            Self::FixedMbps(mbps) => format!("{mbps} Mbps"),
+        }
+    }
+}
+
 impl ResolutionMode {
     pub fn describe(self) -> String {
         match self {
@@ -205,6 +233,8 @@ pub struct Settings {
     pub output_dir: PathBuf,
     pub fps: FpsMode,
     pub resolution: ResolutionMode,
+    pub bitrate: BitrateMode,
+    pub record_cursor: bool,
     pub record_system_audio: bool,
     pub record_microphone: bool,
     /// 麦克风设备 ID，空串表示系统默认录音设备。
@@ -217,7 +247,9 @@ pub struct Settings {
     pub show_border: bool,
     pub record_border: bool,
     pub record_control_bar: bool,
+    pub sound_effects: bool,
     pub trim_memory: bool,
+    pub auto_clean_cache: bool,
     pub autostart: bool,
 }
 
@@ -227,6 +259,8 @@ impl Default for Settings {
             output_dir: PathBuf::from(r"C:\Recording"),
             fps: FpsMode::Fixed(60),
             resolution: ResolutionMode::Native,
+            bitrate: BitrateMode::Auto,
+            record_cursor: true,
             record_system_audio: true,
             record_microphone: false,
             mic_device: String::new(),
@@ -238,7 +272,9 @@ impl Default for Settings {
             show_border: true,
             record_border: false,
             record_control_bar: false,
-            trim_memory: false,
+            sound_effects: true,
+            trim_memory: true,
+            auto_clean_cache: true,
             autostart: true,
         }
     }
@@ -281,6 +317,10 @@ impl Settings {
                 max_height: max_height.clamp(240, 16384),
             },
             ResolutionMode::Native => ResolutionMode::Native,
+        };
+        self.bitrate = match self.bitrate {
+            BitrateMode::Auto => BitrateMode::Auto,
+            BitrateMode::FixedMbps(mbps) => BitrateMode::FixedMbps(mbps.clamp(1, 200)),
         };
         if !matches!(self.countdown_seconds, 0 | 3 | 5) {
             self.countdown_seconds = 0;
@@ -356,6 +396,14 @@ impl Settings {
                 ResolutionMode::Custom { max_width, max_height } => format!("custom:{max_width}x{max_height}"),
             }
         ));
+        out.push_str(&format!(
+            "bitrate={}\n",
+            match self.bitrate {
+                BitrateMode::Auto => "auto".to_string(),
+                BitrateMode::FixedMbps(mbps) => mbps.to_string(),
+            }
+        ));
+        out.push_str(&format!("record_cursor={}\n", self.record_cursor));
         out.push_str(&format!("system_audio={}\n", self.record_system_audio));
         out.push_str(&format!("microphone={}\n", self.record_microphone));
         out.push_str(&format!("mic_device={}\n", self.mic_device));
@@ -385,7 +433,9 @@ impl Settings {
         out.push_str(&format!("show_border={}\n", self.show_border));
         out.push_str(&format!("record_border={}\n", self.record_border));
         out.push_str(&format!("record_control_bar={}\n", self.record_control_bar));
+        out.push_str(&format!("sound_effects={}\n", self.sound_effects));
         out.push_str(&format!("trim_memory={}\n", self.trim_memory));
+        out.push_str(&format!("auto_clean_cache={}\n", self.auto_clean_cache));
         out.push_str(&format!("autostart={}\n", self.autostart));
         out
     }
@@ -433,6 +483,16 @@ impl Settings {
                         }
                     };
                 }
+                "bitrate" => {
+                    settings.bitrate = match value {
+                        "auto" => BitrateMode::Auto,
+                        other => match other.parse::<u32>() {
+                            Ok(mbps) => BitrateMode::FixedMbps(mbps),
+                            Err(_) => settings.bitrate,
+                        },
+                    };
+                }
+                "record_cursor" => settings.record_cursor = parse_bool(value, settings.record_cursor),
                 "system_audio" => settings.record_system_audio = parse_bool(value, settings.record_system_audio),
                 "microphone" => settings.record_microphone = parse_bool(value, settings.record_microphone),
                 "mic_device" => settings.mic_device = value.to_string(),
@@ -481,7 +541,9 @@ impl Settings {
                 "record_control_bar" => {
                     settings.record_control_bar = parse_bool(value, settings.record_control_bar)
                 }
+                "sound_effects" => settings.sound_effects = parse_bool(value, settings.sound_effects),
                 "trim_memory" => settings.trim_memory = parse_bool(value, settings.trim_memory),
+                "auto_clean_cache" => settings.auto_clean_cache = parse_bool(value, settings.auto_clean_cache),
                 "autostart" => settings.autostart = parse_bool(value, settings.autostart),
                 _ => {}
             }
@@ -523,6 +585,8 @@ mod tests {
         settings.output_dir = PathBuf::from(r"D:\clips");
         settings.fps = FpsMode::FollowRefresh;
         settings.resolution = ResolutionMode::Custom { max_width: 1600, max_height: 900 };
+        settings.bitrate = BitrateMode::FixedMbps(32);
+        settings.record_cursor = false;
         settings.record_microphone = true;
         settings.mic_device = "mic-1".to_string();
         settings.target = TargetMode::Last;
@@ -533,10 +597,19 @@ mod tests {
         settings.show_border = false;
         settings.record_border = true;
         settings.record_control_bar = true;
-        settings.trim_memory = true;
+        settings.sound_effects = false;
+        settings.trim_memory = false;
+        settings.auto_clean_cache = false;
         settings.autostart = false;
         let parsed = Settings::parse(&settings.serialize());
         assert_eq!(settings, parsed);
+    }
+
+    #[test]
+    fn bitrate_clamps_and_computes_bps() {
+        assert_eq!(BitrateMode::FixedMbps(500).target_bps(1920, 1080, 60), 200_000_000);
+        assert_eq!(BitrateMode::FixedMbps(0).target_bps(1920, 1080, 60), 1_000_000);
+        assert_eq!(BitrateMode::Auto.target_bps(1920, 1080, 60), 8_709_120);
     }
 
     #[test]

@@ -35,6 +35,7 @@ use crate::diagnostics;
 use crate::overlay::{Overlay, OverlayMode, ShowSpec};
 use crate::recorder::{self, Recorder, RecordingSummary, StartRequest};
 use crate::settings_ui;
+use crate::sound::{self, Cue};
 use crate::targets::{self, TargetChoice};
 use crate::ui;
 use crate::win::{fail, wide, Threaded};
@@ -695,6 +696,10 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
     let settings = settings.clone();
     let target_handle = Threaded(hwnd);
     thread::spawn(move || {
+        if settings.sound_effects {
+            sound::play_sync(Cue::Start);
+            std::thread::sleep(std::time::Duration::from_millis(35));
+        }
         let outcome = (|| -> Result<(Recorder, Vec<String>)> {
             let plan = recorder::resolve_output_dir(&settings)?;
             let target = targets::resolve(&choice)?;
@@ -816,7 +821,7 @@ fn started(hwnd: HWND, ok: bool) {
 }
 
 fn on_pause_resume(hwnd: HWND) {
-    let mut changed: Option<(RecordingState, String)> = None;
+    let mut changed: Option<(RecordingState, String, bool)> = None;
     if let Ok(mut guard) = APP.lock() {
         let Some(app) = guard.as_mut() else { return };
         match app.state {
@@ -828,9 +833,17 @@ fn on_pause_resume(hwnd: HWND) {
                 if app.overlay_shown {
                     app.overlay.set_mode(OverlayMode::Paused);
                 }
-                changed = Some((RecordingState::Paused, app.settings.pause_resume.describe()));
+                changed = Some((
+                    RecordingState::Paused,
+                    app.settings.pause_resume.describe(),
+                    app.settings.sound_effects,
+                ));
             }
             RecordingState::Paused => {
+                if app.settings.sound_effects {
+                    sound::play_sync(Cue::Resume);
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
                 if let Some(recorder) = app.recorder.as_ref() {
                     recorder.resume();
                 }
@@ -838,14 +851,17 @@ fn on_pause_resume(hwnd: HWND) {
                 if app.overlay_shown {
                     app.overlay.set_mode(OverlayMode::Recording);
                 }
-                changed = Some((RecordingState::Recording, String::new()));
+                changed = Some((RecordingState::Recording, String::new(), false));
             }
             _ => {}
         }
     }
-    if let Some((state, resume)) = changed {
+    if let Some((state, resume, play_pause)) = changed {
         match state {
             RecordingState::Paused => {
+                if play_pause {
+                    sound::play_async(Cue::Pause);
+                }
                 update_tray_state(hwnd, RecordingState::Paused, "RecFrame · 已暂停");
                 notify(hwnd, "已暂停", &format!("按 {resume} 继续录制"));
             }
@@ -884,18 +900,26 @@ fn stop_flow(hwnd: HWND) {
 
 fn stopped(hwnd: HWND, ok: bool) {
     let summary = HANDOFF.lock().ok().and_then(|mut guard| guard.summary.take());
-    if let Ok(mut guard) = APP.lock() {
+    let sound_effects = if let Ok(mut guard) = APP.lock() {
         if let Some(app) = guard.as_mut() {
             app.state = RecordingState::Idle;
             if app.overlay_shown {
                 app.overlay.hide();
                 app.overlay_shown = false;
             }
+            app.settings.sound_effects
+        } else {
+            false
         }
-    }
+    } else {
+        false
+    };
     update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
     match summary {
         Some(Ok(summary)) => {
+            if sound_effects {
+                sound::play_async(Cue::Stop);
+            }
             let file = summary
                 .path
                 .file_name()

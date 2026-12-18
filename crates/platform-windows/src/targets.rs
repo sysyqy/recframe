@@ -1543,6 +1543,7 @@ pub fn present_layered(hwnd: HWND, x: i32, y: i32, width: i32, height: i32, pixe
 }
 
 #[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn render_picker_preview() -> Option<ui::Surface> {
     let scale = 1.0f32;
     let dpi = 96i32;

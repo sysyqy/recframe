@@ -32,7 +32,7 @@ use crate::ui;
 
 const OVERLAY_CLASS: &str = "RecFrameOverlay";
 
-const REC_COLOR: (u8, u8, u8) = ui::REC;
+const REC_COLOR: (u8, u8, u8) = (232, 54, 62);
 const PAUSE_COLOR: (u8, u8, u8) = ui::PAUSE;
 const COUNT_COLOR: (u8, u8, u8) = ui::COUNT;
 
@@ -516,7 +516,11 @@ fn reduce_motion() -> bool {
 
 fn format_clock(elapsed: Duration) -> String {
     let total = elapsed.as_secs();
-    format!("{:02}:{:02}", total / 60, total % 60)
+    if total >= 3600 {
+        format!("{:02}:{:02}:{:02}", total / 3600, (total % 3600) / 60, total % 60)
+    } else {
+        format!("{:02}:{:02}", total / 60, total % 60)
+    }
 }
 
 pub(crate) struct Visual {
@@ -836,11 +840,11 @@ fn render_border(canvas: &mut Canvas, rect: &RECT, color: (u8, u8, u8), alpha: f
     let bw = (w as f32 - 2.0 * inset).max(4.0);
     let bh = (h as f32 - 2.0 * inset).max(4.0);
 
-    // 柔和暗色外衬 + 主色细框 + 圆角取景角标
-    stroke_round_rect(canvas, inset - 0.8 * s, inset - 0.8 * s, bw + 1.6 * s, bh + 1.6 * s, radius + 0.8 * s, 1.0 * s, (18, 20, 24), 0.34 * alpha);
-    stroke_round_rect(canvas, inset, inset, bw, bh, radius, 1.8 * s, color, 0.56 * alpha);
-    let arm = (22.0 * s).min(bw * 0.28).min(bh * 0.28);
-    stroke_corner_brackets(canvas, inset, inset, bw, bh, radius, 3.2 * s, arm, color, 0.96 * alpha);
+    // 柔和暗色外衬 + 克制细红框 + 索尼监看风格圆角加粗取景角标
+    stroke_round_rect(canvas, inset - 0.8 * s, inset - 0.8 * s, bw + 1.6 * s, bh + 1.6 * s, radius + 0.8 * s, 1.0 * s, (18, 20, 24), 0.36 * alpha);
+    stroke_round_rect(canvas, inset, inset, bw, bh, radius, 1.6 * s, color, 0.44 * alpha);
+    let arm = (26.0 * s).min(bw * 0.28).min(bh * 0.28);
+    stroke_corner_brackets(canvas, inset, inset, bw, bh, radius, 3.6 * s, arm, color, 0.98 * alpha);
 }
 
 pub(crate) fn render_bar(
