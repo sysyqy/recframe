@@ -299,7 +299,7 @@
   if (sceneBtn) sceneBtn.addEventListener("click", () => showHeroScene(sceneIdx + 1));
   showHeroScene(0);
 
-  // 提示音风格下拉：首屏与特性区各一个，选中即试听 start，两处同步。
+  // 提示音风格下拉：首屏与「录制提示」演示各一个，选中即试听 start，两处同步。
   function fillStyleSelects() {
     $$("select.style-select").forEach((sel) => {
       const prev = sel.value;
@@ -314,13 +314,16 @@
       soundStyle = sel.value;
     });
   }
-  $$("select.style-select").forEach((sel) => {
+  function bindStyleSelect(sel) {
+    if (!sel || sel.dataset.bound === "1") return;
+    sel.dataset.bound = "1";
     sel.addEventListener("change", () => {
       soundStyle = sel.value;
       $$("select.style-select").forEach((s) => { if (s !== sel) s.value = soundStyle; });
       playCue("start", soundStyle);
     });
-  });
+  }
+  $$("select.style-select").forEach(bindStyleSelect);
 
   // ---------- 特性：五项统一结构，右侧全是可操作演示 ----------
   const FEATURES = {
@@ -386,6 +389,10 @@
           <button type="button" class="opt-chip is-on" data-opt="bar">时间码</button>
           <button type="button" class="opt-chip" data-opt="burn">录入成片</button>
         </span>
+      </div>
+      <div class="f-sound-row">
+        <label for="feature-style-select">提示音风格</label>
+        <select class="style-select" id="feature-style-select" aria-label="提示音风格"></select>
       </div>`,
 
     quality: `
@@ -407,7 +414,7 @@
         <span>当前组合</span>
         <strong id="q-summary-text">1080p · 60 FPS · H.264 · 智能画质</strong>
         <p id="q-summary-note">智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。</p>
-        <p class="meas-note" id="meas-note">实测环境：Windows 11 x64，1920×1080@60，H.264 智能画质。空闲启动工作集约 11.6 MB（私有约 2.7 MB）；1080p60 录制峰值工作集约 78 MB；停录后工作集回收至 0.4–0.8 MB。4K / 8K 未实测。</p>
+        <p class="meas-note" id="meas-note">实测环境：Windows 11 x64，1920×1080@60，H.264 智能画质。空闲启动工作集约 10.6 MB（私有约 4.3 MB），打开设置时约 17.8 MB（私有约 4.9 MB）；1080p60 录制峰值工作集约 78.8 MB（私有约 64.5 MB）；停录后工作集回收至 0.4 MB。4K / 8K 未实测。</p>
       </div>`,
 
     memory: `
@@ -415,7 +422,7 @@
         <div class="m-head"><span>内存状态</span><em id="m-phase">空闲</em></div>
         <div class="m-state"><strong id="m-title">停在托盘，不占着内存</strong><span id="m-sub">点开始，模拟一次录制</span></div>
         <div class="m-meter"><i id="m-bar"></i></div>
-        <p class="meas-note" id="mem-measured">实测：空闲启动 11.6 MB（私有 2.7 MB）· 1080p60 录制峰值 78 MB · 停录回收后 0.4–0.8 MB</p>
+        <p class="meas-note" id="mem-measured">实测：空闲启动 10.6 MB（私有 4.3 MB）· 打开设置 17.8 MB（私有 4.9 MB）· 1080p60 录制峰值 78.8 MB · 停录回收后 0.4 MB</p>
         <div class="m-controls">
           <button type="button" class="mock-btn is-red" id="m-start">开始</button>
           <button type="button" class="mock-btn" id="m-pause" disabled>暂停</button>
@@ -517,8 +524,8 @@
     "个账号与统计 SDK": " accounts or analytics SDKs", "个联网地址：GitHub 更新清单": " outbound URL: GitHub release feed", "下载后校验再替换": "SHA-256 verified before replacing",
     "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
     "进度走满，触发停止并播放结束提示音。再按一次可以重试。": "Threshold reached, stop fires and plays the stop cue. Press again to retry.",
-    "实测：空闲启动 11.6 MB（私有 2.7 MB）· 1080p60 录制峰值 78 MB · 停录回收后 0.4–0.8 MB": "Measured: startup 11.6 MB (private 2.7 MB) · 1080p60 peak 78 MB · trimmed to 0.4–0.8 MB after stop",
-    "实测环境：Windows 11 x64，1920×1080@60，H.264 智能画质。空闲启动工作集约 11.6 MB（私有约 2.7 MB）；1080p60 录制峰值工作集约 78 MB；停录后工作集回收至 0.4–0.8 MB。4K / 8K 未实测。": "Measured on Windows 11 x64, 1920×1080@60, H.264 smart quality: startup working set ~11.6 MB (private ~2.7 MB); 1080p60 recording peak working set ~78 MB; after stop, working set trims to 0.4–0.8 MB. 4K / 8K not measured.",
+    "实测：空闲启动 10.6 MB（私有 4.3 MB）· 打开设置 17.8 MB（私有 4.9 MB）· 1080p60 录制峰值 78.8 MB · 停录回收后 0.4 MB": "Measured: startup 10.6 MB (private 4.3 MB) · Settings open 17.8 MB (private 4.9 MB) · 1080p60 peak 78.8 MB · trimmed to 0.4 MB after stop",
+    "实测环境：Windows 11 x64，1920×1080@60，H.264 智能画质。空闲启动工作集约 10.6 MB（私有约 4.3 MB），打开设置时约 17.8 MB（私有约 4.9 MB）；1080p60 录制峰值工作集约 78.8 MB（私有约 64.5 MB）；停录后工作集回收至 0.4 MB。4K / 8K 未实测。": "Measured on Windows 11 x64, 1920×1080@60, H.264 smart quality: startup working set ~10.6 MB (private ~4.3 MB); Settings open ~17.8 MB (private ~4.9 MB); 1080p60 recording peak working set ~78.8 MB (private ~64.5 MB); after stop, working set trims to 0.4 MB. 4K / 8K not measured.",
     "点开始进入录制，点暂停保持当前占用，点结束释放编码器并回收内存。": "Press Start to record, Pause to hold usage, Stop to release the encoder and memory.",
   };
   function localizeMock(stage) {
@@ -544,7 +551,7 @@
       downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoResume: "继续", demoScene: "换个画面",
       styleLabel: "提示音风格",
       demoHint: "这里可以直接点：开始、暂停、继续、结束都会响提示音，红框和计时跟着变。",
-      featTitle: "点一下，直接看它怎么工作", featLead: "上面说清一件事，下面就能动手试；提示音也在这一页里。",
+      featTitle: "点一下，直接看它怎么工作", featLead: "五种常用能力，点开哪一项就能直接试。",
       tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabKeys: "热键与防误触", tabPrivacy: "更新与隐私",
       featLink: "看实现说明 →", cmpTitle: "放在一起看", cmpLead: "只列和日常录屏有关的几项，省得来回切窗口查。",
       cmpDiff: "只看差异项",
@@ -566,7 +573,7 @@
       downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoResume: "Resume", demoScene: "Switch scene",
       styleLabel: "Cue style",
       demoHint: "This block is live: start, pause, resume and stop play a cue, and the frame and timer react.",
-      featTitle: "Tap a tab and try it", featLead: "One idea on the left, a working demo on the right. Cues play right here.",
+      featTitle: "Tap a tab and try it", featLead: "Five everyday capabilities. Pick one and try it right there.",
       tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabKeys: "Hotkeys", tabPrivacy: "Updates",
       featLink: "How it works →", cmpTitle: "Side by side", cmpLead: "Only the few things that matter for everyday capture.",
       cmpDiff: "Show differences only",
@@ -638,6 +645,11 @@
     if (!stage) return;
 
     if (tab === "frame") {
+      const fStyle = $("#feature-style-select", stage);
+      if (fStyle) {
+        fillStyleSelects();
+        bindStyleSelect(fStyle);
+      }
       const screen = $("#f-screen", stage);
       const label = $("#f-tally-label", stage);
       const time = $("#f-tally-time", stage);
@@ -898,7 +910,7 @@
       mockHeights[tab] = featureMock.scrollHeight;
     });
     const max = Math.max(...Object.values(mockHeights), 0);
-    featureMock.style.minHeight = max + "px";
+    featureMock.style.minHeight = innerWidth <= 860 ? "" : max + "px";
     renderFeature(prev);
   }
 
@@ -1238,6 +1250,7 @@
   const langBtn = $("#lang-toggle");
   if (langBtn) langBtn.addEventListener("click", () => {
     saveLang(lang === "en" ? "zh" : "en");
+    renderFeature(activeTab);
     paintHero();
     renderCmpControls();
     renderCompare();

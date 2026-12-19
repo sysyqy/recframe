@@ -2999,8 +2999,9 @@ html, body {
 .brand em{font-family:"Caveat",cursive;font-style:normal;font-weight:400;font-size:1.16em;letter-spacing:0.01em}
 body{font-variant-numeric:lining-nums tabular-nums}
 .nav-github{display:inline-flex;align-items:center;justify-content:center}
-.feature-style-row{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:13.5px;color:var(--muted)}
-.feature-style-row label{white-space:nowrap}
+.feature-card .f-sound-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:2px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.feature-card .f-sound-row label{white-space:nowrap}
+.feature-card .f-sound-row .style-select{height:34px;min-width:112px;padding:0 10px;border-radius:9px;font-size:13px}
 .style-select-wrap{display:inline-flex;align-items:center;gap:7px}
 .style-select{height:38px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);border-radius:11px;padding:0 12px;font-family:var(--font-sans);font-size:13.5px;cursor:pointer}
 .download-stats{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:14px 0 0}
@@ -3048,7 +3049,7 @@ body{font-variant-numeric:lining-nums tabular-nums}
   .f-scene{position:relative;inset:auto;flex:1}
   .download-side{flex-wrap:wrap;gap:10px 18px}
   .download-side a{white-space:normal}
-  .feature-style-row{margin-bottom:12px}
+  .feature-card .f-sound-row{padding-top:10px}
 }
 
 

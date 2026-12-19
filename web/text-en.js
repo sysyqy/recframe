@@ -35,7 +35,7 @@ window.RECFRAME_TEXT_EN = {
   "这里可以直接点：开始、暂停、继续、结束都会响提示音，红框和计时跟着变。": "This block is live: start, pause, resume and stop play a cue, and the frame and timer react.",
   "功能演示": "Live demo",
   "点一下，直接看它怎么工作": "Tap and see how it works",
-  "上面说清一件事，下面就能动手试；提示音也在这一页里。": "One idea on the left, a working demo on the right; cues play right here.",
+  "五种常用能力，点开哪一项就能直接试。": "Five everyday capabilities. Pick one and try it right there.",
   "录制提示": "Frame & cue",
   "画质编码": "Quality",
   "内存占用": "Memory",
