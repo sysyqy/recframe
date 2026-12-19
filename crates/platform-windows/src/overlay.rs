@@ -1,40 +1,53 @@
-//! 录制边框与控制条：独立线程上的两个分层窗口，点击穿透、置顶、不进任务栏。
+//! 录制边框与迷你 Tally 时间码：4 条独立超薄直角纯色窗口 + 1 个紧凑时间码药丸。
 //!
-//! 默认用 SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) 排除在采集之外；排除失败就隐藏对应元素。
-//! 动画有进入、暂停、继续、结束四种状态，可被新的状态打断；系统开启“减少动态效果”时直接切换。
+//! 严格还原 Sony 相机/电影机「强调显示录制」的纯粹长方形红框：
+//! - 4 条边通过 SetWindowPos + SetLayeredWindowAttributes 绘制，0 全屏像素缓冲（省 99.9%+ 内存）；
+//! - 展开、暂停变色、收束全部使用可实时打断的指数阻尼动画，任意时刻按热键都会从当前状态平滑转向；
+//! - 默认用 SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) 排除在成片之外；排除失败则自动隐藏。
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use recframe_core::log;
-use windows::core::{PCWSTR, BOOL};
+use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, GetDC, ReleaseDC,
-    SelectObject, SetBkMode, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, AC_SRC_OVER,
-    ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_LEFT, DT_NOPREFIX,
-    DT_SINGLELINE, DT_TOP, HDC, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, TRANSPARENT,
+    BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DeleteDC, DeleteObject,
+    DrawTextW, EndPaint, FillRect, GetDC, InvalidateRect, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
+    AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLIP_DEFAULT_PRECIS,
+    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, HDC, HFONT, HGDIOBJ,
+    OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, PeekMessageW, RegisterClassExW,
-    SetWindowDisplayAffinity, ShowWindow, SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, MSG,
-    PM_REMOVE, SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, PeekMessageW, RegisterClassExW, SetLayeredWindowAttributes,
+    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
+    UpdateLayeredWindow, HWND_TOPMOST, LWA_ALPHA, MSG, PM_REMOVE, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE,
+    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::ui;
 
-const OVERLAY_CLASS: &str = "RecFrameOverlay";
+const EDGE_CLASS: &str = "RecFrameEdge";
+const BAR_CLASS: &str = "RecFrameBarOverlay";
 
-const REC_COLOR: (u8, u8, u8) = (242, 53, 60);
+/// Sony 电影机/α 系列纯正录制红。
+const REC_COLOR: (u8, u8, u8) = (232, 36, 44);
 const PAUSE_COLOR: (u8, u8, u8) = ui::PAUSE;
 const COUNT_COLOR: (u8, u8, u8) = ui::COUNT;
+
+/// 4 条直角边共享的当前 COLORREF（BGR），仅在颜色变化时原子更新并触发重绘。
+static EDGE_COLORREF: AtomicU32 = AtomicU32::new(rgb_to_colorref(REC_COLOR));
+
+const fn rgb_to_colorref(c: (u8, u8, u8)) -> u32 {
+    ((c.2 as u32) << 16) | ((c.1 as u32) << 8) | (c.0 as u32)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayMode {
@@ -60,7 +73,7 @@ enum OverlayCommand {
     Hide,
 }
 
-/// 发给界面线程的句柄；不显示时后台线程阻塞等待，不占 CPU。
+/// 发给覆盖层线程的句柄；待机时阻塞等待，0 CPU 占用。
 pub struct Overlay {
     tx: Mutex<Sender<OverlayCommand>>,
 }
@@ -95,7 +108,9 @@ impl Overlay {
 
 #[derive(Clone, Copy)]
 struct Windows {
-    border: HWND,
+    /// 上、右、下、左 4 条独立直角红边窗口。
+    edges: [HWND; 4],
+    /// 右上角迷你 Tally 时间码窗口。
     bar: HWND,
 }
 
@@ -109,7 +124,6 @@ pub(crate) struct Gdi {
     height: i32,
     font_bold: HFONT,
     font_mono: HFONT,
-    font_hint: HFONT,
 }
 
 unsafe impl Send for Gdi {}
@@ -118,8 +132,8 @@ impl Gdi {
     pub(crate) unsafe fn new(scale: f32) -> Option<Self> {
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
-        let width = (280.0 * scale).round() as i32;
-        let height = (48.0 * scale).round() as i32;
+        let width = (240.0 * scale).round() as i32;
+        let height = (44.0 * scale).round() as i32;
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -163,9 +177,8 @@ impl Gdi {
             bits: bits as *mut u32,
             width,
             height,
-            font_bold: make(12.5, 700, "Microsoft YaHei UI"),
-            font_mono: make(13.5, 700, "Consolas"),
-            font_hint: make(11.5, 400, "Microsoft YaHei UI"),
+            font_bold: make(11.5, 700, "Microsoft YaHei UI"),
+            font_mono: make(12.5, 700, "Consolas"),
         })
     }
 
@@ -190,7 +203,6 @@ impl Drop for Gdi {
             let _ = DeleteObject(self.bitmap);
             let _ = DeleteObject(HGDIOBJ(self.font_bold.0));
             let _ = DeleteObject(HGDIOBJ(self.font_mono.0));
-            let _ = DeleteObject(HGDIOBJ(self.font_hint.0));
             let _ = DeleteDC(self.dc);
         }
     }
@@ -218,7 +230,6 @@ impl Canvas {
         self.pixels.fill(0);
     }
 
-    /// 以 premultiplied alpha 把直通颜色按覆盖率叠到透明画布上。
     #[inline]
     fn blend(&mut self, index: usize, color: (u8, u8, u8), alpha: f32) {
         let a = alpha.clamp(0.0, 1.0);
@@ -235,11 +246,10 @@ impl Canvas {
         let g = color.1 as f32 * a + dg * inv;
         let b = color.2 as f32 * a + db * inv;
         let oa = 255.0 * a + da * inv;
-        let packed = ((oa.round().clamp(0.0, 255.0) as u32) << 24)
+        self.pixels[index] = ((oa.round().clamp(0.0, 255.0) as u32) << 24)
             | ((r.round().clamp(0.0, 255.0) as u32) << 16)
             | ((g.round().clamp(0.0, 255.0) as u32) << 8)
             | b.round().clamp(0.0, 255.0) as u32;
-        self.pixels[index] = packed;
     }
 }
 
@@ -277,31 +287,9 @@ fn stroke_round_rect(
     let x1 = ((x + w + 1.0).ceil() as i32).min(canvas.width);
     let y1 = ((y + h + 1.0).ceil() as i32).min(canvas.height);
     let inner_r = (r - thickness).max(0.0);
-
-    // 跳过矩形内部空白区域，大幅减少 1080p/4K 边框绘制耗时。
-    let skip_x0 = (x + thickness + r + 1.0).ceil() as i32;
-    let skip_x1 = (x + w - thickness - r - 1.0).floor() as i32;
-    let skip_y0 = (y + thickness + 1.0).ceil() as i32;
-    let skip_y1 = (y + h - thickness - 1.0).floor() as i32;
-    let skip_top_x = (x + thickness + 1.0).ceil() as i32;
-    let skip_bot_x = (x + w - thickness - 1.0).floor() as i32;
-    let skip_mid_y0 = (y + thickness + r + 1.0).ceil() as i32;
-    let skip_mid_y1 = (y + h - thickness - r - 1.0).floor() as i32;
-
     for py in y0..y1 {
         let fy = py as f32 + 0.5;
-        let in_mid_y = py >= skip_mid_y0 && py < skip_mid_y1;
-        let in_inner_y = py >= skip_y0 && py < skip_y1;
-        let mut px = x0;
-        while px < x1 {
-            if in_mid_y && px == skip_top_x && skip_bot_x > skip_top_x {
-                px = skip_bot_x.min(x1);
-                continue;
-            }
-            if in_inner_y && px == skip_x0 && skip_x1 > skip_x0 {
-                px = skip_x1.min(x1);
-                continue;
-            }
+        for px in x0..x1 {
             let fx = px as f32 + 0.5;
             let outer = ui::sdf_round_rect(fx, fy, x, y, w, h, r);
             let inner = ui::sdf_round_rect(
@@ -313,61 +301,9 @@ fn stroke_round_rect(
                 (h - 2.0 * thickness).max(0.0),
                 inner_r,
             );
-            let outer_cov = (0.5 - outer).clamp(0.0, 1.0);
-            let inner_cov = (0.5 - inner).clamp(0.0, 1.0);
-            let coverage = (outer_cov - inner_cov).clamp(0.0, 1.0);
-            if coverage > 0.0 {
-                canvas.blend((py * canvas.width + px) as usize, color, alpha * coverage);
-            }
-            px += 1;
-        }
-    }
-}
-
-/// 仅在四个圆角段绘制加粗取景角标，和底框共享完全一致的圆角曲线。
-fn stroke_corner_brackets(
-    canvas: &mut Canvas,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    r: f32,
-    thickness: f32,
-    arm: f32,
-    color: (u8, u8, u8),
-    alpha: f32,
-) {
-    let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
-    let inner_r = (r - thickness).max(0.0);
-    let zones = [
-        (x - 1.0, y - 1.0, x + arm, y + arm),
-        (x + w - arm, y - 1.0, x + w + 1.0, y + arm),
-        (x - 1.0, y + h - arm, x + arm, y + h + 1.0),
-        (x + w - arm, y + h - arm, x + w + 1.0, y + h + 1.0),
-    ];
-    for (zx0, zy0, zx1, zy1) in zones {
-        let x0 = (zx0.floor() as i32).max(0);
-        let y0 = (zy0.floor() as i32).max(0);
-        let x1 = (zx1.ceil() as i32).min(canvas.width);
-        let y1 = (zy1.ceil() as i32).min(canvas.height);
-        for py in y0..y1 {
-            let fy = py as f32 + 0.5;
-            for px in x0..x1 {
-                let fx = px as f32 + 0.5;
-                let outer = ui::sdf_round_rect(fx, fy, x, y, w, h, r);
-                let inner = ui::sdf_round_rect(
-                    fx,
-                    fy,
-                    x + thickness,
-                    y + thickness,
-                    (w - 2.0 * thickness).max(0.0),
-                    (h - 2.0 * thickness).max(0.0),
-                    inner_r,
-                );
-                let cov = ((0.5 - outer).clamp(0.0, 1.0) - (0.5 - inner).clamp(0.0, 1.0)).clamp(0.0, 1.0);
-                if cov > 0.0 {
-                    canvas.blend((py * canvas.width + px) as usize, color, alpha * cov);
-                }
+            let cov = ((0.5 - outer).clamp(0.0, 1.0) - (0.5 - inner).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+            if cov > 0.0 {
+                canvas.blend((py * canvas.width + px) as usize, color, alpha * cov);
             }
         }
     }
@@ -403,8 +339,7 @@ fn draw_text(
         if width <= 0 || height <= 0 || width > gdi.width || height > gdi.height {
             return 0;
         }
-        let used = (gdi.width * gdi.height) as usize;
-        std::ptr::write_bytes(gdi.bits, 0, used);
+        std::ptr::write_bytes(gdi.bits, 0, (gdi.width * gdi.height) as usize);
         SelectObject(gdi.dc, HGDIOBJ(font.0));
         SetBkMode(gdi.dc, TRANSPARENT);
         SetTextColor(gdi.dc, COLORREF(0x00FF_FFFF));
@@ -513,7 +448,12 @@ impl LayeredSurface {
                 let dst = POINT { x: dst_x, y: dst_y };
                 let size = SIZE { cx: canvas.width, cy: canvas.height };
                 let src = POINT { x: 0, y: 0 };
-                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: 1,
+                };
                 let _ = UpdateLayeredWindow(
                     hwnd,
                     Some(screen),
@@ -541,15 +481,6 @@ impl Drop for LayeredSurface {
             }
         }
     }
-}
-
-fn lerp_color(from: (u8, u8, u8), to: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
-    let t = t.clamp(0.0, 1.0);
-    (
-        (from.0 as f32 + (to.0 as f32 - from.0 as f32) * t).round() as u8,
-        (from.1 as f32 + (to.1 as f32 - from.1 as f32) * t).round() as u8,
-        (from.2 as f32 + (to.2 as f32 - from.2 as f32) * t).round() as u8,
-    )
 }
 
 fn mode_color(mode: OverlayMode) -> (u8, u8, u8) {
@@ -585,9 +516,13 @@ fn format_clock(elapsed: Duration) -> String {
 pub(crate) struct Visual {
     spec: ShowSpec,
     mode: OverlayMode,
+    /// 可中断指数阻尼：progress 控制四边从中心向四角展开（0..=1）。
+    progress: f32,
+    target_progress: f32,
     alpha: f32,
-    color: (u8, u8, u8),
-    target_color: (u8, u8, u8),
+    target_alpha: f32,
+    color: (f32, f32, f32),
+    target_color: (f32, f32, f32),
     exiting: bool,
     animated: bool,
     elapsed: Duration,
@@ -601,13 +536,17 @@ impl Visual {
     pub(crate) fn new(spec: ShowSpec) -> Self {
         let animated = !reduce_motion();
         let mode = spec.mode;
-        let color = mode_color(mode);
+        let c = mode_color(mode);
+        let cf = (c.0 as f32, c.1 as f32, c.2 as f32);
         Self {
             spec,
             mode,
+            progress: if animated { 0.08 } else { 1.0 },
+            target_progress: 1.0,
             alpha: if animated { 0.0 } else { 1.0 },
-            color: if animated { (22, 24, 28) } else { color },
-            target_color: color,
+            target_alpha: 1.0,
+            color: cf,
+            target_color: cf,
             exiting: false,
             animated,
             elapsed: Duration::ZERO,
@@ -618,37 +557,73 @@ impl Visual {
         }
     }
 
+    fn interrupt_show(&mut self, spec: ShowSpec) {
+        self.spec = spec;
+        self.exiting = false;
+        self.target_progress = 1.0;
+        self.target_alpha = 1.0;
+        self.set_mode(self.spec.mode);
+    }
+
     fn set_mode(&mut self, mode: OverlayMode) {
         if self.exiting {
             return;
         }
         self.mode = mode;
-        self.target_color = mode_color(mode);
+        let c = mode_color(mode);
+        self.target_color = (c.0 as f32, c.1 as f32, c.2 as f32);
         if !self.animated {
             self.color = self.target_color;
         }
+    }
+
+    fn begin_exit(&mut self) {
+        self.exiting = true;
+        self.target_progress = 0.0;
+        self.target_alpha = 0.0;
     }
 
     fn tick(&mut self, dt: Duration) {
         if matches!(self.mode, OverlayMode::Recording) && !self.exiting {
             self.elapsed += dt;
         }
-        if self.exiting {
-            if self.animated {
-                self.alpha = (self.alpha - dt.as_secs_f32() / 0.18).max(0.0);
-            } else {
-                self.alpha = 0.0;
-            }
+        if !self.animated {
+            self.progress = self.target_progress;
+            self.alpha = self.target_alpha;
+            self.color = self.target_color;
             return;
         }
-        if self.animated {
-            self.alpha = (self.alpha + dt.as_secs_f32() / 0.24).min(1.0);
-            let blend = (dt.as_secs_f32() / 0.22).min(1.0);
-            self.color = lerp_color(self.color, self.target_color, blend * 1.8);
-        } else {
-            self.alpha = 1.0;
-            self.color = self.target_color;
+        let secs = dt.as_secs_f32();
+        let kp = if self.exiting { 22.0 } else { 17.0 };
+        let fp = 1.0 - (-kp * secs).exp();
+        let fc = 1.0 - (-15.0 * secs).exp();
+        self.progress += (self.target_progress - self.progress) * fp;
+        self.alpha += (self.target_alpha - self.alpha) * fp;
+        self.color.0 += (self.target_color.0 - self.color.0) * fc;
+        self.color.1 += (self.target_color.1 - self.color.1) * fc;
+        self.color.2 += (self.target_color.2 - self.color.2) * fc;
+        if (self.target_progress - self.progress).abs() < 0.002 {
+            self.progress = self.target_progress;
         }
+        if (self.target_alpha - self.alpha).abs() < 0.002 {
+            self.alpha = self.target_alpha;
+        }
+    }
+
+    fn color_u8(&self) -> (u8, u8, u8) {
+        (
+            self.color.0.round().clamp(0.0, 255.0) as u8,
+            self.color.1.round().clamp(0.0, 255.0) as u8,
+            self.color.2.round().clamp(0.0, 255.0) as u8,
+        )
+    }
+
+    fn is_transitioning(&self) -> bool {
+        (self.target_progress - self.progress).abs() > 0.002
+            || (self.target_alpha - self.alpha).abs() > 0.002
+            || (self.target_color.0 - self.color.0).abs() > 0.8
+            || (self.target_color.1 - self.color.1).abs() > 0.8
+            || (self.target_color.2 - self.color.2).abs() > 0.8
     }
 
     fn finished(&self) -> bool {
@@ -656,16 +631,64 @@ impl Visual {
     }
 }
 
+fn update_edges(w: Windows, rect: &RECT, progress: f32, alpha: f32, color: (u8, u8, u8), scale: f32) {
+    let total_w = (rect.right - rect.left).max(4);
+    let total_h = (rect.bottom - rect.top).max(4);
+    let t = (3.0 * scale).round().clamp(2.0, 5.0) as i32;
+    let p = progress.clamp(0.0, 1.0);
+    let cur_w = ((total_w as f32) * p).round().max(t as f32) as i32;
+    let cur_h = ((total_h as f32) * p).round().max(t as f32) as i32;
+    let off_x = (total_w - cur_w) / 2;
+    let off_y = (total_h - cur_h) / 2;
+
+    let alpha_u8 = (alpha.clamp(0.0, 1.0) * 245.0).round() as u8;
+    let cr = rgb_to_colorref(color);
+    let color_changed = EDGE_COLORREF.swap(cr, Ordering::Relaxed) != cr;
+
+    // 0=上边，1=右边，2=下边，3=左边（严格直角长方形纯色边）
+    let geoms = [
+        (rect.left + off_x, rect.top, cur_w, t),
+        (rect.right - t, rect.top + off_y, t, cur_h),
+        (rect.left + off_x, rect.bottom - t, cur_w, t),
+        (rect.left, rect.top + off_y, t, cur_h),
+    ];
+
+    unsafe {
+        for (edge, (x, y, ew, eh)) in w.edges.iter().zip(geoms.into_iter()) {
+            let _ = SetLayeredWindowAttributes(*edge, COLORREF(0), alpha_u8, LWA_ALPHA);
+            let _ = SetWindowPos(*edge, Some(HWND_TOPMOST), x, y, ew, eh, SWP_NOACTIVATE);
+            if color_changed {
+                let _ = InvalidateRect(Some(*edge), None, false);
+            }
+        }
+    }
+}
+
+fn hide_edges(w: Windows) {
+    unsafe {
+        for edge in &w.edges {
+            let _ = ShowWindow(*edge, SW_HIDE);
+        }
+    }
+}
+
+fn show_edges(w: Windows) {
+    unsafe {
+        for edge in &w.edges {
+            let _ = ShowWindow(*edge, SW_SHOWNOACTIVATE);
+        }
+    }
+}
+
 fn run(rx: Receiver<OverlayCommand>) {
     let mut windows: Option<Windows> = None;
     let mut visual: Option<Visual> = None;
-    let mut border_canvas = Canvas::new(1, 1);
     let mut bar_canvas = Canvas::new(1, 1);
-    let mut border_surface = LayeredSurface::new();
     let mut bar_surface = LayeredSurface::new();
     let mut gdi: Option<Gdi> = None;
-    let mut last_border_alpha = f32::NAN;
-    let mut last_border_color = (0u8, 0u8, 0u8);
+    let mut last_progress = f32::NAN;
+    let mut last_alpha = f32::NAN;
+    let mut last_color = (0u8, 0u8, 0u8);
 
     loop {
         let first = match rx.recv() {
@@ -677,8 +700,8 @@ fn run(rx: Receiver<OverlayCommand>) {
             &mut windows,
             &mut visual,
             &mut gdi,
-            &mut border_canvas,
-            &mut last_border_alpha,
+            &mut last_progress,
+            &mut last_alpha,
         ) {
             break;
         }
@@ -701,8 +724,8 @@ fn run(rx: Receiver<OverlayCommand>) {
                         &mut windows,
                         &mut visual,
                         &mut gdi,
-                        &mut border_canvas,
-                        &mut last_border_alpha,
+                        &mut last_progress,
+                        &mut last_alpha,
                     ) {
                         return;
                     }
@@ -715,21 +738,21 @@ fn run(rx: Receiver<OverlayCommand>) {
             }
             let Some(state) = visual.as_mut() else { break };
             let now = Instant::now();
-            let dt = now.saturating_duration_since(state.last_tick).min(Duration::from_millis(200));
+            let dt = now.saturating_duration_since(state.last_tick).min(Duration::from_millis(80));
             state.last_tick = now;
             state.tick(dt);
 
             if state.finished() {
                 if let Some(w) = windows.as_ref() {
+                    hide_edges(*w);
                     unsafe {
-                        let _ = ShowWindow(w.border, SW_HIDE);
                         let _ = ShowWindow(w.bar, SW_HIDE);
                     }
                 }
                 visual = None;
-                border_canvas.clear();
                 bar_canvas.clear();
-                last_border_alpha = f32::NAN;
+                last_progress = f32::NAN;
+                last_alpha = f32::NAN;
                 break;
             }
             let Some(w) = windows.as_ref() else { continue };
@@ -739,26 +762,26 @@ fn run(rx: Receiver<OverlayCommand>) {
             }
             let Some(gdi_ref) = gdi.as_ref() else { continue };
 
+            let color = state.color_u8();
             let alpha = state.alpha;
-            let color = state.color;
+            let progress = state.progress;
 
-            let changed = last_border_alpha.is_nan()
-                || (alpha - last_border_alpha).abs() > 0.004
-                || color != last_border_color;
-            if state.border_ok && state.spec.rect.right > state.spec.rect.left {
-                if changed || border_canvas.width <= 1 {
-                    render_border(&mut border_canvas, &state.spec.rect, color, alpha, scale);
-                    border_surface.present(w.border, state.spec.rect.left, state.spec.rect.top, &border_canvas);
-                    last_border_alpha = alpha;
-                    last_border_color = color;
-                }
+            let edge_changed = last_progress.is_nan()
+                || (progress - last_progress).abs() > 0.002
+                || (alpha - last_alpha).abs() > 0.004
+                || color != last_color;
+            if state.border_ok && edge_changed {
+                update_edges(*w, &state.spec.rect, progress, alpha, color, scale);
+                last_progress = progress;
+                last_alpha = alpha;
+                last_color = color;
             }
 
             if state.bar_ok {
                 let second = state.elapsed.as_secs();
                 let pulse = matches!(state.mode, OverlayMode::Recording) && state.animated;
-                let need_redraw = changed || pulse || second != state.last_second || state.last_second == u64::MAX;
-                if need_redraw {
+                let need_bar = edge_changed || pulse || second != state.last_second || state.last_second == u64::MAX;
+                if need_bar {
                     render_bar(&mut bar_canvas, gdi_ref, state, scale, alpha, color);
                     let (bar_x, bar_y) = bar_position(&state.spec, bar_canvas.width, bar_canvas.height, scale);
                     bar_surface.present(w.bar, bar_x, bar_y, &bar_canvas);
@@ -766,7 +789,7 @@ fn run(rx: Receiver<OverlayCommand>) {
                 }
             }
 
-            wait_ms = if changed || state.exiting {
+            wait_ms = if state.is_transitioning() || state.exiting {
                 16
             } else if matches!(state.mode, OverlayMode::Recording) && state.animated {
                 75
@@ -782,8 +805,8 @@ fn handle_command(
     windows: &mut Option<Windows>,
     visual: &mut Option<Visual>,
     gdi: &mut Option<Gdi>,
-    border_canvas: &mut Canvas,
-    last_border_alpha: &mut f32,
+    last_progress: &mut f32,
+    last_alpha: &mut f32,
 ) -> bool {
     match command {
         OverlayCommand::Show(spec) => {
@@ -793,17 +816,31 @@ fn handle_command(
             if gdi.as_ref().map(|g| (g.scale - scale).abs() > 0.05).unwrap_or(true) {
                 *gdi = unsafe { Gdi::new(scale) };
             }
-            border_canvas.clear();
-            *last_border_alpha = f32::NAN;
-            let mut state = Visual::new(spec);
-            state.border_ok = apply_affinity(w.border, state.spec.exclude_border, "录制边框");
-            state.bar_ok = apply_affinity(w.bar, state.spec.exclude_bar, "控制条");
-            unsafe {
-                if state.border_ok {
-                    let _ = ShowWindow(w.border, SW_SHOWNOACTIVATE);
-                } else {
-                    let _ = ShowWindow(w.border, SW_HIDE);
+            *last_progress = f32::NAN;
+            *last_alpha = f32::NAN;
+
+            let mut state = match visual.take() {
+                Some(mut existing) => {
+                    existing.interrupt_show(spec);
+                    existing
                 }
+                None => Visual::new(spec),
+            };
+            let mut edges_ok = true;
+            for (idx, edge) in w.edges.iter().enumerate() {
+                let ok = apply_affinity(*edge, state.spec.exclude_border, if idx == 0 { "录制边框" } else { "边框边" });
+                if !ok {
+                    edges_ok = false;
+                }
+            }
+            state.border_ok = edges_ok;
+            state.bar_ok = apply_affinity(w.bar, state.spec.exclude_bar, "时间码");
+            if state.border_ok {
+                show_edges(w);
+            } else {
+                hide_edges(w);
+            }
+            unsafe {
                 if state.bar_ok {
                     let _ = ShowWindow(w.bar, SW_SHOWNOACTIVATE);
                 } else {
@@ -814,12 +851,15 @@ fn handle_command(
         }
         OverlayCommand::Mode(mode) => {
             if let Some(state) = visual.as_mut() {
+                state.exiting = false;
+                state.target_progress = 1.0;
+                state.target_alpha = 1.0;
                 state.set_mode(mode);
             }
         }
         OverlayCommand::Hide => {
             if let Some(state) = visual.as_mut() {
-                state.exiting = true;
+                state.begin_exit();
             }
         }
     }
@@ -828,21 +868,31 @@ fn handle_command(
 
 fn ensure_windows(windows: &mut Option<Windows>) -> Option<Windows> {
     if let Some(existing) = windows.as_ref() {
-        return Some(Windows { border: existing.border, bar: existing.bar });
+        return Some(*existing);
     }
     unsafe {
         let module = GetModuleHandleW(None).ok()?;
-        let class = wide(OVERLAY_CLASS);
-        let wc = WNDCLASSEXW {
+        let edge_class = wide(EDGE_CLASS);
+        let bar_class = wide(BAR_CLASS);
+        let edge_wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(edge_proc),
+            hInstance: HINSTANCE(module.0),
+            lpszClassName: PCWSTR(edge_class.as_ptr()),
+            ..Default::default()
+        };
+        let bar_wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(overlay_proc),
             hInstance: HINSTANCE(module.0),
-            lpszClassName: PCWSTR(class.as_ptr()),
+            lpszClassName: PCWSTR(bar_class.as_ptr()),
             ..Default::default()
         };
-        let _ = RegisterClassExW(&wc);
+        let _ = RegisterClassExW(&edge_wc);
+        let _ = RegisterClassExW(&bar_wc);
         let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let make = |title: &str| -> Option<HWND> {
+
+        let make = |class: &[u16], title: &str| -> Option<HWND> {
             let title = wide(title);
             CreateWindowExW(
                 ex,
@@ -860,15 +910,19 @@ fn ensure_windows(windows: &mut Option<Windows>) -> Option<Windows> {
             )
             .ok()
         };
-        let border = make("RecFrameBorder")?;
-        let bar = make("RecFrameBar")?;
-        *windows = Some(Windows { border, bar });
-        Some(Windows { border, bar })
+        let e0 = make(&edge_class, "RecFrameEdgeT")?;
+        let e1 = make(&edge_class, "RecFrameEdgeR")?;
+        let e2 = make(&edge_class, "RecFrameEdgeB")?;
+        let e3 = make(&edge_class, "RecFrameEdgeL")?;
+        let bar = make(&bar_class, "RecFrameBar")?;
+        let w = Windows { edges: [e0, e1, e2, e3], bar };
+        *windows = Some(w);
+        Some(w)
     }
 }
 
 fn dpi_scale(windows: Windows) -> f32 {
-    let dpi = unsafe { GetDpiForWindow(windows.border) };
+    let dpi = unsafe { GetDpiForWindow(windows.bar) };
     if dpi >= 96 {
         dpi as f32 / 96.0
     } else {
@@ -880,40 +934,22 @@ fn apply_affinity(hwnd: HWND, exclude: bool, label: &str) -> bool {
     let affinity = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
     match unsafe { SetWindowDisplayAffinity(hwnd, affinity) } {
         Ok(()) => {
-            if exclude {
+            if exclude && label != "边框边" {
                 log::info(format!("{label}已设置从采集中排除"));
             }
             true
         }
         Err(err) => {
             if exclude {
-                log::error(format!("{label}无法设置从采集中排除，已隐藏：{err}"));
+                if label != "边框边" {
+                    log::error(format!("{label}无法设置从采集中排除，已隐藏：{err}"));
+                }
                 false
             } else {
                 true
             }
         }
     }
-}
-
-fn render_border(canvas: &mut Canvas, rect: &RECT, color: (u8, u8, u8), alpha: f32, scale: f32) {
-    let w = rect.right - rect.left;
-    let h = rect.bottom - rect.top;
-    if w < 12 || h < 12 {
-        return;
-    }
-    canvas.resize(w, h);
-    canvas.clear();
-    let s = scale.max(1.0);
-    let inset = 1.2 * s;
-    let radius = 4.0 * s;
-    let bw = (w as f32 - 2.0 * inset).max(4.0);
-    let bh = (h as f32 - 2.0 * inset).max(4.0);
-
-    // 极简电影机取景框：锐利贴边细红框 + 精致四角 L 形取景角标，去除杂乱外衬。
-    stroke_round_rect(canvas, inset, inset, bw, bh, radius, 1.6 * s, color, 0.72 * alpha);
-    let arm = (22.0 * s).min(bw * 0.25).min(bh * 0.25);
-    stroke_corner_brackets(canvas, inset, inset, bw, bh, radius, 3.0 * s, arm, color, 0.98 * alpha);
 }
 
 pub(crate) fn render_bar(
@@ -944,7 +980,7 @@ pub(crate) fn render_bar(
     canvas.resize(width, height);
     canvas.clear();
 
-    fill_round_rect(canvas, 0.0, 0.0, width as f32, height as f32, height as f32 * 0.5, (14, 16, 20), 0.88 * alpha);
+    fill_round_rect(canvas, 0.0, 0.0, width as f32, height as f32, height as f32 * 0.5, (14, 16, 20), 0.90 * alpha);
     stroke_round_rect(
         canvas,
         0.5,
@@ -994,6 +1030,22 @@ fn bar_position(spec: &ShowSpec, bar_w: i32, bar_h: i32, scale: f32) -> (i32, i3
     };
     let y = (spec.rect.top + inset).min((spec.rect.bottom - bar_h - 4).max(spec.rect.top + 4));
     (x, y)
+}
+
+unsafe extern "system" fn edge_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if message == windows::Win32::UI::WindowsAndMessaging::WM_PAINT {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = BeginPaint(hwnd, &mut ps);
+        let brush = CreateSolidBrush(COLORREF(EDGE_COLORREF.load(Ordering::Relaxed)));
+        let _ = FillRect(hdc, &ps.rcPaint, brush);
+        let _ = DeleteObject(HGDIOBJ(brush.0));
+        let _ = EndPaint(hwnd, &ps);
+        return LRESULT(0);
+    }
+    if message == windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND {
+        return LRESULT(1);
+    }
+    DefWindowProcW(hwnd, message, wparam, lparam)
 }
 
 unsafe extern "system" fn overlay_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

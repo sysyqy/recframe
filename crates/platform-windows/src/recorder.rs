@@ -166,7 +166,7 @@ pub struct Recorder {
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     session: CaptureSession,
-    sink: Arc<FrameSink>,
+    sink: Option<Arc<FrameSink>>,
     audio: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<Result<InnerSummary>>>,
     sender: Sender<Msg>,
@@ -254,9 +254,13 @@ impl Recorder {
             let _ = handle.join();
         }
         self.session.stop();
-        self.sink.close();
+        let mut counters = crate::capture::FrameCounters::default();
+        if let Some(sink) = self.sink.take() {
+            sink.close();
+            counters = sink.counters();
+            drop(sink);
+        }
         let _ = self.sender.send(Msg::Stop);
-        let counters = self.sink.counters();
         let joined = match self.writer.take() {
             Some(writer) => writer.join(),
             None => return Err(Error::message("停止录制", "写入线程不存在")),
@@ -578,7 +582,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         stop,
         paused,
         session,
-        sink,
+        sink: Some(sink),
         audio,
         writer: Some(writer),
         sender,

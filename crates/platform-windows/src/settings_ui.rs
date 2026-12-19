@@ -676,29 +676,24 @@ fn draw_overlay_preview_scene(
     canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 42.0 * s, 88.0 * s, 4.0 * s, 2.0 * s, (62, 69, 82), 1.0);
     canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 52.0 * s, 68.0 * s, 4.0 * s, 2.0 * s, (62, 69, 82), 1.0);
 
-    let cine_red = (242, 53, 60);
+    let cine_red = (232, 36, 44);
     if draft.show_border {
+        // 纯粹 Sony 电影机直角红框长方形（无圆角、无花哨角标）
         let bx = sx + 4.0 * s;
         let by = sy + 4.0 * s;
         let bw = sw - 8.0 * s;
         let bh = sh - 8.0 * s;
-        canvas.surface.stroke_round_rect(bx, by, bw, bh, 4.0 * s, 1.3 * s, cine_red, 0.72);
-        let arm = 12.0 * s;
-        let t = 2.4 * s;
-        canvas.surface.fill_rect(bx, by, arm, t, cine_red, 0.98);
-        canvas.surface.fill_rect(bx, by, t, arm, cine_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - arm, by, arm, t, cine_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - t, by, t, arm, cine_red, 0.98);
-        canvas.surface.fill_rect(bx, by + bh - t, arm, t, cine_red, 0.98);
-        canvas.surface.fill_rect(bx, by + bh - arm, t, arm, cine_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - arm, by + bh - t, arm, t, cine_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - t, by + bh - arm, t, arm, cine_red, 0.98);
+        let t = (2.6 * s).max(2.0);
+        canvas.surface.fill_rect(bx, by, bw, t, cine_red, 0.96);
+        canvas.surface.fill_rect(bx, by + bh - t, bw, t, cine_red, 0.96);
+        canvas.surface.fill_rect(bx, by, t, bh, cine_red, 0.96);
+        canvas.surface.fill_rect(bx + bw - t, by, t, bh, cine_red, 0.96);
 
         // 右上角 Tally 迷你时间码药丸
         let pill_w = 56.0 * s;
         let pill_h = 16.0 * s;
-        let px = bx + bw - pill_w - 6.0 * s;
-        let py = by + 6.0 * s;
+        let px = bx + bw - pill_w - 8.0 * s;
+        let py = by + 8.0 * s;
         canvas.surface.fill_round_rect(px, py, pill_w, pill_h, pill_h * 0.5, (14, 16, 20), 0.9);
         canvas.surface.fill_circle(px + 8.0 * s, py + pill_h * 0.5, 2.5 * s, cine_red, 1.0);
         canvas.surface.fill_round_rect(px + 14.0 * s, py + 6.0 * s, 14.0 * s, 3.8 * s, 1.9 * s, (245, 246, 248), 0.9);
@@ -850,7 +845,7 @@ fn paint_settings_surface(
     );
     canvas.draw_text(
         res.font_sub,
-        "v0.3.0",
+        "v0.4.0",
         RECT { left: si(48), top: si(34), right: si(158), bottom: si(49) },
         ui::INK_SUB,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,

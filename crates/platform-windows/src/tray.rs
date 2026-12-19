@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW, PostQuitMessage, RegisterClassExW,
     SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HICON, HWND_MESSAGE, MF_GRAYED, MF_SEPARATOR,
     MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
-    WM_HOTKEY, WM_LBUTTONDBLCLK, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
+    WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -174,9 +174,15 @@ pub fn run(settings: Settings) -> Result<()> {
             });
         }
         update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+        let warmup_trim = settings.trim_memory;
         let _ = thread::Builder::new()
             .name("recframe-warmup".to_string())
-            .spawn(crate::encoder::warmup_mf);
+            .spawn(move || {
+                crate::encoder::warmup_mf();
+                if warmup_trim {
+                    let _ = diagnostics::trim_own_working_set();
+                }
+            });
         SetTimer(Some(hwnd), TIMER_IDLE_DIAG, 30_000, None);
         SetTimer(Some(hwnd), TIMER_RECORD_DIAG, 2_000, None);
         for error in &hotkey_errors {
@@ -417,8 +423,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             let event = lparam.0 as u32;
             if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
                 show_menu(hwnd);
-            } else if event == WM_LBUTTONDBLCLK {
-                on_start_stop(hwnd);
+            } else if event == WM_LBUTTONUP {
+                open_settings(hwnd);
             }
             LRESULT(0)
         }

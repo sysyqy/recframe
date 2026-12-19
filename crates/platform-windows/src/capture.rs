@@ -48,8 +48,8 @@ use crate::win::{fail, qpc_now, qpc_to_100ns, Threaded};
 
 /// 帧时间和到达时间相差超过这个值（100 纳秒），就改用到达时间。
 const CLOCK_TOLERANCE: i64 = 200_000_000;
-/// 帧池缓冲数。
-const POOL_BUFFERS: i32 = 4;
+/// 帧池缓冲数（双缓冲降低常驻共享显存）。
+const POOL_BUFFERS: i32 = 2;
 /// 样本纹理池固定容量，高于写入通道深度以适配异步硬件编码器。
 const POOL_SLOTS: usize = 18;
 /// DXGI_ADAPTER_DESC1.Flags 里的软件显卡标记。
