@@ -742,7 +742,7 @@
         checkTimer = setTimeout(() => {
           checkBox.classList.remove("is-busy");
           checkBox.classList.add("is-ok");
-          checkText.textContent = L("已是最新版本 v0.5.5（演示，不联网）", "Up to date — v0.5.6 (demo, offline)");
+          checkText.textContent = L("已是最新版本 v0.5.5（演示，不联网）", "Up to date — v0.5.7 (demo, offline)");
         }, 750);
       };
       cleanups.push(() => clearTimeout(checkTimer));

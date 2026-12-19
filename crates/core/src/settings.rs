@@ -121,7 +121,7 @@ pub enum FpsMode {
     FollowRefresh,
 }
 
-pub const FPS_CHOICES: &[u32] = &[30, 60, 120, 240];
+pub const FPS_CHOICES: &[u32] = &[30, 60, 120, 240, 360];
 
 impl FpsMode {
     pub fn requested(self, monitor_hz: u32) -> u32 {
@@ -152,7 +152,7 @@ pub enum ResolutionMode {
     Custom { max_width: u32, max_height: u32 },
 }
 
-pub const RESOLUTION_CHOICES: &[u32] = &[720, 1080, 1440, 2160];
+pub const RESOLUTION_CHOICES: &[u32] = &[720, 1080, 1440, 2160, 4320];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoCodec {

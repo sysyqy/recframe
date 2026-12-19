@@ -557,23 +557,19 @@ unsafe fn populate(hwnd: HWND, settings: &Settings) {
     set_edit(hwnd, ID_COUNTDOWN_EDIT, &secs.to_string());
 
     let fps_index = match settings.fps {
-        FpsMode::Fixed(30) => 0,
-        FpsMode::Fixed(60) => 1,
-        FpsMode::Fixed(120) => 2,
-        FpsMode::Fixed(240) => 3,
-        FpsMode::FollowRefresh => 4,
-        FpsMode::Fixed(_) => 1,
+        FpsMode::FollowRefresh => FPS_CHOICES.len() as i32,
+        FpsMode::Fixed(fps) => FPS_CHOICES.iter().position(|v| *v == fps).map(|p| p as i32).unwrap_or(1),
     };
     set_combo(hwnd, ID_FPS, fps_index);
 
     let (res_index, custom_w, custom_h) = match settings.resolution {
         ResolutionMode::Native => (0, 1920, 1080),
-        ResolutionMode::Height(720) => (1, 1920, 1080),
-        ResolutionMode::Height(1080) => (2, 1920, 1080),
-        ResolutionMode::Height(1440) => (3, 1920, 1080),
-        ResolutionMode::Height(2160) => (4, 1920, 1080),
-        ResolutionMode::Height(_) => (0, 1920, 1080),
-        ResolutionMode::Custom { max_width, max_height } => (5, max_width, max_height),
+        ResolutionMode::Height(h) => (
+            RESOLUTION_CHOICES.iter().position(|v| *v == h).map(|p| (p + 1) as i32).unwrap_or(0),
+            1920,
+            1080,
+        ),
+        ResolutionMode::Custom { max_width, max_height } => (RESOLUTION_CHOICES.len() as i32 + 1, max_width, max_height),
     };
     set_combo(hwnd, ID_RESOLUTION, res_index);
     set_edit(hwnd, ID_CUSTOM_W, &custom_w.to_string());
@@ -624,7 +620,7 @@ unsafe fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
 unsafe fn sync_enabled(hwnd: HWND) {
     let countdown_on = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.draft.countdown_on)).unwrap_or(false);
     set_ctrl_enabled(hwnd, ID_COUNTDOWN_EDIT, countdown_on);
-    let custom_res = get_combo(hwnd, ID_RESOLUTION) == 5;
+    let custom_res = get_combo(hwnd, ID_RESOLUTION) == (RESOLUTION_CHOICES.len() as i32 + 1);
     let custom_br = get_combo(hwnd, ID_BITRATE) == (BITRATE_CHOICES.len() as i32 + 1);
     let (mic_on, border_on) = UI
         .lock()
@@ -888,22 +884,26 @@ fn format_volume_hint(bitrate: BitrateMode, resolution: ResolutionMode, fps: u32
     }
 }
 
+unsafe fn resolution_from_combo(idx: i32, hwnd: HWND) -> Option<ResolutionMode> {
+    if idx >= 1 && (idx as usize) <= RESOLUTION_CHOICES.len() {
+        Some(ResolutionMode::Height(RESOLUTION_CHOICES[(idx - 1) as usize]))
+    } else if idx == RESOLUTION_CHOICES.len() as i32 + 1 {
+        let w = get_text(hwnd, ID_CUSTOM_W).parse::<u32>().unwrap_or(1920).clamp(320, 16384);
+        let h = get_text(hwnd, ID_CUSTOM_H).parse::<u32>().unwrap_or(1080).clamp(240, 16384);
+        Some(ResolutionMode::Custom { max_width: w, max_height: h })
+    } else {
+        None
+    }
+}
+
 unsafe fn current_output_hint(hwnd: HWND) -> String {
-    let fps = match get_combo(hwnd, ID_FPS) {
-        0 => 30, 2 => 120, 3 => 240, 4 => 60, _ => 60,
+    let fps_idx = get_combo(hwnd, ID_FPS);
+    let fps = if fps_idx >= 0 && (fps_idx as usize) < FPS_CHOICES.len() {
+        FPS_CHOICES[fps_idx as usize]
+    } else {
+        60
     };
-    let resolution = match get_combo(hwnd, ID_RESOLUTION) {
-        1 => ResolutionMode::Height(720),
-        2 => ResolutionMode::Height(1080),
-        3 => ResolutionMode::Height(1440),
-        4 => ResolutionMode::Height(2160),
-        5 => {
-            let w = get_text(hwnd, ID_CUSTOM_W).parse::<u32>().unwrap_or(1920).clamp(320, 16384);
-            let h = get_text(hwnd, ID_CUSTOM_H).parse::<u32>().unwrap_or(1080).clamp(240, 16384);
-            ResolutionMode::Custom { max_width: w, max_height: h }
-        }
-        _ => ResolutionMode::Native,
-    };
+    let resolution = resolution_from_combo(get_combo(hwnd, ID_RESOLUTION), hwnd).unwrap_or(ResolutionMode::Native);
     let codec = if get_combo(hwnd, ID_CODEC) == 1 { VideoCodec::Hevc } else { VideoCodec::H264 };
     let bitrate = match get_combo(hwnd, ID_BITRATE) {
         0 => BitrateMode::Auto,
@@ -1797,19 +1797,17 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
     } else {
         0
     };
-    let fps = match get_combo(hwnd, ID_FPS) {
-        0 => FpsMode::Fixed(30),
-        2 => FpsMode::Fixed(120),
-        3 => FpsMode::Fixed(240),
-        4 => FpsMode::FollowRefresh,
-        _ => FpsMode::Fixed(60),
+    let fps_idx = get_combo(hwnd, ID_FPS);
+    let fps = if fps_idx >= 0 && (fps_idx as usize) < FPS_CHOICES.len() {
+        FpsMode::Fixed(FPS_CHOICES[fps_idx as usize])
+    } else {
+        FpsMode::FollowRefresh
     };
     let resolution = match get_combo(hwnd, ID_RESOLUTION) {
-        1 => ResolutionMode::Height(720),
-        2 => ResolutionMode::Height(1080),
-        3 => ResolutionMode::Height(1440),
-        4 => ResolutionMode::Height(2160),
-        5 => {
+        idx if idx >= 1 && (idx as usize) <= RESOLUTION_CHOICES.len() => {
+            ResolutionMode::Height(RESOLUTION_CHOICES[(idx - 1) as usize])
+        }
+        idx if idx == RESOLUTION_CHOICES.len() as i32 + 1 => {
             let w = get_text(hwnd, ID_CUSTOM_W).parse::<u32>().map_err(|_| "自定义宽度要填 320 到 16384 的整数。".to_string())?;
             let h = get_text(hwnd, ID_CUSTOM_H).parse::<u32>().map_err(|_| "自定义高度要填 240 到 16384 的整数。".to_string())?;
             if !(320..=16384).contains(&w) || !(240..=16384).contains(&h) {
@@ -2005,7 +2003,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let hdc = BeginPaint(hwnd, &mut ps);
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
-            let custom_res = get_combo(hwnd, ID_RESOLUTION) == 5;
+            let custom_res = get_combo(hwnd, ID_RESOLUTION) == (RESOLUTION_CHOICES.len() as i32 + 1);
             let custom_br = get_combo(hwnd, ID_BITRATE) == (BITRATE_CHOICES.len() as i32 + 1);
             if let Ok(guard) = UI.lock() {
                 if let Some(st) = guard.as_ref() {
