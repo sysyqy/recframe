@@ -1416,6 +1416,7 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                     recframe_core::settings::SoundStyle::Soft => "柔和（默认）",
                     recframe_core::settings::SoundStyle::Chime => "双音提示",
                     recframe_core::settings::SoundStyle::System => "系统提示音",
+                    _ => st.draft.sound_style.describe(),
                 }
             };
             ui::draw_button(
@@ -2349,7 +2350,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                             st.draft.sound_style = match st.draft.sound_style {
                                 recframe_core::settings::SoundStyle::Soft => recframe_core::settings::SoundStyle::Chime,
                                 recframe_core::settings::SoundStyle::Chime => recframe_core::settings::SoundStyle::System,
-                                recframe_core::settings::SoundStyle::System => recframe_core::settings::SoundStyle::Soft,
+                                _ => recframe_core::settings::SoundStyle::Soft,
                             };
                             st.draft.sound_style
                         } else {
@@ -2858,11 +2859,7 @@ mod tests {
                     recframe_core::settings::BorderWidth::Thick => "粗（6 像素）",
                 };
                 render_combo_mock(&mut canvas, RECT { left: 500, top: 416, right: 644, bottom: 444 }, border_text, res.font_body, true);
-                let sound_text = match draft.sound_style {
-                    recframe_core::settings::SoundStyle::Soft => "柔和（默认）",
-                    recframe_core::settings::SoundStyle::Chime => "双音提示",
-                    recframe_core::settings::SoundStyle::System => "系统提示音",
-                };
+                let sound_text = draft.sound_style.describe();
                 render_combo_mock(&mut canvas, RECT { left: 470, top: 464, right: 644, bottom: 492 }, sound_text, res.font_body, true);
             }
         }

@@ -285,19 +285,38 @@ impl BorderWidth {
     }
 }
 
-/// 录制提示音风格。Soft 是内置柔和机械声，Chime 是双音清脆提示，System 走系统提示音。
+/// 录制提示音风格。Soft 是内置柔和机械声，Chime 是双音清脆提示，Glass 是玻璃脆响，
+/// Marimba 是轻木琴，Tick 是极简点按，Pop 是气泡声，System 走系统提示音。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SoundStyle {
     Soft,
     Chime,
+    Glass,
+    Marimba,
+    Tick,
+    Pop,
     System,
 }
 
 impl SoundStyle {
+    /// 全部合成风格（不含 System），网页试听列表与合成参数测试按这个顺序使用。
+    pub const SYNTH: [SoundStyle; 6] = [
+        Self::Soft,
+        Self::Chime,
+        Self::Glass,
+        Self::Marimba,
+        Self::Tick,
+        Self::Pop,
+    ];
+
     pub fn describe(self) -> &'static str {
         match self {
             Self::Soft => "柔和（默认）",
-            Self::Chime => "双音提示",
+            Self::Chime => "双音",
+            Self::Glass => "玻璃",
+            Self::Marimba => "木琴",
+            Self::Tick => "极简",
+            Self::Pop => "气泡",
             Self::System => "系统提示音",
         }
     }
@@ -306,6 +325,10 @@ impl SoundStyle {
         match self {
             Self::Soft => "soft",
             Self::Chime => "chime",
+            Self::Glass => "glass",
+            Self::Marimba => "marimba",
+            Self::Tick => "tick",
+            Self::Pop => "pop",
             Self::System => "system",
         }
     }
@@ -314,9 +337,26 @@ impl SoundStyle {
         match value {
             "soft" => Some(Self::Soft),
             "chime" => Some(Self::Chime),
+            "glass" => Some(Self::Glass),
+            "marimba" => Some(Self::Marimba),
+            "tick" => Some(Self::Tick),
+            "pop" => Some(Self::Pop),
             "system" => Some(Self::System),
             _ => None,
         }
+    }
+
+    /// 全部可选风格（含 System），设置页下拉按这个顺序列出。
+    pub fn all() -> [SoundStyle; 7] {
+        [
+            Self::Soft,
+            Self::Chime,
+            Self::Glass,
+            Self::Marimba,
+            Self::Tick,
+            Self::Pop,
+            Self::System,
+        ]
     }
 }
 
