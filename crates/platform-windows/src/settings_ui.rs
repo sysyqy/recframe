@@ -131,7 +131,7 @@ struct DraftState {
     copy_path: bool,
     notify_saved: bool,
     auto_update: bool,
-    hold_stop_on: bool,
+    hold_stop_ms: u32,
     border_width: recframe_core::settings::BorderWidth,
     sound_style: recframe_core::settings::SoundStyle,
     last_target_text: String,
@@ -165,7 +165,13 @@ impl DraftState {
             copy_path: s.copy_path,
             notify_saved: s.notify_saved,
             auto_update: s.auto_update,
-            hold_stop_on: s.hold_stop_ms > 0,
+            hold_stop_ms: if recframe_core::settings::HOLD_STOP_CHOICES.contains(&s.hold_stop_ms) {
+                s.hold_stop_ms
+            } else if s.hold_stop_ms > 0 {
+                recframe_core::settings::HOLD_STOP_DEFAULT_MS
+            } else {
+                0
+            },
             border_width: s.border_width,
             sound_style: s.sound_style,
             last_target_text,
@@ -1423,11 +1429,18 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
             }
         }
         ID_HOLD_STOP => {
-            let on = st.draft.hold_stop_on;
+            let ms = st.draft.hold_stop_ms;
+            let on = ms > 0;
+            let label = match ms {
+                500 => "长按 0.5 秒",
+                800 => "长按 0.8 秒",
+                1200 => "长按 1.2 秒",
+                _ => "按一下",
+            };
             ui::draw_button(
                 dis.hDC,
                 dis.rcItem,
-                if on { "长按停止" } else { "按一下" },
+                label,
                 st.res.font_btn,
                 ButtonStyle::PillToggle { active: on },
                 hovered,
@@ -1848,11 +1861,7 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         copy_path: draft.copy_path,
         notify_saved: draft.notify_saved,
         auto_update: draft.auto_update,
-        hold_stop_ms: if draft.hold_stop_on {
-            recframe_core::settings::HOLD_STOP_DEFAULT_MS
-        } else {
-            recframe_core::settings::HOLD_STOP_NONE
-        },
+        hold_stop_ms: draft.hold_stop_ms,
         border_width: draft.border_width,
         sound_style: draft.sound_style,
         camera_enabled: current.camera_enabled,
@@ -2202,7 +2211,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 ID_HOLD_STOP => {
                     if let Ok(mut g) = UI.lock() {
                         if let Some(st) = g.as_mut() {
-                            st.draft.hold_stop_on = !st.draft.hold_stop_on;
+                            let choices = recframe_core::settings::HOLD_STOP_CHOICES;
+                            let idx = choices.iter().position(|&v| v == st.draft.hold_stop_ms).unwrap_or(0);
+                            st.draft.hold_stop_ms = choices[(idx + 1) % choices.len()];
                         }
                     }
                     if let Ok(c) = GetDlgItem(Some(hwnd), ID_HOLD_STOP) {
@@ -2656,7 +2667,14 @@ mod tests {
                 ui::draw_button(hdc, RECT { left: 292, top: 102, right: 396, bottom: 130 }, "PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_button(hdc, RECT { left: 292, top: 140, right: 396, bottom: 168 }, "Shift + PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_button(hdc, RECT { left: 536, top: 338, right: 612, bottom: 366 }, "关闭", res.font_btn, ButtonStyle::PillToggle { active: false }, false, false, false, false, ui::CARD, scale);
-                ui::draw_button(hdc, RECT { left: 536, top: 398, right: 644, bottom: 426 }, if draft.hold_stop_on { "长按停止" } else { "按一下" }, res.font_btn, ButtonStyle::PillToggle { active: draft.hold_stop_on }, false, false, false, false, ui::CARD, scale);
+                let ms = draft.hold_stop_ms;
+                let label = match ms {
+                    500 => "长按 0.5 秒",
+                    800 => "长按 0.8 秒",
+                    1200 => "长按 1.2 秒",
+                    _ => "按一下",
+                };
+                ui::draw_button(hdc, RECT { left: 536, top: 398, right: 644, bottom: 426 }, label, res.font_btn, ButtonStyle::PillToggle { active: ms > 0 }, false, false, false, false, ui::CARD, scale);
                 for (i, (label, bit)) in [("Ctrl", MOD_CONTROL), ("Alt", MOD_ALT), ("Shift", MOD_SHIFT), ("Win", MOD_WIN)].iter().enumerate() {
                     let x = 406 + i as i32 * 61;
                     ui::draw_button(hdc, RECT { left: x, top: 102, right: x + 55, bottom: 130 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.start_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);

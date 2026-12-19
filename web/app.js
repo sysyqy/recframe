@@ -579,7 +579,7 @@
         checkTimer = setTimeout(() => {
           checkBox.classList.remove("is-busy");
           checkBox.classList.add("is-ok");
-          checkText.textContent = "已是最新版本 v0.5.4（演示，不联网）";
+          checkText.textContent = "已是最新版本 v0.5.5（演示，不联网）";
         }, 750);
       };
       cleanups.push(() => clearTimeout(checkTimer));
