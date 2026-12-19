@@ -1,91 +1,156 @@
-//! 原生 Win32 现代化设置窗口：暖纸浅色双缓冲画布、左侧分栏、圆角卡片、自绘开关与即时预览。
+//! 原生 Win32 设置窗口：单画布双缓冲、紧凑 720×560 布局、自绘下拉与按需保存。
 
 use std::ffi::c_void;
 use std::sync::Mutex;
 
 use recframe_core::log;
 use recframe_core::settings::{
-    BitrateMode, FpsMode, KeyCombo, ResolutionMode, Settings, TargetMode, VideoCodec, BITRATE_CHOICES, FPS_CHOICES,
-    MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES,
+    BitrateMode, FpsMode, KeyCombo, ResolutionMode, Settings, TargetMode, VideoCodec, BITRATE_CHOICES, BorderWidth,
+    FPS_CHOICES, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES, SoundStyle,
 };
 use windows::core::PCWSTR;
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetDoubleClickTime() -> u32;
+}
+
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, RedrawWindow, ScreenToClient, SetBkColor, SetTextColor, SetWindowRgn, UpdateWindow,
-    RDW_INVALIDATE, RDW_ALLCHILDREN, RDW_UPDATENOW,
-    DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, HGDIOBJ, PAINTSTRUCT,
+    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, RedrawWindow, ScreenToClient,
+    SetBkColor, SetTextColor, UpdateWindow, HBRUSH, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER, DT_END_ELLIPSIS,
+    DT_LEFT, DT_SINGLELINE, DT_VCENTER, RDW_INVALIDATE, RDW_UPDATENOW,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, ODT_COMBOBOX};
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetKeyState, IsWindowEnabled, RegisterHotKey, TrackMouseEvent, UnregisterHotKey,
-    HOT_KEY_MODIFIERS, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
-    VK_HOME, VK_INSERT, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
-    VK_UP, VK_LWIN, VK_RWIN,
+    EnableWindow, GetCapture, GetKeyState, IsWindowEnabled, RegisterHotKey, ReleaseCapture, SetCapture, SetFocus,
+    TrackMouseEvent, UnregisterHotKey, HOT_KEY_MODIFIERS, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE,
+    VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_MENU, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT,
+    VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
+    FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
     FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetClientRect, GetDlgItem, GetSystemMetrics,
-    GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, KillTimer, LoadCursorW, MessageBoxW, RegisterClassExW,
-    SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, BS_OWNERDRAW,
-    CBN_SELCHANGE, CB_ADDSTRING, CB_GETCURSEL, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_SETCURSEL, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_KILLFOCUS,
-    EN_CHANGE, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, IDC_ARROW, IDC_HAND, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG,
-    SM_CXICON, SM_CXSMICON, SWP_NOZORDER, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-    CBS_HASSTRINGS, CBS_OWNERDRAWFIXED, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCHITTEST, WM_PAINT,
-    WM_KEYDOWN, WM_SETCURSOR, WM_SETFONT, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_POPUP, WS_CHILD, WS_MINIMIZEBOX,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL, HTCLIENT, HTCAPTION,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_NOREDRAW, SWP_HIDEWINDOW, SWP_SHOWWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetClientRect, GetDlgItem, GetSystemMetrics, GetWindowTextLengthW,
+    GetWindowTextW, IsDialogMessageW, LoadCursorW, RegisterClassExW, SendMessageW, SetCursor,
+    SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_CHANGE,
+    EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, HTCAPTION, HTCLIENT, IDC_ARROW, IDC_HAND, MSG,
+    SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND,
+    WM_CAPTURECHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR,
+    WM_SYSKEYDOWN, WNDCLASSEXW,
+    WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_POPUP, WS_TABSTOP,
 };
 
 use crate::audio;
+use crate::modal::{self, ModalAction, ModalRole};
 use crate::recorder;
 use crate::sound::{self, Cue};
-use crate::ui::{self, ButtonStyle, DibCanvas, GlyphKind};
+use crate::ui::{self, DibCanvas, Surface};
 use crate::win::wide;
 
 const SETTINGS_CLASS: &str = "RECFrameSettings";
-const WM_MOUSELEAVE: u32 = 0x02A3;
-
-const TIMER_ANIM: usize = 0x51;
+const SITE_URL: &str = "https://sysyqy.github.io/recframe/";
 const HOTKEY_PROBE_ID: i32 = 0x7FFE;
-const ANIM_FRAME_MS: u32 = 16;
-const WIN_W: i32 = 688;
-const WIN_H: i32 = 560;
-const SIDEBAR_W: i32 = 168;
+const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_SYSCHAR: u32 = 0x0106;
+const EM_SETMARGINS: u32 = 0x00D3;
+const WM_SETFONT: u32 = 0x0030;
+const EC_LEFTMARGIN: usize = 0x0001;
+const EC_RIGHTMARGIN: usize = 0x0002;
 
-const ID_BRAND: i32 = 1999;
-const ID_NAV_GENERAL: i32 = 2000;
-const ID_NAV_HOTKEY: i32 = 2001;
-const ID_NAV_MEDIA: i32 = 2002;
-const ID_NAV_OVERLAY: i32 = 2003;
+pub(crate) const WIN_W: i32 = 720;
+pub(crate) const WIN_H: i32 = 560;
+pub(crate) const CONTENT_X: i32 = 190;
+const PAD_R: i32 = 14;
+const ROW_H: i32 = 44;
+
+/// 停止键长按：0 表示按一下，其它值为毫秒；自定义范围 300..=2000。
+const HOLD_STOP_PRESETS: [u32; 7] = [0, 500, 800, 1000, 1200, 1500, 2000];
+const HOLD_STOP_MIN_MS: u32 = 300;
+const HOLD_STOP_MAX_MS: u32 = 2000;
+
+pub(crate) fn hold_stop_label(ms: u32) -> String {
+    if ms == 0 {
+        return "按一下".to_string();
+    }
+    if hold_stop_is_custom(ms) {
+        return format!("自定义 {} 秒", trim_seconds(ms));
+    }
+    format!("{:.1} 秒", ms as f32 / 1000.0)
+}
+
+pub(crate) fn hold_stop_is_preset(ms: u32) -> bool {
+    HOLD_STOP_PRESETS.contains(&ms)
+}
+
+pub(crate) fn hold_stop_is_custom(ms: u32) -> bool {
+    ms > 0 && !hold_stop_is_preset(ms)
+}
+
+pub(crate) fn normalize_hold_stop(ms: u32) -> u32 {
+    if ms == 0 {
+        0
+    } else if (HOLD_STOP_MIN_MS..=HOLD_STOP_MAX_MS).contains(&ms) {
+        ms
+    } else {
+        recframe_core::settings::HOLD_STOP_DEFAULT_MS
+    }
+}
+
+fn trim_seconds(ms: u32) -> String {
+    let sec = ms as f32 / 1000.0;
+    if ((sec * 100.0).round() as u32) % 10 == 0 {
+        format!("{sec:.1}")
+    } else {
+        format!("{sec:.2}")
+    }
+}
+
+/// 工作区单位为物理像素，这里除以 DPI 缩放后夹紧逻辑窗口，保证不越出屏幕。
+pub(crate) fn clamped_settings_size(work_w: i32, work_h: i32, scale: f32) -> (i32, i32) {
+    let s = scale.max(1.0);
+    let avail_w = ((work_w as f32 / s).floor() as i32 - 32).max(320);
+    let avail_h = ((work_h as f32 / s).floor() as i32 - 32).max(320);
+    let min_w = 660.min(avail_w);
+    let min_h = 500.min(avail_h);
+    let w = WIN_W.min(avail_w).max(min_w);
+    let h = WIN_H.min(avail_h).max(min_h);
+    (w, h)
+}
+
+pub(crate) fn border_preview_px(width: BorderWidth, scale: f32) -> f32 {
+    width.px() * scale.max(1.0)
+}
+
+pub(crate) fn brand_opens_on_double(
+    last: Option<std::time::Duration>,
+    now: std::time::Duration,
+    double_click_ms: u32,
+) -> bool {
+    match last {
+        Some(last) => now.saturating_sub(last) <= std::time::Duration::from_millis(double_click_ms.max(1) as u64),
+        None => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 控件 ID
+// ---------------------------------------------------------------------------
 
 const ID_DIR_EDIT: i32 = 1001;
-const ID_BROWSE: i32 = 1002;
-const ID_KEY_START: i32 = 1010;
-const ID_START_CTRL: i32 = 1011;
-const ID_START_ALT: i32 = 1012;
-const ID_START_SHIFT: i32 = 1013;
-const ID_START_WIN: i32 = 1014;
-const ID_KEY_PAUSE: i32 = 1020;
-const ID_PAUSE_CTRL: i32 = 1021;
-const ID_PAUSE_ALT: i32 = 1022;
-const ID_PAUSE_SHIFT: i32 = 1023;
-const ID_PAUSE_WIN: i32 = 1024;
+const ID_CAPTURE_START: i32 = 1210;
+const ID_CAPTURE_PAUSE: i32 = 1211;
 const ID_TARGET_MOUSE: i32 = 1101;
-const ID_TARGET_ASK: i32 = 1102;
-const ID_TARGET_LAST: i32 = 1103;
 const ID_COUNTDOWN: i32 = 1201;
 const ID_COUNTDOWN_EDIT: i32 = 1202;
 const ID_HOLD_STOP: i32 = 1203;
-const ID_CAPTURE_START: i32 = 1210;
-const ID_CAPTURE_PAUSE: i32 = 1211;
+const ID_HOLD_STOP_EDIT: i32 = 1204;
 const ID_FPS: i32 = 1301;
 const ID_RESOLUTION: i32 = 1310;
 const ID_CUSTOM_W: i32 = 1311;
@@ -106,18 +171,44 @@ const ID_SOUND_STYLE: i32 = 1507;
 const ID_AUTOSTART: i32 = 1601;
 const ID_TRIM: i32 = 1602;
 const ID_AUTO_CLEAN: i32 = 1603;
-const ID_CLEAN_CACHE_NOW: i32 = 1604;
 const ID_COPY_PATH: i32 = 1605;
 const ID_NOTIFY_SAVED: i32 = 1606;
 const ID_AUTO_UPDATE: i32 = 1607;
-const ID_CHECK_UPDATE: i32 = 1608;
-const ID_IMPORT_CONFIG: i32 = 1609;
-const ID_CLOSE_WINDOW: i32 = 1610;
+const ID_SAVE: i32 = 1;
+
+const EDIT_IDS: [i32; 6] = [
+    ID_DIR_EDIT,
+    ID_CUSTOM_W,
+    ID_CUSTOM_H,
+    ID_CUSTOM_BITRATE,
+    ID_COUNTDOWN_EDIT,
+    ID_HOLD_STOP_EDIT,
+];
+
+pub(crate) fn dropdown_option_count(id: i32, mic_count: usize) -> usize {
+    match id {
+        ID_FPS => FPS_CHOICES.len() + 1,
+        ID_RESOLUTION => RESOLUTION_CHOICES.len() + 2,
+        ID_CODEC => 2,
+        ID_BITRATE => BITRATE_CHOICES.len() + 2,
+        ID_MIC_DEVICE => 1 + mic_count,
+        ID_HOLD_STOP => HOLD_STOP_PRESETS.len() + 1,
+        ID_BORDER_WIDTH => 3,
+        ID_SOUND_STYLE => SoundStyle::all().len(),
+        ID_TARGET_MOUSE => 3,
+        _ => 0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 草稿与界面状态
+// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct DraftState {
     target: TargetMode,
     countdown_on: bool,
+    countdown_secs: u32,
     start_mods: u32,
     pause_mods: u32,
     start_key: u32,
@@ -136,22 +227,51 @@ struct DraftState {
     notify_saved: bool,
     auto_update: bool,
     hold_stop_ms: u32,
-    border_width: recframe_core::settings::BorderWidth,
-    sound_style: recframe_core::settings::SoundStyle,
+    border_width: BorderWidth,
+    sound_style: SoundStyle,
+    fps_idx: usize,
+    res_idx: i32,
+    codec: VideoCodec,
+    bitrate_idx: i32,
+    mic_idx: usize,
+    custom_w: u32,
+    custom_h: u32,
+    custom_bitrate: u32,
     last_target_text: String,
-    bitrate_hint: String,
     key_hint: String,
 }
 
 impl DraftState {
-    fn from_settings(s: &Settings) -> Self {
+    fn from_settings(s: &Settings, mic_idx: usize) -> Self {
+        let fps_idx = match s.fps {
+            FpsMode::FollowRefresh => FPS_CHOICES.len(),
+            FpsMode::Fixed(fps) => FPS_CHOICES.iter().position(|v| *v == fps).unwrap_or(0),
+        };
+        let (res_idx, custom_w, custom_h) = match s.resolution {
+            ResolutionMode::Native => (0, 1920, 1080),
+            ResolutionMode::Height(h) => {
+                let idx = RESOLUTION_CHOICES.iter().position(|v| *v == h).map(|p| p as i32 + 1).unwrap_or(0);
+                (idx, 1920, 1080)
+            }
+            ResolutionMode::Custom { max_width, max_height } => {
+                (RESOLUTION_CHOICES.len() as i32 + 1, max_width, max_height)
+            }
+        };
+        let (bitrate_idx, custom_bitrate) = match s.bitrate {
+            BitrateMode::Auto => (0, 20),
+            BitrateMode::FixedMbps(mbps) => match BITRATE_CHOICES.iter().position(|v| *v == mbps) {
+                Some(pos) => (pos as i32 + 1, mbps),
+                None => (BITRATE_CHOICES.len() as i32 + 1, mbps),
+            },
+        };
         let last_target_text = match s.last_target {
             Some(saved) => format!("上次目标：{}", saved.describe()),
             None => "上次目标：还没有记录".to_string(),
         };
-        Self {
+        let mut draft = Self {
             target: s.target,
             countdown_on: s.countdown_seconds > 0,
+            countdown_secs: if s.countdown_seconds > 0 { s.countdown_seconds } else { 5 },
             start_mods: s.start_stop.modifiers & (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN),
             pause_mods: s.pause_resume.modifiers & (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN),
             start_key: s.start_stop.key,
@@ -169,31 +289,83 @@ impl DraftState {
             copy_path: s.copy_path,
             notify_saved: s.notify_saved,
             auto_update: s.auto_update,
-            hold_stop_ms: if recframe_core::settings::HOLD_STOP_CHOICES.contains(&s.hold_stop_ms) {
-                s.hold_stop_ms
-            } else if s.hold_stop_ms > 0 {
-                recframe_core::settings::HOLD_STOP_DEFAULT_MS
-            } else {
-                0
-            },
+            hold_stop_ms: normalize_hold_stop(s.hold_stop_ms),
             border_width: s.border_width,
             sound_style: s.sound_style,
+            fps_idx,
+            res_idx,
+            codec: s.codec,
+            bitrate_idx,
+            mic_idx,
+            custom_w,
+            custom_h,
+            custom_bitrate,
             last_target_text,
-            bitrate_hint: format_volume_hint(s.bitrate, s.resolution, s.fps.requested(60), s.codec),
             key_hint: String::new(),
+        };
+        draft.update_hints(s);
+        draft
+    }
+
+    fn fps_mode(&self) -> FpsMode {
+        if self.fps_idx < FPS_CHOICES.len() {
+            FpsMode::Fixed(FPS_CHOICES[self.fps_idx])
+        } else {
+            FpsMode::FollowRefresh
         }
+    }
+
+    fn resolution_mode(&self) -> ResolutionMode {
+        if self.res_idx >= 1 && (self.res_idx as usize) <= RESOLUTION_CHOICES.len() {
+            ResolutionMode::Height(RESOLUTION_CHOICES[(self.res_idx - 1) as usize])
+        } else if self.res_idx == RESOLUTION_CHOICES.len() as i32 + 1 {
+            ResolutionMode::Custom {
+                max_width: self.custom_w.clamp(320, 16384),
+                max_height: self.custom_h.clamp(240, 16384),
+            }
+        } else {
+            ResolutionMode::Native
+        }
+    }
+
+    fn bitrate_mode(&self) -> BitrateMode {
+        if self.bitrate_idx <= 0 {
+            BitrateMode::Auto
+        } else if (self.bitrate_idx as usize) <= BITRATE_CHOICES.len() {
+            BitrateMode::FixedMbps(BITRATE_CHOICES[(self.bitrate_idx - 1) as usize])
+        } else {
+            BitrateMode::FixedMbps(self.custom_bitrate.clamp(1, 200))
+        }
+    }
+
+    fn resolution_custom(&self) -> bool {
+        self.res_idx == RESOLUTION_CHOICES.len() as i32 + 1
+    }
+
+    fn bitrate_custom(&self) -> bool {
+        self.bitrate_idx == BITRATE_CHOICES.len() as i32 + 1
+    }
+
+    fn hold_custom(&self) -> bool {
+        hold_stop_is_custom(self.hold_stop_ms)
+    }
+
+    fn update_hints(&mut self, current: &Settings) {
+        self.key_hint = key_conflict_text(self, current);
     }
 }
 
 struct Resources {
     font_brand: HFONT,
-    font_page_title: HFONT,
-    font_card_title: HFONT,
+    font_title: HFONT,
+    font_group: HFONT,
     font_body: HFONT,
     font_sub: HFONT,
     font_btn: HFONT,
+    font_nav_active: HFONT,
     brush_input: HBRUSH,
     brush_input_disabled: HBRUSH,
+    brush_bg: HBRUSH,
     icon_small: HICON,
     icon_big: HICON,
 }
@@ -202,16 +374,18 @@ impl Resources {
     fn new(dpi: i32) -> Self {
         unsafe {
             Self {
-                font_brand: ui::make_font(dpi, 15.0, 600, false),
-                font_page_title: ui::make_font(dpi, 20.0, 600, false),
-                font_card_title: ui::make_font(dpi, 13.5, 600, false),
-                font_body: ui::make_font(dpi, 13.0, 400, false),
-                font_sub: ui::make_font(dpi, 11.5, 400, false),
-                font_btn: ui::make_font(dpi, 12.5, 500, false),
+                font_brand: ui::make_font_face(dpi, 15.0, 600, ui::FONT_READER),
+                font_title: ui::make_font_face(dpi, 19.0, 600, ui::FONT_SERIF),
+                font_group: ui::make_font_face(dpi, 11.5, 600, ui::FONT_SERIF),
+                font_body: ui::make_font_face(dpi, 12.5, 400, ui::FONT_SERIF),
+                font_sub: ui::make_font_face(dpi, 10.5, 400, ui::FONT_SERIF),
+                font_btn: ui::make_font_face(dpi, 12.0, 500, ui::FONT_SERIF),
+                font_nav_active: ui::make_font_face(dpi, 12.5, 600, ui::FONT_SERIF),
                 brush_input: CreateSolidBrush(ui::colorref(ui::INPUT)),
                 brush_input_disabled: CreateSolidBrush(ui::colorref(ui::INPUT_DISABLED)),
-                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::BRAND_IDLE, false),
-                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::BRAND_IDLE, false),
+                brush_bg: CreateSolidBrush(ui::colorref(ui::CANVAS)),
+                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::ACCENT, false),
+                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::ACCENT, false),
             }
         }
     }
@@ -220,30 +394,47 @@ impl Resources {
 impl Drop for Resources {
     fn drop(&mut self) {
         unsafe {
-            for f in [
+            for font in [
                 self.font_brand,
-                self.font_page_title,
-                self.font_card_title,
+                self.font_title,
+                self.font_group,
                 self.font_body,
                 self.font_sub,
                 self.font_btn,
+                self.font_nav_active,
             ] {
-                if !f.0.is_null() {
-                    let _ = DeleteObject(HGDIOBJ(f.0));
+                if !font.0.is_null() {
+                    let _ = DeleteObject(HGDIOBJ(font.0));
                 }
             }
-            for b in [self.brush_input, self.brush_input_disabled] {
-                if !b.0.is_null() {
-                    let _ = DeleteObject(HGDIOBJ(b.0));
+            for brush in [self.brush_input, self.brush_input_disabled, self.brush_bg] {
+                if !brush.0.is_null() {
+                    let _ = DeleteObject(HGDIOBJ(brush.0));
                 }
             }
-            for i in [self.icon_small, self.icon_big] {
-                if !i.0.is_null() {
-                    let _ = DestroyIcon(i);
+            for icon in [self.icon_small, self.icon_big] {
+                if !icon.0.is_null() {
+                    let _ = DestroyIcon(icon);
                 }
             }
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Brand,
+    Close,
+    Nav(usize),
+    Save,
+    Dropdown(i32),
+    Toggle(i32),
+    Edit(i32),
+    KeyCapture(i32),
+    Modifier(bool, u32),
+    Browse,
+    CleanCache,
+    CheckUpdate,
 }
 
 struct UiState {
@@ -251,17 +442,22 @@ struct UiState {
     current: Settings,
     draft: DraftState,
     mic_ids: Vec<String>,
+    mic_names: Vec<String>,
     page: usize,
     scale: f32,
+    logical_w: i32,
+    logical_h: i32,
     res: Resources,
-    page_controls: [Vec<i32>; 4],
-    owner_draw_ids: Vec<i32>,
-    hovered: Option<HWND>,
+    hover: Option<Action>,
+    pressed: Option<Action>,
+    open_dropdown: Option<i32>,
+    dropdown_highlight: usize,
     focus_edit: Option<i32>,
-    /// 开关动画进度（0..1），按控件 id 记录当前值和目标值。
-    toggle_anim: std::collections::HashMap<i32, (f32, f32)>,
-    /// 正在等待用户按键的快捷键槽（ID_CAPTURE_START / ID_CAPTURE_PAUSE）。
     capture_slot: Option<i32>,
+    last_brand_click: Option<std::time::Instant>,
+    dirty: bool,
+    suppress_change: bool,
+    target_thumb: Option<crate::targets::Thumb>,
 }
 
 unsafe impl Send for UiState {}
@@ -287,6 +483,296 @@ pub fn focus() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 逻辑布局
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Frame {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl Frame {
+    const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    fn contains(self, px: f32, py: f32) -> bool {
+        px >= self.x as f32 && px < (self.x + self.w) as f32 && py >= self.y as f32 && py < (self.y + self.h) as f32
+    }
+
+    fn right(self) -> i32 {
+        self.x + self.w
+    }
+
+    fn bottom(self) -> i32 {
+        self.y + self.h
+    }
+}
+
+fn content_right(w: i32) -> i32 {
+    w - 22
+}
+
+fn brand_rect() -> Frame {
+    Frame::new(12, 18, 144, 36)
+}
+
+fn nav_rect(index: usize) -> Frame {
+    Frame::new(10, 74 + index as i32 * 38, 148, 34)
+}
+
+fn close_rect(w: i32) -> Frame {
+    Frame::new(w - 44, 12, 32, 32)
+}
+
+fn save_rect(h: i32) -> Frame {
+    Frame::new(12, h - 70, 144, 34)
+}
+
+fn toggle_zone(right: i32, row_y: i32, row_h: i32) -> Frame {
+    Frame::new(right - 52, row_y + (row_h - 30) / 2, 52, 30)
+}
+
+fn small_button_before_toggle(right: i32, row_y: i32, w: i32) -> Frame {
+    Frame::new(right - 52 - 10 - w, row_y + (ROW_H - 28) / 2, w, 28)
+}
+
+fn page0_dir_field() -> Frame {
+    Frame::new(310, 88, 290, 28)
+}
+
+fn page0_browse_rect() -> Frame {
+    Frame::new(608, 88, 76, 28)
+}
+
+fn page1_key_rect(row_y: i32) -> Frame {
+    Frame::new(388, row_y + 8, 112, 28)
+}
+
+fn page1_mod_rect(row_y: i32, i: i32) -> Frame {
+    Frame::new(504 + i * 46, row_y + 8, 42, 28)
+}
+
+fn page2_target_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 184, 82, 184, 28)
+}
+
+fn page1_countdown_edit() -> Frame {
+    Frame::new(558, 208, 48, 28)
+}
+
+fn page1_hold_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 130, 252, 130, 28)
+}
+
+fn page1_hold_edit() -> Frame {
+    Frame::new(470, 252, 52, 28)
+}
+
+fn page2_row_y(i: i32) -> i32 {
+    172 + i * 38
+}
+
+fn page2_fps_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 174, page2_row_y(0) + 5, 174, 28)
+}
+
+fn page2_res_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 168, page2_row_y(1) + 5, 168, 28)
+}
+
+fn page2_custom_w() -> Frame {
+    Frame::new(542, page2_row_y(2) + 5, 62, 28)
+}
+
+fn page2_custom_h() -> Frame {
+    Frame::new(622, page2_row_y(2) + 5, 62, 28)
+}
+
+fn page2_codec_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 168, page2_row_y(3) + 5, 168, 28)
+}
+
+fn page2_bitrate_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 148, page2_row_y(4) + 5, 148, 28)
+}
+
+fn page2_bitrate_edit() -> Frame {
+    Frame::new(432, page2_row_y(4) + 5, 52, 28)
+}
+
+fn page3_border_dropdown() -> Frame {
+    Frame::new(312, 210, 148, 28)
+}
+
+fn page3_sound_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 184, 282, 184, 28)
+}
+
+fn page3_mic_dropdown(w: i32) -> Frame {
+    Frame::new(content_right(w) - PAD_R - 190, 436, 190, 28)
+}
+
+fn edit_inner(field: Frame) -> Frame {
+    Frame::new(field.x + 6, field.y + 4, (field.w - 12).max(10), (field.h - 8).max(14))
+}
+
+fn dropdown_rect(page: usize, id: i32, w: i32) -> Option<Frame> {
+    match (page, id) {
+        (1, ID_HOLD_STOP) => Some(page1_hold_dropdown(w)),
+        (2, ID_TARGET_MOUSE) => Some(page2_target_dropdown(w)),
+        (2, ID_FPS) => Some(page2_fps_dropdown(w)),
+        (2, ID_RESOLUTION) => Some(page2_res_dropdown(w)),
+        (2, ID_CODEC) => Some(page2_codec_dropdown(w)),
+        (2, ID_BITRATE) => Some(page2_bitrate_dropdown(w)),
+        (3, ID_BORDER_WIDTH) => Some(page3_border_dropdown()),
+        (3, ID_SOUND_STYLE) => Some(page3_sound_dropdown(w)),
+        (3, ID_MIC_DEVICE) => Some(page3_mic_dropdown(w)),
+        _ => None,
+    }
+}
+
+fn toggle_checked(draft: &DraftState, id: i32) -> bool {
+    match id {
+        ID_AUTOSTART => draft.autostart,
+        ID_TRIM => draft.trim_memory,
+        ID_AUTO_CLEAN => draft.auto_clean_cache,
+        ID_RECORD_CURSOR => draft.record_cursor,
+        ID_SOUND_SYSTEM => draft.record_system_audio,
+        ID_MIC => draft.record_microphone,
+        ID_SHOW_BORDER => draft.show_border,
+        ID_RECORD_BORDER => draft.record_border,
+        ID_RECORD_BAR => draft.record_control_bar,
+        ID_SOUND_EFFECTS => draft.sound_effects,
+        ID_COPY_PATH => draft.copy_path,
+        ID_NOTIFY_SAVED => draft.notify_saved,
+        ID_AUTO_UPDATE => draft.auto_update,
+        ID_COUNTDOWN => draft.countdown_on,
+        _ => false,
+    }
+}
+
+fn toggle_disabled(draft: &DraftState, id: i32) -> bool {
+    match id {
+        ID_RECORD_BORDER | ID_RECORD_BAR => !draft.show_border,
+        _ => false,
+    }
+}
+
+fn toggle_draft(draft: &mut DraftState, id: i32) -> bool {
+    if toggle_disabled(draft, id) {
+        return false;
+    }
+    match id {
+        ID_AUTOSTART => draft.autostart = !draft.autostart,
+        ID_TRIM => draft.trim_memory = !draft.trim_memory,
+        ID_AUTO_CLEAN => draft.auto_clean_cache = !draft.auto_clean_cache,
+        ID_RECORD_CURSOR => draft.record_cursor = !draft.record_cursor,
+        ID_SOUND_SYSTEM => draft.record_system_audio = !draft.record_system_audio,
+        ID_MIC => draft.record_microphone = !draft.record_microphone,
+        ID_SHOW_BORDER => draft.show_border = !draft.show_border,
+        ID_RECORD_BORDER => draft.record_border = !draft.record_border,
+        ID_RECORD_BAR => draft.record_control_bar = !draft.record_control_bar,
+        ID_SOUND_EFFECTS => draft.sound_effects = !draft.sound_effects,
+        ID_COPY_PATH => draft.copy_path = !draft.copy_path,
+        ID_NOTIFY_SAVED => draft.notify_saved = !draft.notify_saved,
+        ID_AUTO_UPDATE => draft.auto_update = !draft.auto_update,
+        ID_COUNTDOWN => draft.countdown_on = !draft.countdown_on,
+        _ => return false,
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// 命中区域
+// ---------------------------------------------------------------------------
+
+fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
+    let w = st.logical_w;
+    let h = st.logical_h;
+    let right = content_right(w) - PAD_R;
+    let mut z = Vec::with_capacity(48);
+    z.push((close_rect(w), Action::Close));
+    z.push((brand_rect(), Action::Brand));
+    for i in 0..4 {
+        z.push((nav_rect(i), Action::Nav(i)));
+    }
+    if st.dirty {
+        z.push((save_rect(h), Action::Save));
+    }
+
+    match st.page {
+        0 => {
+            z.push((page0_dir_field(), Action::Edit(ID_DIR_EDIT)));
+            z.push((page0_browse_rect(), Action::Browse));
+            let card2 = 152;
+            z.push((toggle_zone(right, card2, ROW_H), Action::Toggle(ID_AUTOSTART)));
+            z.push((small_button_before_toggle(right, card2 + ROW_H, 84), Action::CheckUpdate));
+            z.push((toggle_zone(right, card2 + ROW_H, ROW_H), Action::Toggle(ID_AUTO_UPDATE)));
+            let card3 = 264;
+            z.push((toggle_zone(right, card3, ROW_H), Action::Toggle(ID_TRIM)));
+            z.push((small_button_before_toggle(right, card3 + ROW_H, 84), Action::CleanCache));
+            z.push((toggle_zone(right, card3 + ROW_H, ROW_H), Action::Toggle(ID_AUTO_CLEAN)));
+            z.push((toggle_zone(right, card3 + 2 * ROW_H, ROW_H), Action::Toggle(ID_COPY_PATH)));
+            z.push((toggle_zone(right, card3 + 3 * ROW_H, ROW_H), Action::Toggle(ID_NOTIFY_SAVED)));
+        }
+        1 => {
+            z.push((page1_key_rect(76), Action::KeyCapture(ID_CAPTURE_START)));
+            for (i, bit) in [MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN].iter().enumerate() {
+                z.push((page1_mod_rect(76, i as i32), Action::Modifier(true, *bit)));
+            }
+            z.push((page1_key_rect(120), Action::KeyCapture(ID_CAPTURE_PAUSE)));
+            for (i, bit) in [MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN].iter().enumerate() {
+                z.push((page1_mod_rect(120, i as i32), Action::Modifier(false, *bit)));
+            }
+            z.push((page1_countdown_edit(), Action::Edit(ID_COUNTDOWN_EDIT)));
+            z.push((toggle_zone(right, 200, ROW_H), Action::Toggle(ID_COUNTDOWN)));
+            if st.draft.hold_custom() {
+                z.push((page1_hold_edit(), Action::Edit(ID_HOLD_STOP_EDIT)));
+            }
+            z.push((page1_hold_dropdown(w), Action::Dropdown(ID_HOLD_STOP)));
+        }
+        2 => {
+            z.push((page2_target_dropdown(w), Action::Dropdown(ID_TARGET_MOUSE)));
+            z.push((page2_fps_dropdown(w), Action::Dropdown(ID_FPS)));
+            z.push((page2_res_dropdown(w), Action::Dropdown(ID_RESOLUTION)));
+            z.push((page2_custom_w(), Action::Edit(ID_CUSTOM_W)));
+            z.push((page2_custom_h(), Action::Edit(ID_CUSTOM_H)));
+            z.push((page2_codec_dropdown(w), Action::Dropdown(ID_CODEC)));
+            z.push((page2_bitrate_dropdown(w), Action::Dropdown(ID_BITRATE)));
+            if st.draft.bitrate_custom() {
+                z.push((page2_bitrate_edit(), Action::Edit(ID_CUSTOM_BITRATE)));
+            }
+            z.push((toggle_zone(right, page2_row_y(5), 38), Action::Toggle(ID_RECORD_CURSOR)));
+        }
+        _ => {
+            let r_right = 482 + 216 - PAD_R;
+            z.push((toggle_zone(r_right, 76, ROW_H), Action::Toggle(ID_SHOW_BORDER)));
+            z.push((toggle_zone(r_right, 120, ROW_H), Action::Toggle(ID_RECORD_BORDER)));
+            z.push((toggle_zone(r_right, 164, ROW_H), Action::Toggle(ID_RECORD_BAR)));
+            z.push((toggle_zone(r_right, 208, ROW_H), Action::Toggle(ID_SOUND_EFFECTS)));
+            z.push((page3_border_dropdown(), Action::Dropdown(ID_BORDER_WIDTH)));
+            z.push((page3_sound_dropdown(w), Action::Dropdown(ID_SOUND_STYLE)));
+            z.push((toggle_zone(right, 340, ROW_H), Action::Toggle(ID_SOUND_SYSTEM)));
+            z.push((toggle_zone(right, 384, ROW_H), Action::Toggle(ID_MIC)));
+            z.push((page3_mic_dropdown(w), Action::Dropdown(ID_MIC_DEVICE)));
+        }
+    }
+    z
+}
+
+fn hit_test(st: &UiState, x: f32, y: f32) -> Option<Action> {
+    hit_zones(st).into_iter().find(|(frame, _)| frame.contains(x, y)).map(|(_, action)| action)
+}
+
+// ---------------------------------------------------------------------------
+// 窗口创建
+// ---------------------------------------------------------------------------
+
 pub fn open(owner: HWND, current: &Settings) {
     if is_open() {
         focus();
@@ -310,12 +796,10 @@ pub fn open(owner: HWND, current: &Settings) {
         };
         let _ = RegisterClassExW(&wc);
 
-        // 无原生标题栏：顶部 46 像素由自绘页面标题和右上角关闭按钮接管，拖动走 WM_NCHITTEST。
         let style = WS_POPUP | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         let title = wide("RECFrame");
         let work = ui::monitor_work_rect_under_cursor();
-        // WS_EX_COMPOSITED 把父窗口和所有子控件合成一次再上屏，切页或后台刷新时不再一层层闪。
-        let ex_style = WINDOW_EX_STYLE(0x0200_0000 | 0x00040000); // WS_EX_COMPOSITED | WS_EX_APPWINDOW
+        let ex_style = WINDOW_EX_STYLE(0x0200_0000 | 0x00040000 | 0x00010000); // COMPOSITED | APPWINDOW | CONTROLPARENT
         let hwnd = match CreateWindowExW(
             ex_style,
             PCWSTR(class.as_ptr()),
@@ -339,9 +823,9 @@ pub fn open(owner: HWND, current: &Settings) {
 
         let dpi = ui::dpi_for_window(hwnd);
         let scale = dpi as f32 / 96.0;
-        let s = |v: i32| -> i32 { (v as f32 * scale).round() as i32 };
-        let client_w = s(WIN_W);
-        let client_h = s(WIN_H);
+        let (desired_w, desired_h) = clamped_settings_size(work.right - work.left, work.bottom - work.top, scale);
+        let client_w = (desired_w as f32 * scale).round() as i32;
+        let client_h = (desired_h as f32 * scale).round() as i32;
         let mut frame = RECT { left: 0, top: 0, right: client_w, bottom: client_h };
         let _ = AdjustWindowRectExForDpi(&mut frame, style, false, ex_style, dpi as u32);
         let win_w = frame.right - frame.left;
@@ -354,353 +838,80 @@ pub fn open(owner: HWND, current: &Settings) {
         let res = Resources::new(dpi);
         ui::set_window_icons(hwnd, res.icon_small, res.icon_big);
 
-        let instance = Some(HINSTANCE(module.0));
-        let owner_btn = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | WINDOW_STYLE(BS_OWNERDRAW as u32);
-        let combo_style = WS_CHILD
-            | WS_VISIBLE
-            | WS_TABSTOP
-            | WS_VSCROLL
-            | WS_CLIPSIBLINGS
-            | WINDOW_STYLE(windows::Win32::UI::WindowsAndMessaging::CBS_DROPDOWNLIST as u32)
-            | WINDOW_STYLE(CBS_OWNERDRAWFIXED as u32)
-            | WINDOW_STYLE(CBS_HASSTRINGS as u32);
-        let edit_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
-
-        let add = |class: &str, text: &str, st: WINDOW_STYLE, x: i32, y: i32, w: i32, h: i32, id: i32, font: HFONT| -> HWND {
-            let class_w = wide(class);
-            let text_w = wide(text);
-            let control = CreateWindowExW(
+        // 仅保留输入控件为原生 EDIT（去边框，外壳完全由画布绘制）。
+        let edit_style = WS_CHILD | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
+        for id in EDIT_IDS {
+            if let Ok(edit) = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                PCWSTR(class_w.as_ptr()),
-                PCWSTR(text_w.as_ptr()),
-                st,
-                s(x),
-                s(y),
-                s(w),
-                s(h),
+                windows::core::w!("EDIT"),
+                PCWSTR::null(),
+                edit_style,
+                0,
+                0,
+                10,
+                10,
                 Some(hwnd),
                 Some(HMENU(id as usize as *mut c_void)),
-                instance,
+                Some(HINSTANCE(module.0)),
                 None,
-            )
-            .unwrap_or_default();
-            SendMessageW(control, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(0)));
-            if (class == "COMBOBOX" || class == "EDIT") && !control.0.is_null() {
-                // 原生下拉框和输入框默认是直角方框，这里给窗口本身加圆角区域，边缘不再割手。
-                let mut rc = RECT::default();
-                let _ = GetClientRect(control, &mut rc);
-                let (cw, ch) = if class == "COMBOBOX" && rc.bottom > 60 {
-                    // 下拉框的窗口高度包含展开列表，圆角区域按收起时的高度算。
-                    (rc.right, s(28))
-                } else {
-                    (rc.right, rc.bottom)
-                };
-                let r = s(8) * 2;
-                let rgn = CreateRoundRectRgn(0, 0, cw + 1, ch + 1, r, r);
-                if !rgn.0.is_null() {
-                    let _ = SetWindowRgn(control, Some(rgn), true);
-                }
+            ) {
+                SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(EC_LEFTMARGIN | EC_RIGHTMARGIN)), Some(LPARAM(0)));
+                SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(1)), Some(LPARAM(0)));
+                SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(1 << 16)), Some(LPARAM(0)));
+                SendMessageW(edit, WM_SETFONT, Some(WPARAM(res.font_body.0 as usize)), Some(LPARAM(0)));
             }
-            control
-        };
-
-        // 左上角品牌：点击打开产品官网
-        add("BUTTON", "", owner_btn, 8, 8, 150, 52, ID_BRAND, res.font_brand);
-        // 左侧导航
-        for (idx, text) in ["常规", "快捷键与目标", "画面与声音", "取景与提示"].iter().enumerate() {
-            add("BUTTON", text, owner_btn, 12, 70 + idx as i32 * 42, 144, 36, ID_NAV_GENERAL + idx as i32, res.font_btn);
         }
-
-        // 页 0：常规
-        add("EDIT", &current.output_dir.to_string_lossy(), edit_style, 218, 121, 328, 18, ID_DIR_EDIT, res.font_body);
-        add("BUTTON", "浏览…", owner_btn, 566, 114, 78, 32, ID_BROWSE, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 196, 46, 28, ID_AUTOSTART, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 248, 46, 28, ID_TRIM, res.font_btn);
-        add("BUTTON", "清理缓存", owner_btn, 510, 300, 76, 28, ID_CLEAN_CACHE_NOW, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 300, 46, 28, ID_AUTO_CLEAN, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 352, 46, 28, ID_COPY_PATH, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 404, 46, 28, ID_NOTIFY_SAVED, res.font_btn);
-        add("BUTTON", "检查更新", owner_btn, 492, 456, 92, 28, ID_CHECK_UPDATE, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 456, 46, 28, ID_AUTO_UPDATE, res.font_btn);
-
-        // 页 1：快捷键与目标
-        add("BUTTON", "", owner_btn, 292, 102, 104, 28, ID_KEY_START, res.font_btn);
-        for (i, (id, text)) in [(ID_START_CTRL, "Ctrl"), (ID_START_ALT, "Alt"), (ID_START_SHIFT, "Shift"), (ID_START_WIN, "Win")].iter().enumerate() {
-            add("BUTTON", text, owner_btn, 406 + i as i32 * 61, 102, 55, 28, *id, res.font_btn);
-        }
-        add("BUTTON", "", owner_btn, 292, 140, 104, 28, ID_KEY_PAUSE, res.font_btn);
-        for (i, (id, text)) in [(ID_PAUSE_CTRL, "Ctrl"), (ID_PAUSE_ALT, "Alt"), (ID_PAUSE_SHIFT, "Shift"), (ID_PAUSE_WIN, "Win")].iter().enumerate() {
-            add("BUTTON", text, owner_btn, 406 + i as i32 * 61, 140, 55, 28, *id, res.font_btn);
-        }
-        add("BUTTON", "", owner_btn, 210, 244, 138, 78, ID_TARGET_MOUSE, res.font_btn);
-        add("BUTTON", "", owner_btn, 359, 244, 138, 78, ID_TARGET_ASK, res.font_btn);
-        add("BUTTON", "", owner_btn, 508, 244, 138, 78, ID_TARGET_LAST, res.font_btn);
-        add("BUTTON", "", owner_btn, 536, 338, 76, 28, ID_COUNTDOWN, res.font_btn);
-        add("EDIT", "", edit_style, 618, 343, 44, 18, ID_COUNTDOWN_EDIT, res.font_body);
-        add("BUTTON", "按一下", owner_btn, 536, 398, 108, 28, ID_HOLD_STOP, res.font_btn);
-
-        // 页 2：画面与声音
-        let fps = add("COMBOBOX", "", combo_style, 254, 98, 164, 220, ID_FPS, res.font_body);
-        for v in FPS_CHOICES {
-            add_combo_item(fps, &format!("{v} FPS"));
-        }
-        add_combo_item(fps, "跟随显示器刷新率");
-        let res_combo = add("COMBOBOX", "", combo_style, 482, 98, 162, 220, ID_RESOLUTION, res.font_body);
-        add_combo_item(res_combo, "原生分辨率");
-        for h in RESOLUTION_CHOICES {
-            add_combo_item(res_combo, &format!("{h}p"));
-        }
-        add_combo_item(res_combo, "自定义（上限）");
-        add("EDIT", "", edit_style, 300, 139, 54, 18, ID_CUSTOM_W, res.font_body);
-        add("EDIT", "", edit_style, 396, 139, 54, 18, ID_CUSTOM_H, res.font_body);
-
-        let codec_combo = add("COMBOBOX", "", combo_style, 292, 170, 186, 160, ID_CODEC, res.font_body);
-        add_combo_item(codec_combo, VideoCodec::H264.describe());
-        add_combo_item(codec_combo, VideoCodec::Hevc.describe());
-        add("BUTTON", "", owner_btn, 598, 170, 46, 28, ID_RECORD_CURSOR, res.font_btn);
-
-        let bitrate = add("COMBOBOX", "", combo_style, 292, 206, 156, 220, ID_BITRATE, res.font_body);
-        add_combo_item(bitrate, "智能画质（推荐）");
-        for mbps in BITRATE_CHOICES {
-            add_combo_item(bitrate, &format!("{mbps} Mbps"));
-        }
-        add_combo_item(bitrate, "自定义");
-        add("EDIT", "", edit_style, 466, 211, 50, 18, ID_CUSTOM_BITRATE, res.font_body);
-
-        add("BUTTON", "", owner_btn, 598, 280, 46, 28, ID_SOUND_SYSTEM, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 322, 46, 28, ID_MIC, res.font_btn);
+        let _ = SendMessageW(hwnd, DM_SETDEFID, Some(WPARAM(ID_SAVE as usize)), Some(LPARAM(0)));
         let mics = audio::microphones();
-        let mic_combo = add("COMBOBOX", "", combo_style, 292, 364, 352, 240, ID_MIC_DEVICE, res.font_body);
-        add_combo_item(mic_combo, "系统默认麦克风");
         let mut mic_ids = vec![String::new()];
+        let mut mic_names = vec!["系统默认麦克风".to_string()];
         for device in &mics {
-            add_combo_item(mic_combo, &device.name);
             mic_ids.push(device.id.clone());
+            mic_names.push(device.name.clone());
         }
+        let mic_idx = mic_ids.iter().position(|id| *id == current.mic_device).unwrap_or(0);
+        let draft = DraftState::from_settings(current, mic_idx);
+        let target_thumb = current.last_target.and_then(crate::targets::capture_saved_thumb);
 
-        // 页 3：取景与提示
-        add("BUTTON", "", owner_btn, 598, 218, 46, 28, ID_SHOW_BORDER, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 266, 46, 28, ID_RECORD_BORDER, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 314, 46, 28, ID_RECORD_BAR, res.font_btn);
-        add("BUTTON", "", owner_btn, 598, 362, 46, 28, ID_SOUND_EFFECTS, res.font_btn);
-        add("BUTTON", "", owner_btn, 500, 416, 144, 28, ID_BORDER_WIDTH, res.font_btn);
-        add("BUTTON", "", owner_btn, 470, 464, 174, 28, ID_SOUND_STYLE, res.font_btn);
-
-        // 无边框窗口自己画关闭按钮，底栏左侧放导入配置。
-        add("BUTTON", "", owner_btn, 632, 16, 30, 28, ID_CLOSE_WINDOW, res.font_btn);
-        add("BUTTON", "导入配置", owner_btn, 192, 516, 88, 32, ID_IMPORT_CONFIG, res.font_btn);
-        // 底栏按钮
-        add("BUTTON", "取消", owner_btn, 476, 516, 88, 32, 2, res.font_btn);
-        add("BUTTON", "保存", owner_btn, 576, 516, 88, 32, 1, res.font_btn);
-        let _ = SendMessageW(hwnd, DM_SETDEFID, Some(WPARAM(1)), Some(LPARAM(0)));
-
-        let page_controls = [
-            vec![
-                ID_DIR_EDIT, ID_BROWSE, ID_AUTOSTART, ID_TRIM, ID_AUTO_CLEAN, ID_CLEAN_CACHE_NOW,
-                ID_COPY_PATH, ID_NOTIFY_SAVED, ID_AUTO_UPDATE, ID_CHECK_UPDATE,
-            ],
-            vec![
-                ID_KEY_START, ID_START_CTRL, ID_START_ALT, ID_START_SHIFT, ID_START_WIN,
-                ID_KEY_PAUSE, ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
-                ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST, ID_COUNTDOWN, ID_COUNTDOWN_EDIT, ID_HOLD_STOP,
-            ],
-            vec![
-                ID_FPS, ID_RESOLUTION, ID_CUSTOM_W, ID_CUSTOM_H, ID_CODEC, ID_BITRATE, ID_CUSTOM_BITRATE,
-                ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC, ID_MIC_DEVICE,
-            ],
-            vec![
-                ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS,
-                ID_BORDER_WIDTH, ID_SOUND_STYLE,
-            ],
-        ];
-        let owner_draw_ids = vec![
-            ID_BRAND, ID_NAV_GENERAL, ID_NAV_HOTKEY, ID_NAV_MEDIA, ID_NAV_OVERLAY,
-            ID_BROWSE, ID_AUTOSTART, ID_TRIM, ID_AUTO_CLEAN, ID_CLEAN_CACHE_NOW,
-            ID_KEY_START, ID_START_CTRL, ID_START_ALT, ID_START_SHIFT, ID_START_WIN,
-            ID_KEY_PAUSE, ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
-            ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST,
-            ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC,
-            ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_CHECK_UPDATE,
-            ID_HOLD_STOP, ID_COPY_PATH, ID_NOTIFY_SAVED, ID_AUTO_UPDATE, ID_BORDER_WIDTH, ID_SOUND_STYLE,
-            ID_IMPORT_CONFIG, ID_CLOSE_WINDOW, 1, 2,
-        ];
-
-        let draft = DraftState::from_settings(current);
         if let Ok(mut guard) = UI.lock() {
             *guard = Some(UiState {
                 hwnd,
                 current: current.clone(),
                 draft,
                 mic_ids,
+                mic_names,
                 page: 0,
                 scale,
+                logical_w: desired_w,
+                logical_h: desired_h,
                 res,
-                page_controls,
-                owner_draw_ids,
-                hovered: None,
+                hover: None,
+                pressed: None,
+                open_dropdown: None,
+                dropdown_highlight: 0,
                 focus_edit: None,
-                toggle_anim: std::collections::HashMap::new(),
                 capture_slot: None,
+                last_brand_click: None,
+                dirty: false,
+                suppress_change: true,
+                target_thumb,
             });
         }
-
-        populate(hwnd, current);
-        apply_page_visibility(hwnd, 0);
-        sync_enabled(hwnd);
-        refresh_hints(hwnd);
-
-        let _ = SetTimer(Some(hwnd), TIMER_ANIM, ANIM_FRAME_MS, None);
+        populate_edits(hwnd, current);
+        if let Ok(mut guard) = UI.lock() {
+            if let Some(st) = guard.as_mut() {
+                st.suppress_change = false;
+                st.dirty = false;
+            }
+        }
+        sync_edit_controls(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = UpdateWindow(hwnd);
         let _ = SetForegroundWindow(hwnd);
     }
 }
 
-unsafe fn add_combo_item(combo: HWND, text: &str) {
-    let wide = wide(text);
-    SendMessageW(combo, CB_ADDSTRING, Some(WPARAM(0)), Some(LPARAM(wide.as_ptr() as isize)));
-}
-
-unsafe fn populate(hwnd: HWND, settings: &Settings) {
-    let secs = if settings.countdown_seconds > 0 { settings.countdown_seconds } else { 5 };
-    set_edit(hwnd, ID_COUNTDOWN_EDIT, &secs.to_string());
-
-    let fps_index = match settings.fps {
-        FpsMode::FollowRefresh => FPS_CHOICES.len() as i32,
-        FpsMode::Fixed(fps) => FPS_CHOICES.iter().position(|v| *v == fps).map(|p| p as i32).unwrap_or(1),
-    };
-    set_combo(hwnd, ID_FPS, fps_index);
-
-    let (res_index, custom_w, custom_h) = match settings.resolution {
-        ResolutionMode::Native => (0, 1920, 1080),
-        ResolutionMode::Height(h) => (
-            RESOLUTION_CHOICES.iter().position(|v| *v == h).map(|p| (p + 1) as i32).unwrap_or(0),
-            1920,
-            1080,
-        ),
-        ResolutionMode::Custom { max_width, max_height } => (RESOLUTION_CHOICES.len() as i32 + 1, max_width, max_height),
-    };
-    set_combo(hwnd, ID_RESOLUTION, res_index);
-    set_edit(hwnd, ID_CUSTOM_W, &custom_w.to_string());
-    set_edit(hwnd, ID_CUSTOM_H, &custom_h.to_string());
-
-    set_combo(hwnd, ID_CODEC, if settings.codec == VideoCodec::Hevc { 1 } else { 0 });
-
-    let (br_index, custom_mbps) = match settings.bitrate {
-        BitrateMode::Auto => (0, 20),
-        BitrateMode::FixedMbps(m) => match BITRATE_CHOICES.iter().position(|c| *c == m) {
-            Some(pos) => ((pos + 1) as i32, m),
-            None => ((BITRATE_CHOICES.len() + 1) as i32, m),
-        },
-    };
-    set_combo(hwnd, ID_BITRATE, br_index);
-    set_edit(hwnd, ID_CUSTOM_BITRATE, &custom_mbps.to_string());
-
-    let mic_index = UI
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().and_then(|state| state.mic_ids.iter().position(|id| *id == settings.mic_device)))
-        .unwrap_or(0);
-    set_combo(hwnd, ID_MIC_DEVICE, mic_index as i32);
-}
-
-unsafe fn apply_page_visibility(hwnd: HWND, active_page: usize) {
-    let groups = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.page_controls.clone()));
-    let Some(groups) = groups else { return };
-    for (p, ids) in groups.iter().enumerate() {
-        let cmd = if p == active_page { SW_SHOW } else { SW_HIDE };
-        for &id in ids {
-            if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-                let _ = ShowWindow(ctrl, cmd);
-            }
-        }
-    }
-}
-
-unsafe fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
-    if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-        if IsWindowEnabled(ctrl).as_bool() != enabled {
-            let _ = EnableWindow(ctrl, enabled);
-            let _ = InvalidateRect(Some(ctrl), None, false);
-        }
-    }
-}
-
-unsafe fn sync_enabled(hwnd: HWND) {
-    let countdown_on = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.draft.countdown_on)).unwrap_or(false);
-    set_ctrl_enabled(hwnd, ID_COUNTDOWN_EDIT, countdown_on);
-    let custom_res = get_combo(hwnd, ID_RESOLUTION) == (RESOLUTION_CHOICES.len() as i32 + 1);
-    let custom_br = get_combo(hwnd, ID_BITRATE) == (BITRATE_CHOICES.len() as i32 + 1);
-    let (mic_on, border_on) = UI
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|s| (s.draft.record_microphone, s.draft.show_border)))
-        .unwrap_or((false, true));
-
-    set_ctrl_enabled(hwnd, ID_CUSTOM_W, custom_res);
-    set_ctrl_enabled(hwnd, ID_CUSTOM_H, custom_res);
-    set_ctrl_enabled(hwnd, ID_CUSTOM_BITRATE, custom_br);
-    set_ctrl_enabled(hwnd, ID_MIC_DEVICE, mic_on);
-    set_ctrl_enabled(hwnd, ID_RECORD_BORDER, border_on);
-    set_ctrl_enabled(hwnd, ID_RECORD_BAR, border_on);
-}
-
-fn switch_page(hwnd: HWND, new_page: usize) {
-    if new_page > 3 {
-        return;
-    }
-    let changed = if let Ok(mut guard) = UI.lock() {
-        if let Some(st) = guard.as_mut() {
-            if st.page == new_page {
-                false
-            } else {
-                st.page = new_page;
-                true
-            }
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-    if !changed {
-        return;
-    }
-    unsafe {
-        // 所有子控件一起换可见性，禁用逐控件重绘，最后整窗一次性刷新，
-        // 切页和后台状态下不会出现按钮一个个闪现。
-        let groups = UI
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().map(|s| s.page_controls.clone()))
-            .unwrap_or_default();
-        let base = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
-        for (p, ids) in groups.iter().enumerate() {
-            let flags = if p == new_page { base | SWP_SHOWWINDOW } else { base | SWP_HIDEWINDOW };
-            for &id in ids {
-                if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-                    let _ = SetWindowPos(ctrl, None, 0, 0, 0, 0, flags);
-                }
-            }
-        }
-        sync_enabled(hwnd);
-        if let Ok(mut g) = UI.lock() {
-            if let Some(st) = g.as_mut() {
-                st.draft.key_hint = String::new();
-            }
-        }
-        refresh_hints_without_paint(hwnd);
-        let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
-    }
-}
-
-unsafe fn set_combo(hwnd: HWND, id: i32, index: i32) {
-    if let Ok(control) = GetDlgItem(Some(hwnd), id) {
-        SendMessageW(control, CB_SETCURSEL, Some(WPARAM(index.max(0) as usize)), Some(LPARAM(0)));
-    }
-}
-
-unsafe fn set_edit(hwnd: HWND, id: i32, text: &str) {
+unsafe fn set_edit_text(hwnd: HWND, id: i32, text: &str) {
     if let Ok(control) = GetDlgItem(Some(hwnd), id) {
         let text = wide(text);
         let _ = SetWindowTextW(control, PCWSTR(text.as_ptr()));
@@ -720,211 +931,56 @@ unsafe fn get_text(hwnd: HWND, id: i32) -> String {
     String::from_utf16_lossy(&buffer[..copied]).trim().to_string()
 }
 
-unsafe fn get_combo(hwnd: HWND, id: i32) -> i32 {
-    GetDlgItem(Some(hwnd), id)
-        .ok()
-        // CB_GETCURSEL 在没有选中项时返回 CB_ERR(-1)，统一当成第 0 项，避免后面算出负数下标。
-        .map(|control| (SendMessageW(control, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0 as i32).max(0))
-        .unwrap_or(0)
-}
-
-// ---------------------------------------------------------------------------
-// 窗口与卡片绘制（全双缓冲，严格 8px 栅格）
-// ---------------------------------------------------------------------------
-
-fn draw_card(canvas: &mut DibCanvas, x: f32, y: f32, w: f32, h: f32, scale: f32) {
-    let r = 12.0 * scale;
-    canvas.surface.fill_round_rect(x, y, w, h, r, ui::CARD, 1.0);
-    canvas.surface.stroke_round_rect(x, y, w, h, r, 1.0 * scale, ui::BORDER, 1.0);
-}
-
-fn draw_edit_frame(canvas: &mut DibCanvas, x: f32, y: f32, w: f32, h: f32, focused: bool, enabled: bool, scale: f32) {
-    let bg = if enabled { ui::INPUT } else { ui::INPUT_DISABLED };
-    let border = if focused && enabled { ui::ACCENT } else { ui::BORDER_STRONG };
-    let bw = if focused && enabled { 1.5 * scale } else { 1.0 * scale };
-    canvas.surface.fill_round_rect(x, y, w, h, 7.0 * scale, bg, 1.0);
-    canvas.surface.stroke_round_rect(x, y, w, h, 7.0 * scale, bw, border, 1.0);
-}
-
-fn draw_overlay_preview_scene(
-    canvas: &mut DibCanvas,
-    draft: &DraftState,
-    res: &Resources,
-    scale: f32,
-) {
-    let s = scale.max(1.0);
-    let si = |v: i32| -> i32 { (v as f32 * s).round() as i32 };
-
-    // 中性现代深色监看器预览窗
-    let sx = 210.0 * s;
-    let sy = 76.0 * s;
-    let sw = 216.0 * s;
-    let sh = 104.0 * s;
-    canvas.surface.fill_round_rect(sx, sy, sw, sh, 8.0 * s, (20, 23, 29), 1.0);
-    canvas.surface.fill_round_rect(sx + 18.0 * s, sy + 20.0 * s, 118.0 * s, 64.0 * s, 5.0 * s, (35, 39, 48), 1.0);
-    canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 30.0 * s, 48.0 * s, 5.0 * s, 2.5 * s, (88, 96, 112), 1.0);
-    canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 42.0 * s, 88.0 * s, 4.0 * s, 2.0 * s, (62, 69, 82), 1.0);
-    canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 52.0 * s, 68.0 * s, 4.0 * s, 2.0 * s, (62, 69, 82), 1.0);
-
-    let cine_red = (232, 36, 44);
-    if draft.show_border {
-        // 纯粹 Sony 电影机直角红框长方形（无圆角、无花哨角标）
-        let bx = sx + 4.0 * s;
-        let by = sy + 4.0 * s;
-        let bw = sw - 8.0 * s;
-        let bh = sh - 8.0 * s;
-        let t = (2.6 * s).max(2.0);
-        canvas.surface.fill_rect(bx, by, bw, t, cine_red, 0.96);
-        canvas.surface.fill_rect(bx, by + bh - t, bw, t, cine_red, 0.96);
-        canvas.surface.fill_rect(bx, by, t, bh, cine_red, 0.96);
-        canvas.surface.fill_rect(bx + bw - t, by, t, bh, cine_red, 0.96);
-
-        // 右上角 Tally 迷你时间码药丸
-        let pill_w = 56.0 * s;
-        let pill_h = 16.0 * s;
-        let px = bx + bw - pill_w - 8.0 * s;
-        let py = by + 8.0 * s;
-        canvas.surface.fill_round_rect(px, py, pill_w, pill_h, pill_h * 0.5, (14, 16, 20), 0.9);
-        canvas.surface.fill_circle(px + 8.0 * s, py + pill_h * 0.5, 2.5 * s, cine_red, 1.0);
-        canvas.surface.fill_round_rect(px + 14.0 * s, py + 6.0 * s, 14.0 * s, 3.8 * s, 1.9 * s, (245, 246, 248), 0.9);
-        canvas.surface.fill_round_rect(px + 33.0 * s, py + 6.0 * s, 17.0 * s, 3.8 * s, 1.9 * s, (180, 186, 198), 0.85);
-    }
-
-    let border_dot = if !draft.show_border {
-        ui::INK_DISABLED
-    } else if draft.record_border {
-        cine_red
-    } else {
-        ui::ACCENT
+unsafe fn populate_edits(hwnd: HWND, settings: &Settings) {
+    // 先把所有文本和抑制标志取出来并放锁，再写控件。
+    // SetWindowTextW 会同步触发 EN_CHANGE -> settings_proc -> on_edit_changed 再次 UI.lock()，
+    // 持锁写文本会自锁，窗口创建后卡在这里无法 ShowWindow。
+    let (texts, previous) = {
+        let Ok(mut g) = UI.lock() else { return };
+        let Some(st) = g.as_mut() else { return };
+        let previous = st.suppress_change;
+        st.suppress_change = true;
+        let texts = (
+            settings.output_dir.to_string_lossy().to_string(),
+            st.draft.custom_w.to_string(),
+            st.draft.custom_h.to_string(),
+            st.draft.custom_bitrate.to_string(),
+            st.draft.countdown_secs.to_string(),
+            trim_seconds(st.draft.hold_stop_ms.max(HOLD_STOP_MIN_MS)),
+        );
+        (texts, previous)
     };
-    let bar_dot = if !draft.show_border {
-        ui::INK_DISABLED
-    } else if draft.record_control_bar {
-        cine_red
-    } else {
-        ui::ACCENT
-    };
-    let sound_dot = if draft.sound_effects { ui::ACCENT } else { ui::INK_DISABLED };
-    canvas.surface.fill_circle(452.0 * s, 102.0 * s, 4.0 * s, border_dot, 1.0);
-    canvas.surface.fill_circle(452.0 * s, 128.0 * s, 4.0 * s, bar_dot, 1.0);
-    canvas.surface.fill_circle(452.0 * s, 154.0 * s, 4.0 * s, sound_dot, 1.0);
-
-    canvas.flush_pixels();
-
-    let border_desc = if !draft.show_border {
-        "取景红框：关闭"
-    } else if draft.record_border {
-        "取景红框：录入视频"
-    } else {
-        "取景红框：仅监看"
-    };
-    let bar_desc = if !draft.show_border {
-        "时间码：关闭"
-    } else if draft.record_control_bar {
-        "时间码：录入视频"
-    } else {
-        "时间码：仅监看"
-    };
-    let sound_desc = if draft.sound_effects {
-        "提示音效：开启"
-    } else {
-        "提示音效：关闭"
-    };
-
-    canvas.draw_text(
-        res.font_body,
-        border_desc,
-        RECT { left: si(464), top: si(91), right: si(646), bottom: si(113) },
-        ui::INK,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_body,
-        bar_desc,
-        RECT { left: si(464), top: si(117), right: si(646), bottom: si(139) },
-        ui::INK,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_body,
-        sound_desc,
-        RECT { left: si(464), top: si(143), right: si(646), bottom: si(165) },
-        ui::INK,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-}
-
-
-const SITE_URL: &str = "https://sysyqy.github.io/recframe/";
-
-fn format_volume_hint(bitrate: BitrateMode, resolution: ResolutionMode, fps: u32, codec: VideoCodec) -> String {
-    // 以 16:9 为基准估算输出像素，仅用于设置页每分钟体积预估。
-    let (w, h) = match resolution {
-        ResolutionMode::Native => (1920u32, 1080u32),
-        ResolutionMode::Height(v) => {
-            let hh = v.min(4320).max(240);
-            ((hh as u64 * 16 / 9) as u32 & !1, hh & !1)
+    set_edit_text(hwnd, ID_DIR_EDIT, &texts.0);
+    set_edit_text(hwnd, ID_CUSTOM_W, &texts.1);
+    set_edit_text(hwnd, ID_CUSTOM_H, &texts.2);
+    set_edit_text(hwnd, ID_CUSTOM_BITRATE, &texts.3);
+    set_edit_text(hwnd, ID_COUNTDOWN_EDIT, &texts.4);
+    set_edit_text(hwnd, ID_HOLD_STOP_EDIT, &texts.5);
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            st.suppress_change = previous;
         }
-        ResolutionMode::Custom { max_width, max_height } => (max_width, max_height),
-    };
-    let bps = bitrate.target_bps(w.max(2), h.max(2), fps.max(1)) as f64;
-    // 编码器封装与音频开销约 4%，HEVC 同码率下体积按 0.55 估算。
-    let codec_factor = if codec == VideoCodec::Hevc { 0.55 } else { 1.0 };
-    let mb_per_min = bps * 60.0 / 8.0 / 1_000_000.0 * codec_factor + 1.44;
-    if mb_per_min >= 100.0 {
-        format!("约 {mb_per_min:.0} MB/分钟")
-    } else {
-        format!("约 {mb_per_min:.1} MB/分钟")
     }
 }
+// ---------------------------------------------------------------------------
+// 文本/选项辅助
+// ---------------------------------------------------------------------------
 
-unsafe fn resolution_from_combo(idx: i32, hwnd: HWND) -> Option<ResolutionMode> {
-    if idx >= 1 && (idx as usize) <= RESOLUTION_CHOICES.len() {
-        Some(ResolutionMode::Height(RESOLUTION_CHOICES[(idx - 1) as usize]))
-    } else if idx == RESOLUTION_CHOICES.len() as i32 + 1 {
-        let w = get_text(hwnd, ID_CUSTOM_W).parse::<u32>().unwrap_or(1920).clamp(320, 16384);
-        let h = get_text(hwnd, ID_CUSTOM_H).parse::<u32>().unwrap_or(1080).clamp(240, 16384);
-        Some(ResolutionMode::Custom { max_width: w, max_height: h })
-    } else {
-        None
-    }
-}
-
-unsafe fn current_output_hint(hwnd: HWND) -> String {
-    let fps_idx = get_combo(hwnd, ID_FPS);
-    let fps = if fps_idx >= 0 && (fps_idx as usize) < FPS_CHOICES.len() {
-        FPS_CHOICES[fps_idx as usize]
-    } else {
-        60
-    };
-    let resolution = resolution_from_combo(get_combo(hwnd, ID_RESOLUTION), hwnd).unwrap_or(ResolutionMode::Native);
-    let codec = if get_combo(hwnd, ID_CODEC) == 1 { VideoCodec::Hevc } else { VideoCodec::H264 };
-    let bitrate = match get_combo(hwnd, ID_BITRATE) {
-        0 => BitrateMode::Auto,
-        idx if idx >= 1 && idx <= BITRATE_CHOICES.len() as i32 => BitrateMode::FixedMbps(BITRATE_CHOICES[(idx - 1) as usize]),
-        _ => BitrateMode::FixedMbps(get_text(hwnd, ID_CUSTOM_BITRATE).parse::<u32>().unwrap_or(20).clamp(1, 200)),
-    };
-    format_volume_hint(bitrate, resolution, fps, codec)
-}
-
-unsafe fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
+fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
     let start = KeyCombo::new(draft.start_mods | recframe_core::settings::MOD_NOREPEAT, draft.start_key);
     let pause = KeyCombo::new(draft.pause_mods | recframe_core::settings::MOD_NOREPEAT, draft.pause_key);
     if start == pause {
         return format!("冲突：开始/结束与暂停/继续不能同为 {}", start.describe());
     }
-    if draft.start_mods == 0 && draft.start_key < 0x70 || draft.pause_mods == 0 && draft.pause_key < 0x70 {
-        return "提示：无修饰键的普通按键容易与打字冲突，建议加 Ctrl / Alt / Shift / Win".to_string();
-    }
-    // 现用组合仍在注册状态，跳过探测，避免误报“被占用”。
-    let is_current = |combo: KeyCombo| combo == current.start_stop || combo == current.pause_resume;
     for combo in [start, pause] {
-        if is_current(combo) {
+        if combo == current.start_stop || combo == current.pause_resume {
             continue;
         }
-        let ok = RegisterHotKey(None, HOTKEY_PROBE_ID, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok();
+        let ok = unsafe { RegisterHotKey(None, HOTKEY_PROBE_ID, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok() };
         if ok {
-            let _ = UnregisterHotKey(None, HOTKEY_PROBE_ID);
+            unsafe {
+                let _ = UnregisterHotKey(None, HOTKEY_PROBE_ID);
+            }
         } else {
             return format!("冲突：{} 已被系统或其他程序占用", combo.describe());
         }
@@ -932,832 +988,1242 @@ unsafe fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
     String::new()
 }
 
-unsafe fn refresh_hints_without_paint(hwnd: HWND) {
-    let hint = current_output_hint(hwnd);
-    if let Ok(mut guard) = UI.lock() {
-        if let Some(st) = guard.as_mut() {
-            st.draft.bitrate_hint = hint;
-            let current = st.current.clone();
-            let draft = st.draft.clone();
-            st.draft.key_hint = key_conflict_text(&draft, &current);
+fn dropdown_value(st: &UiState, id: i32) -> String {
+    let d = &st.draft;
+    match id {
+        ID_FPS => {
+            if d.fps_idx < FPS_CHOICES.len() {
+                format!("{} FPS", FPS_CHOICES[d.fps_idx])
+            } else {
+                "跟随显示器刷新率".to_string()
+            }
         }
+        ID_RESOLUTION => {
+            if d.res_idx == 0 {
+                "原生分辨率".to_string()
+            } else if d.res_idx > 0 && (d.res_idx as usize) <= RESOLUTION_CHOICES.len() {
+                format!("{}p", RESOLUTION_CHOICES[(d.res_idx - 1) as usize])
+            } else {
+                "自定义（上限）".to_string()
+            }
+        }
+        ID_CODEC => d.codec.describe().to_string(),
+        ID_BITRATE => {
+            if d.bitrate_idx <= 0 {
+                "智能画质（推荐）".to_string()
+            } else if (d.bitrate_idx as usize) <= BITRATE_CHOICES.len() {
+                format!("{} Mbps", BITRATE_CHOICES[(d.bitrate_idx - 1) as usize])
+            } else {
+                "自定义".to_string()
+            }
+        }
+        ID_MIC_DEVICE => st.mic_names.get(d.mic_idx).cloned().unwrap_or_else(|| "系统默认麦克风".to_string()),
+        ID_TARGET_MOUSE => d.target.describe().to_string(),
+        ID_HOLD_STOP => hold_stop_label(d.hold_stop_ms),
+        ID_BORDER_WIDTH => match d.border_width {
+            BorderWidth::Thin => "细（2 像素）",
+            BorderWidth::Normal => "标准（3.5 像素）",
+            BorderWidth::Thick => "粗（6 像素）",
+        }
+        .to_string(),
+        ID_SOUND_STYLE => d.sound_style.describe().to_string(),
+        _ => String::new(),
     }
-    let _ = hwnd;
 }
 
-unsafe fn refresh_hints(hwnd: HWND) {
-    let hint = current_output_hint(hwnd);
-    if let Ok(mut guard) = UI.lock() {
-        if let Some(st) = guard.as_mut() {
-            st.draft.bitrate_hint = hint;
-            let current = st.current.clone();
-            let draft = st.draft.clone();
-            st.draft.key_hint = key_conflict_text(&draft, &current);
+fn dropdown_options(st: &UiState, id: i32) -> Vec<String> {
+    match id {
+        ID_FPS => {
+            let mut v: Vec<String> = FPS_CHOICES.iter().map(|f| format!("{f} FPS")).collect();
+            v.push("跟随显示器刷新率".to_string());
+            v
         }
+        ID_RESOLUTION => {
+            let mut v = vec!["原生分辨率".to_string()];
+            v.extend(RESOLUTION_CHOICES.iter().map(|h| format!("{h}p")));
+            v.push("自定义（上限）".to_string());
+            v
+        }
+        ID_CODEC => vec![VideoCodec::H264.describe().to_string(), VideoCodec::Hevc.describe().to_string()],
+        ID_BITRATE => {
+            let mut v = vec!["智能画质（推荐）".to_string()];
+            v.extend(BITRATE_CHOICES.iter().map(|m| format!("{m} Mbps")));
+            v.push("自定义".to_string());
+            v
+        }
+        ID_MIC_DEVICE => st.mic_names.clone(),
+        ID_TARGET_MOUSE => vec![
+            TargetMode::Mouse.describe().to_string(),
+            TargetMode::Ask.describe().to_string(),
+            TargetMode::Last.describe().to_string(),
+        ],
+        ID_HOLD_STOP => {
+            let mut v: Vec<String> = HOLD_STOP_PRESETS.iter().map(|ms| hold_stop_label(*ms)).collect();
+            v.push("自定义…".to_string());
+            v
+        }
+        ID_BORDER_WIDTH => vec!["细（2 像素）".to_string(), "标准（3.5 像素）".to_string(), "粗（6 像素）".to_string()],
+        ID_SOUND_STYLE => SoundStyle::all().iter().map(|s| s.describe().to_string()).collect(),
+        _ => Vec::new(),
     }
-    let _ = InvalidateRect(Some(hwnd), None, false);
 }
 
-fn paint_settings_surface(
-    canvas: &mut DibCanvas,
-    page: usize,
-    draft: &DraftState,
-    res: &Resources,
-    scale: f32,
-    focus_edit: Option<i32>,
-    custom_res_enabled: bool,
-    custom_br_enabled: bool,
-) {
-    let w = canvas.surface.width;
-    let h = canvas.surface.height;
-    let s = scale.max(1.0);
-    let si = |v: i32| -> i32 { (v as f32 * s).round() as i32 };
-
-    canvas.surface.fill(ui::CANVAS);
-    canvas.surface.fill_rect(0.0, 0.0, SIDEBAR_W as f32 * s, h as f32, ui::SIDEBAR, 1.0);
-    canvas.surface.fill_rect(SIDEBAR_W as f32 * s, 0.0, 1.0, h as f32, ui::DIVIDER, 1.0);
-    canvas.surface.fill_rect(SIDEBAR_W as f32 * s + 1.0, (h - si(56)) as f32, (w - si(SIDEBAR_W)) as f32, 1.0, ui::DIVIDER, 1.0);
-
-    // 左上角品牌由 ID_BRAND 自绘按钮负责，这里不再重复绘制。
-    match page {
-        0 => {
-            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 104.0 * s, s);
-            draw_edit_frame(canvas, 210.0 * s, 114.0 * s, 344.0 * s, 32.0 * s, focus_edit == Some(ID_DIR_EDIT), true, s);
-            draw_card(canvas, 192.0 * s, 184.0 * s, 472.0 * s, 316.0 * s, s);
-            canvas.surface.fill_rect(210.0 * s, 236.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 288.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 340.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 392.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 444.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+fn selected_dropdown_index(st: &UiState, id: i32) -> usize {
+    let d = &st.draft;
+    match id {
+        ID_FPS => d.fps_idx.min(FPS_CHOICES.len()),
+        ID_RESOLUTION => d.res_idx.clamp(0, RESOLUTION_CHOICES.len() as i32 + 1) as usize,
+        ID_CODEC => if d.codec == VideoCodec::Hevc { 1 } else { 0 },
+        ID_BITRATE => d.bitrate_idx.clamp(0, BITRATE_CHOICES.len() as i32 + 1) as usize,
+        ID_MIC_DEVICE => d.mic_idx,
+        ID_TARGET_MOUSE => match d.target {
+            TargetMode::Mouse => 0,
+            TargetMode::Ask => 1,
+            TargetMode::Last => 2,
+        },
+        ID_HOLD_STOP => {
+            if d.hold_stop_ms == 0 {
+                0
+            } else {
+                HOLD_STOP_PRESETS
+                    .iter()
+                    .position(|v| *v == d.hold_stop_ms)
+                    .map(|p| p as usize)
+                    .unwrap_or(HOLD_STOP_PRESETS.len())
+            }
         }
+        ID_BORDER_WIDTH => match d.border_width {
+            BorderWidth::Thin => 0,
+            BorderWidth::Normal => 1,
+            BorderWidth::Thick => 2,
+        },
+        ID_SOUND_STYLE => SoundStyle::all().iter().position(|s| *s == d.sound_style).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn edit_specs(st: &UiState) -> Vec<(i32, Frame, bool)> {
+    let w = st.logical_w;
+    let mut out = Vec::new();
+    if st.open_dropdown.is_some() {
+        return out;
+    }
+    match st.page {
+        0 => out.push((ID_DIR_EDIT, edit_inner(page0_dir_field()), true)),
         1 => {
-            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 124.0 * s, s);
-            draw_card(canvas, 192.0 * s, 204.0 * s, 472.0 * s, 184.0 * s, s);
-            canvas.surface.fill_rect(210.0 * s, 330.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            out.push((ID_COUNTDOWN_EDIT, edit_inner(page1_countdown_edit()), st.draft.countdown_on));
+            if st.draft.hold_custom() {
+                out.push((ID_HOLD_STOP_EDIT, edit_inner(page1_hold_edit()), true));
+            }
         }
         2 => {
-            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 206.0 * s, s);
-            draw_edit_frame(canvas, 292.0 * s, 134.0 * s, 70.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_W), custom_res_enabled, s);
-            draw_edit_frame(canvas, 388.0 * s, 134.0 * s, 70.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_H), custom_res_enabled, s);
-            draw_edit_frame(canvas, 458.0 * s, 206.0 * s, 66.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_BITRATE), custom_br_enabled, s);
+            let custom_res = st.draft.resolution_custom();
+            out.push((ID_CUSTOM_W, edit_inner(page2_custom_w()), custom_res));
+            out.push((ID_CUSTOM_H, edit_inner(page2_custom_h()), custom_res));
+            if st.draft.bitrate_custom() {
+                out.push((ID_CUSTOM_BITRATE, edit_inner(page2_bitrate_edit()), true));
+            }
+        }
+        _ => {}
+    }
+    let _ = w;
+    out
+}
 
-            draw_card(canvas, 192.0 * s, 278.0 * s, 472.0 * s, 132.0 * s, s);
-            canvas.surface.fill_rect(210.0 * s, 314.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 356.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+unsafe fn sync_edit_controls(hwnd: HWND) {
+    let (specs, scale, focused) = {
+        let Ok(guard) = UI.lock() else { return };
+        let Some(st) = guard.as_ref() else { return };
+        (edit_specs(st), st.scale, st.focus_edit)
+    };
+    let visible_ids: Vec<i32> = specs.iter().map(|(id, _, _)| *id).collect();
+    for id in EDIT_IDS {
+        let Ok(ctrl) = GetDlgItem(Some(hwnd), id) else { continue };
+        if let Some((_, frame, enabled)) = specs.iter().find(|(eid, _, _)| *eid == id) {
+            let x = (frame.x as f32 * scale).round() as i32;
+            let y = (frame.y as f32 * scale).round() as i32;
+            let w = (frame.w as f32 * scale).round() as i32;
+            let h = (frame.h as f32 * scale).round() as i32;
+            let _ = SetWindowPos(ctrl, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = ShowWindow(ctrl, SW_SHOW);
+            if IsWindowEnabled(ctrl).as_bool() != *enabled {
+                let _ = EnableWindow(ctrl, *enabled);
+            }
+            let _ = RedrawWindow(Some(ctrl), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
+        } else {
+            let _ = ShowWindow(ctrl, SW_HIDE);
+        }
+    }
+    if let Some(fid) = focused {
+        if !visible_ids.contains(&fid) {
+            let _ = SetFocus(Some(hwnd));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 绘制：图元进画布，文字用 GDI 叠在画布上
+// ---------------------------------------------------------------------------
+
+fn px(v: i32, s: f32) -> f32 {
+    v as f32 * s
+}
+
+fn fill_round(sf: &mut Surface, f: Frame, radius: i32, color: (u8, u8, u8), alpha: f32, s: f32) {
+    sf.fill_round_rect(px(f.x, s), px(f.y, s), px(f.w, s), px(f.h, s), radius as f32 * s, color, alpha);
+}
+
+fn stroke_round(sf: &mut Surface, f: Frame, radius: i32, thickness: f32, color: (u8, u8, u8), alpha: f32, s: f32) {
+    let x = px(f.x, s) + 0.5;
+    let y = px(f.y, s) + 0.5;
+    let w = (px(f.w, s) - 1.0).max(1.0);
+    let h = (px(f.h, s) - 1.0).max(1.0);
+    sf.stroke_round_rect(x, y, w, h, radius as f32 * s, (thickness * s).max(1.0), color, alpha);
+}
+
+fn card_shape(sf: &mut Surface, f: Frame, s: f32) {
+    fill_round(sf, f, 12, ui::CARD, 1.0, s);
+    stroke_round(sf, f, 12, 1.0, ui::BORDER, 1.0, s);
+}
+
+fn divider_shape(sf: &mut Surface, x: i32, y: i32, w: i32, s: f32) {
+    sf.fill_rect(px(x, s), px(y, s), px(w, s), (1.0 * s).max(1.0), ui::DIVIDER, 1.0);
+}
+
+fn field_shape(sf: &mut Surface, f: Frame, focused: bool, enabled: bool, s: f32) {
+    let bg = if enabled { ui::INPUT } else { ui::INPUT_DISABLED };
+    let border = if focused && enabled { ui::ACCENT } else if enabled { ui::BORDER_STRONG } else { ui::BORDER };
+    let thickness = if focused && enabled { 1.5 } else { 1.0 };
+    fill_round(sf, f, 8, bg, 1.0, s);
+    stroke_round(sf, f, 8, thickness, border, 1.0, s);
+}
+
+fn dd_arrow_shape(sf: &mut Surface, f: Frame, enabled: bool, s: f32) {
+    let ax = (f.right() - 14) as f32 * s;
+    let ay = (f.y + f.h / 2) as f32 * s;
+    let color = if enabled { ui::INK_SUB } else { ui::INK_DISABLED };
+    sf.stroke_segment(ax - 3.4 * s, ay - 1.6 * s, ax, ay + 1.6 * s, 1.4 * s, color, 1.0);
+    sf.stroke_segment(ax, ay + 1.6 * s, ax + 3.4 * s, ay - 1.6 * s, 1.4 * s, color, 1.0);
+}
+
+fn secondary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, enabled: bool, s: f32) {
+    let bg = if !enabled {
+        ui::INPUT_DISABLED
+    } else if pressed {
+        ui::SELECTED_BG
+    } else if hovered {
+        ui::CARD_ALT
+    } else {
+        ui::INPUT
+    };
+    fill_round(sf, f, 8, bg, 1.0, s);
+    stroke_round(sf, f, 8, 1.0, ui::BORDER_STRONG, 1.0, s);
+}
+
+fn primary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, s: f32) {
+    let bg = if pressed {
+        ui::PRIMARY_PRESSED
+    } else if hovered {
+        ui::PRIMARY_HOVER
+    } else {
+        ui::PRIMARY_BG
+    };
+    fill_round(sf, f, 8, bg, 1.0, s);
+}
+
+fn toggle_shape(
+    sf: &mut Surface,
+    right: i32,
+    row_y: i32,
+    row_h: i32,
+    checked: bool,
+    hovered: bool,
+    enabled: bool,
+    s: f32,
+) {
+    let track_w = 38;
+    let track_h = 22;
+    let tx = right - track_w;
+    let ty = row_y + (row_h - track_h) / 2;
+    let on = if enabled {
+        if hovered {
+            ui::ACCENT_DEEP
+        } else {
+            ui::ACCENT
+        }
+    } else {
+        ui::TOGGLE_OFF
+    };
+    let off = if enabled { ui::TOGGLE_OFF } else { ui::INPUT_DISABLED };
+    let color = if checked { on } else { off };
+    fill_round(sf, Frame::new(tx, ty, track_w, track_h), 11, color, 1.0, s);
+    let knob_r = 8.0;
+    let kx = if checked { tx as f32 + track_w as f32 - 3.0 - knob_r } else { tx as f32 + 3.0 + knob_r };
+    let ky = ty as f32 + track_h as f32 * 0.5;
+    sf.fill_circle((kx - 0.4) * s, (ky + 0.7) * s, (knob_r + 0.4) * s, ui::INK_SUB, 0.16);
+    sf.fill_circle(kx * s, ky * s, knob_r * s, if enabled { ui::INPUT } else { ui::INPUT_DISABLED }, 1.0);
+}
+
+fn close_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, s: f32) {
+    if pressed || hovered {
+        fill_round(sf, f, 8, if pressed { ui::ACCENT_SOFT } else { ui::HOVER }, 1.0, s);
+    }
+    let cx = f.x as f32 + f.w as f32 * 0.5;
+    let cy = f.y as f32 + f.h as f32 * 0.5;
+    let arm = 5.2f32;
+    let color = if hovered || pressed { ui::ACCENT_DEEP } else { ui::INK_MUTED };
+    let t = (1.8 * s).max(1.5);
+    sf.stroke_segment((cx - arm) * s, (cy - arm) * s, (cx + arm) * s, (cy + arm) * s, t, color, 1.0);
+    sf.stroke_segment((cx + arm) * s, (cy - arm) * s, (cx - arm) * s, (cy + arm) * s, t, color, 1.0);
+}
+
+fn draw_nav_icon(sf: &mut ui::Surface, index: usize, f: Frame, s: f32, color: (u8, u8, u8), alpha: f32) {
+    // 16x16 逻辑网格，全部用矢量几何绘制，125%/150% 缩放下不会像位图那样发糊。
+    let ox = f.x as f32 + 11.0;
+    let oy = f.y as f32 + (f.h as f32 - 16.0) * 0.5;
+    let p = |x: f32, y: f32| -> (f32, f32) { ((ox + x) * s, (oy + y) * s) };
+    let seg = |sf: &mut ui::Surface, x0: f32, y0: f32, x1: f32, y1: f32, th: f32| {
+        let (ax, ay) = p(x0, y0);
+        let (bx, by) = p(x1, y1);
+        sf.stroke_segment(ax, ay, bx, by, th * s, color, alpha);
+    };
+    let dot = |sf: &mut ui::Surface, cx: f32, cy: f32, r: f32| {
+        let (px, py) = p(cx, cy);
+        sf.fill_circle(px, py, r * s, color, alpha);
+    };
+    match index {
+        0 => {
+            // 常规：三行滑杆
+            for (y, knob) in [(4.0_f32, 5.2_f32), (8.0, 10.8), (12.0, 6.4)] {
+                seg(sf, 1.5, y, knob - 2.6, y, 1.5);
+                seg(sf, knob + 2.6, y, 14.5, y, 1.5);
+                dot(sf, knob, y, 1.9);
+            }
+        }
+        1 => {
+            // 快捷键：小键盘轮廓 + 按键点
+            let (x, y) = p(1.2, 2.6);
+            sf.stroke_round_rect(x, y, 13.6 * s, 10.8 * s, 2.4 * s, 1.5 * s, color, alpha);
+            for (kx, ky) in [(4.3, 5.8), (7.4, 5.8), (10.5, 5.8), (5.2, 9.6), (10.9, 9.6)] {
+                dot(sf, kx, ky, 1.0);
+            }
+            seg(sf, 6.8, 9.6, 9.3, 9.6, 1.3);
+        }
+        2 => {
+            // 画面：播放三角
+            let (x, y) = p(1.6, 2.6);
+            sf.stroke_round_rect(x, y, 12.8 * s, 10.8 * s, 2.3 * s, 1.5 * s, color, alpha);
+            seg(sf, 6.2, 5.3, 6.2, 10.7, 1.7);
+            seg(sf, 6.2, 5.3, 10.9, 8.0, 1.7);
+            seg(sf, 10.9, 8.0, 6.2, 10.7, 1.7);
         }
         _ => {
-            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 128.0 * s, s);
-            draw_card(canvas, 192.0 * s, 208.0 * s, 472.0 * s, 292.0 * s, s);
-            canvas.surface.fill_rect(210.0 * s, 256.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 304.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 352.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 400.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(210.0 * s, 448.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
-            draw_overlay_preview_scene(canvas, draft, res, s);
+            // 声音与取景：四角取景框 + 中心点
+            seg(sf, 2.0, 6.2, 2.0, 2.2, 1.6);
+            seg(sf, 2.0, 2.2, 6.2, 2.2, 1.6);
+            seg(sf, 9.8, 2.2, 14.0, 2.2, 1.6);
+            seg(sf, 14.0, 2.2, 14.0, 6.2, 1.6);
+            seg(sf, 14.0, 9.8, 14.0, 13.8, 1.6);
+            seg(sf, 14.0, 13.8, 9.8, 13.8, 1.6);
+            seg(sf, 6.2, 13.8, 2.0, 13.8, 1.6);
+            seg(sf, 2.0, 13.8, 2.0, 9.8, 1.6);
+            dot(sf, 8.0, 8.0, 1.5);
+        }
+    }
+}
+fn draw_brand_pixels(sf: &mut Surface, ix: i32, iy: i32, size: i32) {
+    let brand = ui::render_brand_pixels(size, ui::ACCENT, false);
+    for py in 0..size {
+        for pxx in 0..size {
+            let p = brand.pixels[(py * size + pxx) as usize];
+            let a = ((p >> 24) & 0xFF) as f32 / 255.0;
+            if a > 0.002 {
+                let color = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
+                sf.blend_opaque(ix + pxx, iy + py, color, a);
+            }
+        }
+    }
+}
+
+fn preview_scene_shape(sf: &mut Surface, area: Frame, draft: &DraftState, s: f32) {
+    fill_round(sf, area, 10, (24, 27, 34), 1.0, s);
+    let inner_x = area.x + 16;
+    let inner_y = area.y + 18;
+    fill_round(sf, Frame::new(inner_x, inner_y, 78, 48), 5, (38, 43, 54), 1.0, s);
+    sf.fill_round_rect(px(inner_x + 10, s), px(inner_y + 12, s), px(38, s), 4.0 * s, 2.0 * s, (104, 112, 130), 0.9);
+    sf.fill_round_rect(px(inner_x + 10, s), px(inner_y + 23, s), px(52, s), 3.0 * s, 1.5 * s, (70, 77, 93), 0.9);
+    sf.fill_round_rect(px(inner_x + 10, s), px(inner_y + 32, s), px(34, s), 3.0 * s, 1.5 * s, (70, 77, 93), 0.9);
+    let bar_x = area.x + 118;
+    let bar_y = area.y + 24;
+    fill_round(sf, Frame::new(bar_x, bar_y, area.w - 134, 4), 2, (64, 71, 87), 1.0, s);
+    fill_round(sf, Frame::new(bar_x, bar_y + 13, area.w - 160, 4), 2, (50, 56, 70), 1.0, s);
+    fill_round(sf, Frame::new(bar_x, bar_y + 26, area.w - 146, 4), 2, (50, 56, 70), 1.0, s);
+
+    if draft.show_border {
+        let red = (232, 36, 44);
+        let bx = px(area.x, s);
+        let by = px(area.y, s);
+        let bw = px(area.w, s);
+        let bh = px(area.h, s);
+        let t = border_preview_px(draft.border_width, s);
+        sf.fill_rect(bx, by, bw, t, red, 0.96);
+        sf.fill_rect(bx, by + bh - t, bw, t, red, 0.96);
+        sf.fill_rect(bx, by, t, bh, red, 0.96);
+        sf.fill_rect(bx + bw - t, by, t, bh, red, 0.96);
+
+        let pill_w = 46;
+        let pill_h = 14;
+        let pf = Frame::new(area.x + area.w - pill_w - 10, area.y + 9, pill_w, pill_h);
+        fill_round(sf, pf, 7, (14, 16, 20), 0.92, s);
+        sf.fill_circle(px(pf.x + 8, s), px(pf.y + 7, s), 2.2 * s, red, 1.0);
+        fill_round(sf, Frame::new(pf.x + 14, pf.y + 5, 12, 3), 1, (240, 242, 247), 0.9, s);
+        fill_round(sf, Frame::new(pf.x + 29, pf.y + 5, 11, 3), 1, (170, 176, 190), 0.85, s);
+    }
+}
+
+fn text_rect(f: Frame, s: f32) -> RECT {
+    RECT {
+        left: (f.x as f32 * s).round() as i32,
+        top: (f.y as f32 * s).round() as i32,
+        right: (f.right() as f32 * s).round() as i32,
+        bottom: (f.bottom() as f32 * s).round() as i32,
+    }
+}
+
+fn draw_label(canvas: &DibCanvas, font: HFONT, text: &str, f: Frame, color: (u8, u8, u8), s: f32) {
+    canvas.draw_text(font, text, text_rect(f, s), color, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
+fn draw_centered(canvas: &DibCanvas, font: HFONT, text: &str, f: Frame, color: (u8, u8, u8), s: f32) {
+    canvas.draw_text(font, text, text_rect(f, s), color, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
+#[derive(Clone, Default)]
+struct PreviewFields {
+    dir: String,
+    custom_w: String,
+    custom_h: String,
+    custom_bitrate: String,
+    countdown: String,
+    hold_custom: String,
+}
+
+struct View<'a> {
+    page: usize,
+    hover: Option<Action>,
+    pressed: Option<Action>,
+    open_dropdown: Option<i32>,
+    dropdown_highlight: usize,
+    capture_slot: Option<i32>,
+    focus_edit: Option<i32>,
+    dirty: bool,
+    mic_names: &'a [String],
+    preview: Option<&'a PreviewFields>,
+    target_thumb: Option<&'a crate::targets::Thumb>,
+}
+
+fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources, scale: f32, view: &View<'_>) {
+    let s = scale.max(1.0);
+    let lw = (canvas.surface.width as f32 / s).round() as i32;
+    let lh = (canvas.surface.height as f32 / s).round() as i32;
+    let right = content_right(lw) - PAD_R;
+    let cw = content_right(lw) - CONTENT_X;
+    let page = view.page;
+    {
+        let sf = &mut canvas.surface;
+        sf.fill(ui::CANVAS);
+        sf.fill_rect(0.0, 0.0, px(168, s), px(lh, s), ui::SIDEBAR, 1.0);
+        sf.fill_rect(px(167, s), 0.0, (1.0 * s).max(1.0), px(lh, s), ui::DIVIDER, 1.0);
+
+        // 侧栏品牌图标（品牌朱红）：图标与 RECFrame 文字垂直居中对齐。
+        let icon_x = (20.0 * s).round() as i32;
+        let icon_y = (24.0 * s).round() as i32;
+        draw_brand_pixels(sf, icon_x, icon_y, (24.0 * s).round().max(16.0) as i32);
+
+        for i in 0..4 {
+            let f = nav_rect(i);
+            let active = page == i;
+            let hovered = view.hover == Some(Action::Nav(i));
+            let pressed = view.pressed == Some(Action::Nav(i));
+            if active {
+                fill_round(sf, f, 8, ui::SELECTED_BG, 1.0, s);
+                fill_round(sf, Frame::new(f.x + 3, f.y + 8, 3, f.h - 16), 1, ui::ACCENT, 1.0, s);
+            } else if pressed {
+                fill_round(sf, f, 8, ui::SELECTED_BG, 0.72, s);
+            } else if hovered {
+                fill_round(sf, f, 8, ui::HOVER, 1.0, s);
+            }
+            draw_nav_icon(sf, i, f, s, if active { ui::ACCENT } else { ui::ACCENT_DEEP }, if active { 1.0 } else { 0.78 });
+        }
+
+        if view.dirty {
+            let sv = save_rect(lh);
+            primary_button_shape(
+                sf,
+                sv,
+                view.hover == Some(Action::Save),
+                view.pressed == Some(Action::Save),
+                s,
+            );
+        }
+
+        close_button_shape(
+            sf,
+            close_rect(lw),
+            view.hover == Some(Action::Close),
+            view.pressed == Some(Action::Close),
+            s,
+        );
+
+        match page {
+            0 => {
+                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 52), s);
+                field_shape(sf, page0_dir_field(), view.focus_edit == Some(ID_DIR_EDIT), true, s);
+                secondary_button_shape(
+                    sf,
+                    page0_browse_rect(),
+                    view.hover == Some(Action::Browse),
+                    view.pressed == Some(Action::Browse),
+                    true,
+                    s,
+                );
+
+                card_shape(sf, Frame::new(CONTENT_X, 152, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD_R, 196, cw - PAD_R * 2, s);
+                toggle_shape(sf, right, 152, ROW_H, draft.autostart, view.hover == Some(Action::Toggle(ID_AUTOSTART)), true, s);
+                secondary_button_shape(
+                    sf,
+                    small_button_before_toggle(right, 196, 84),
+                    view.hover == Some(Action::CheckUpdate),
+                    view.pressed == Some(Action::CheckUpdate),
+                    true,
+                    s,
+                );
+                toggle_shape(sf, right, 196, ROW_H, draft.auto_update, view.hover == Some(Action::Toggle(ID_AUTO_UPDATE)), true, s);
+
+                card_shape(sf, Frame::new(CONTENT_X, 264, cw, 176), s);
+                for y in [308, 352, 396] {
+                    divider_shape(sf, CONTENT_X + PAD_R, y, cw - PAD_R * 2, s);
+                }
+                toggle_shape(sf, right, 264, ROW_H, draft.trim_memory, view.hover == Some(Action::Toggle(ID_TRIM)), true, s);
+                secondary_button_shape(
+                    sf,
+                    small_button_before_toggle(right, 308, 84),
+                    view.hover == Some(Action::CleanCache),
+                    view.pressed == Some(Action::CleanCache),
+                    true,
+                    s,
+                );
+                toggle_shape(sf, right, 308, ROW_H, draft.auto_clean_cache, view.hover == Some(Action::Toggle(ID_AUTO_CLEAN)), true, s);
+                toggle_shape(sf, right, 352, ROW_H, draft.copy_path, view.hover == Some(Action::Toggle(ID_COPY_PATH)), true, s);
+                toggle_shape(sf, right, 396, ROW_H, draft.notify_saved, view.hover == Some(Action::Toggle(ID_NOTIFY_SAVED)), true, s);
+            }
+            1 => {
+                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD_R, 120, cw - PAD_R * 2, s);
+                for row_y in [76, 120] {
+                    let cap = if row_y == 76 { ID_CAPTURE_START } else { ID_CAPTURE_PAUSE };
+                    secondary_button_shape(sf, page1_key_rect(row_y), view.capture_slot == Some(cap), false, true, s);
+                    for i in 0..4 {
+                        secondary_button_shape(sf, page1_mod_rect(row_y, i), false, false, true, s);
+                    }
+                }
+                card_shape(sf, Frame::new(CONTENT_X, 200, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD_R, 244, cw - PAD_R * 2, s);
+                toggle_shape(sf, right, 200, ROW_H, draft.countdown_on, view.hover == Some(Action::Toggle(ID_COUNTDOWN)), true, s);
+                field_shape(sf, page1_countdown_edit(), view.focus_edit == Some(ID_COUNTDOWN_EDIT), draft.countdown_on, s);
+                if draft.hold_custom() {
+                    field_shape(sf, page1_hold_edit(), view.focus_edit == Some(ID_HOLD_STOP_EDIT), true, s);
+                }
+                field_shape(sf, page1_hold_dropdown(lw), view.open_dropdown == Some(ID_HOLD_STOP), true, s);
+                dd_arrow_shape(sf, page1_hold_dropdown(lw), true, s);
+            }
+            2 => {
+                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 84), s);
+                divider_shape(sf, CONTENT_X + PAD_R, 116, cw - PAD_R * 2, s);
+                field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
+                dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
+                let pv = Frame::new(CONTENT_X + PAD_R, 120, 64, 34);
+                fill_round(sf, pv, 6, ui::CARD_ALT, 1.0, s);
+                stroke_round(sf, pv, 6, 1.0, ui::BORDER, 1.0, s);
+
+                card_shape(sf, Frame::new(CONTENT_X, 172, cw, 240), s);
+                for y in [210, 248, 286, 324, 362] {
+                    divider_shape(sf, CONTENT_X + PAD_R, y, cw - PAD_R * 2, s);
+                }
+                field_shape(sf, page2_fps_dropdown(lw), view.open_dropdown == Some(ID_FPS), true, s);
+                dd_arrow_shape(sf, page2_fps_dropdown(lw), true, s);
+                field_shape(sf, page2_res_dropdown(lw), view.open_dropdown == Some(ID_RESOLUTION), true, s);
+                dd_arrow_shape(sf, page2_res_dropdown(lw), true, s);
+                let custom_res = draft.resolution_custom();
+                field_shape(sf, page2_custom_w(), view.focus_edit == Some(ID_CUSTOM_W), custom_res, s);
+                field_shape(sf, page2_custom_h(), view.focus_edit == Some(ID_CUSTOM_H), custom_res, s);
+                field_shape(sf, page2_codec_dropdown(lw), view.open_dropdown == Some(ID_CODEC), true, s);
+                dd_arrow_shape(sf, page2_codec_dropdown(lw), true, s);
+                field_shape(sf, page2_bitrate_dropdown(lw), view.open_dropdown == Some(ID_BITRATE), true, s);
+                dd_arrow_shape(sf, page2_bitrate_dropdown(lw), true, s);
+                if draft.bitrate_custom() {
+                    field_shape(sf, page2_bitrate_edit(), view.focus_edit == Some(ID_CUSTOM_BITRATE), true, s);
+                }
+                toggle_shape(sf, right, page2_row_y(5), 38, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, s);
+            }
+            _ => {
+                card_shape(sf, Frame::new(CONTENT_X, 76, 282, 176), s);
+                preview_scene_shape(sf, Frame::new(202, 88, 258, 108), draft, s);
+                divider_shape(sf, 204, 204, 254, s);
+                field_shape(sf, page3_border_dropdown(), view.open_dropdown == Some(ID_BORDER_WIDTH), true, s);
+                dd_arrow_shape(sf, page3_border_dropdown(), true, s);
+
+                let rx = 482;
+                let r_right = rx + 216 - PAD_R;
+                card_shape(sf, Frame::new(rx, 76, 216, 176), s);
+                for y in [120, 164, 208] {
+                    divider_shape(sf, rx + PAD_R, y, 216 - PAD_R * 2, s);
+                }
+                let t = |id: i32| view.hover == Some(Action::Toggle(id));
+                toggle_shape(sf, r_right, 76, ROW_H, draft.show_border, t(ID_SHOW_BORDER), true, s);
+                toggle_shape(sf, r_right, 120, ROW_H, draft.record_border, t(ID_RECORD_BORDER), !toggle_disabled(draft, ID_RECORD_BORDER), s);
+                toggle_shape(sf, r_right, 164, ROW_H, draft.record_control_bar, t(ID_RECORD_BAR), !toggle_disabled(draft, ID_RECORD_BAR), s);
+                toggle_shape(sf, r_right, 208, ROW_H, draft.sound_effects, t(ID_SOUND_EFFECTS), true, s);
+
+                card_shape(sf, Frame::new(CONTENT_X, 264, cw, 64), s);
+                field_shape(sf, page3_sound_dropdown(lw), view.open_dropdown == Some(ID_SOUND_STYLE), true, s);
+                dd_arrow_shape(sf, page3_sound_dropdown(lw), true, s);
+
+                card_shape(sf, Frame::new(CONTENT_X, 340, cw, 132), s);
+                divider_shape(sf, CONTENT_X + PAD_R, 384, cw - PAD_R * 2, s);
+                divider_shape(sf, CONTENT_X + PAD_R, 428, cw - PAD_R * 2, s);
+                toggle_shape(sf, right, 340, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, s);
+                toggle_shape(sf, right, 384, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, s);
+                field_shape(sf, page3_mic_dropdown(lw), view.open_dropdown == Some(ID_MIC_DEVICE), draft.record_microphone, s);
+                dd_arrow_shape(sf, page3_mic_dropdown(lw), draft.record_microphone, s);
+            }
         }
     }
 
-    if page != 3 {
-        canvas.flush_pixels();
+    canvas.flush_pixels();
+
+    if page == 2 {
+        if let Some(thumb) = view.target_thumb {
+            canvas.draw_bitmap(
+                px(206, s) as i32,
+                px(121, s) as i32,
+                px(60, s) as i32,
+                px(30, s) as i32,
+                &thumb.pixels,
+                thumb.w,
+                thumb.h,
+            );
+        } else {
+            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 120, 64, 34), ui::INK_MUTED, s);
+        }
     }
 
-
+    let close = close_rect(lw);
     let title = match page {
         0 => "常规",
-        1 => "快捷键与目标",
-        2 => "画面与声音",
-        _ => "取景与提示",
+        1 => "快捷键与计时",
+        2 => "画面",
+        _ => "声音与取景",
     };
-    canvas.draw_text(
-        res.font_page_title,
-        title,
-        RECT { left: si(192), top: si(20), right: si(664), bottom: si(48) },
-        ui::INK,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+    draw_label(canvas, res.font_title, title, Frame::new(CONTENT_X, 8, close.x - CONTENT_X - 12, 32), ui::INK, s);
+
+    // 侧栏文字：只保留 RECFrame，不再重复写“录屏软件”。
+    draw_label(canvas, res.font_brand, "RECFrame", Frame::new(52, 20, 106, 32), ui::INK, s);
+    let nav_names = ["常规", "快捷键与计时", "画面", "声音与取景"];
+    for i in 0..4 {
+        let f = nav_rect(i);
+        let active = page == i;
+        let color = if active { ui::INK } else { ui::INK_MUTED };
+        draw_label(
+            canvas,
+            if active { res.font_nav_active } else { res.font_btn },
+            nav_names[i],
+            Frame::new(f.x + 33, f.y, f.w - 36, f.h),
+            color,
+            s,
+        );
+    }
+    if view.dirty {
+        draw_centered(canvas, res.font_btn, "保存", save_rect(lh), ui::PRIMARY_TEXT, s);
+    } else {
+        draw_centered(canvas, res.font_sub, "已保存", save_rect(lh), ui::INK_SUB, s);
+    }
+    draw_centered(
+        canvas,
+        res.font_sub,
+        &format!("v{}", env!("CARGO_PKG_VERSION")),
+        Frame::new(4, lh - 27, 160, 15),
+        ui::INK_SUB,
+        s,
     );
 
     match page {
         0 => {
-            canvas.draw_text(
-                res.font_card_title,
-                "保存目录",
-                RECT { left: si(210), top: si(78), right: si(644), bottom: si(102) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "开机自动启动",
-                RECT { left: si(210), top: si(194), right: si(580), bottom: si(226) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "录制后自动释放闲置内存",
-                RECT { left: si(210), top: si(246), right: si(580), bottom: si(278) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "录制后自动清理临时缓存",
-                RECT { left: si(210), top: si(298), right: si(500), bottom: si(330) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "录完把视频复制到剪贴板",
-                RECT { left: si(210), top: si(350), right: si(580), bottom: si(382) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "保存后弹出 Windows 通知",
-                RECT { left: si(210), top: si(402), right: si(580), bottom: si(434) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "自动安装普通更新",
-                RECT { left: si(210), top: si(454), right: si(480), bottom: si(486) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
+            draw_label(canvas, res.font_body, "保存目录", Frame::new(CONTENT_X + PAD_R, 88, 96, 28), ui::INK, s);
+            if let Some(p) = view.preview {
+                draw_label(canvas, res.font_body, &p.dir, Frame::new(318, 92, 274, 20), ui::INK, s);
+            }
+            draw_centered(canvas, res.font_btn, "浏览…", page0_browse_rect(), ui::INK, s);
+
+            draw_label(canvas, res.font_body, "开机自动启动", Frame::new(CONTENT_X + PAD_R, 152, 330, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "自动安装普通更新", Frame::new(CONTENT_X + PAD_R, 196, 300, ROW_H), ui::INK, s);
+            draw_centered(canvas, res.font_btn, "检查更新", small_button_before_toggle(right, 196, 84), ui::INK, s);
+
+            draw_label(canvas, res.font_body, "录制后自动释放闲置内存", Frame::new(CONTENT_X + PAD_R, 264, 350, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制后自动清理临时缓存", Frame::new(CONTENT_X + PAD_R, 308, 320, ROW_H), ui::INK, s);
+            draw_centered(canvas, res.font_btn, "清理缓存", small_button_before_toggle(right, 308, 84), ui::INK, s);
+            draw_label(canvas, res.font_body, "录完把视频复制到剪贴板", Frame::new(CONTENT_X + PAD_R, 352, 350, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "保存后弹出 Windows 通知", Frame::new(CONTENT_X + PAD_R, 396, 350, ROW_H), ui::INK, s);
         }
         1 => {
-            canvas.draw_text(
-                res.font_card_title,
-                "全局快捷键",
-                RECT { left: si(210), top: si(74), right: si(644), bottom: si(96) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "开始 / 结束",
-                RECT { left: si(210), top: si(102), right: si(288), bottom: si(130) },
-                ui::INK_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "暂停 / 继续",
-                RECT { left: si(210), top: si(140), right: si(288), bottom: si(168) },
-                ui::INK_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_card_title,
-                "录制目标",
-                RECT { left: si(210), top: si(214), right: si(644), bottom: si(236) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                &draft.last_target_text,
-                RECT { left: si(210), top: si(338), right: si(472), bottom: si(366) },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "倒计时",
-                RECT { left: si(486), top: si(338), right: si(540), bottom: si(366) },
-                ui::INK_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "停止键长按确认",
-                RECT { left: si(210), top: si(398), right: si(524), bottom: si(426) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                &draft.key_hint,
-                RECT { left: si(210), top: si(434), right: si(644), bottom: si(456) },
-                if draft.key_hint.starts_with("冲突") { (190u8, 35u8, 43u8) } else { ui::INK_SUB },
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-            );
+
+            draw_label(canvas, res.font_body, "开始 / 结束", Frame::new(CONTENT_X + PAD_R, 76, 190, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "暂停 / 继续", Frame::new(CONTENT_X + PAD_R, 120, 190, ROW_H), ui::INK, s);
+            let key_rows = [
+                (76, ID_CAPTURE_START, draft.start_mods, draft.start_key),
+                (120, ID_CAPTURE_PAUSE, draft.pause_mods, draft.pause_key),
+            ];
+            for (row_y, cap_id, mods, key) in key_rows {
+                let capturing = view.capture_slot == Some(cap_id);
+                let combo = KeyCombo::new(mods, key);
+                let label = if capturing { "按下按键…".to_string() } else { combo.describe() };
+                draw_centered(
+                    canvas,
+                    res.font_btn,
+                    &label,
+                    page1_key_rect(row_y),
+                    if capturing { ui::ACCENT_DEEP } else { ui::INK },
+                    s,
+                );
+                for (i, label) in ["Ctrl", "Alt", "Shift", "Win"].iter().enumerate() {
+                    let bit = [MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN][i];
+                    let active = mods & bit != 0;
+                    let color = if active { ui::ACCENT_DEEP } else { ui::INK_MUTED };
+                    draw_centered(canvas, res.font_btn, label, page1_mod_rect(row_y, i as i32), color, s);
+                }
+            }
+            if !draft.key_hint.is_empty() {
+                let color = if draft.key_hint.starts_with("冲突") { ui::ACCENT_DEEP } else { ui::INK_SUB };
+                draw_label(canvas, res.font_sub, &draft.key_hint, Frame::new(CONTENT_X + PAD_R, 168, cw - PAD_R * 2, 18), color, s);
+            }
+            draw_label(canvas, res.font_body, "开始前倒计时", Frame::new(CONTENT_X + PAD_R, 200, 260, ROW_H), ui::INK, s);
+            let cd_color = if draft.countdown_on { ui::INK } else { ui::INK_DISABLED };
+            if let Some(p) = view.preview {
+                draw_label(canvas, res.font_body, &p.countdown, Frame::new(564, 208, 36, 28), cd_color, s);
+            }
+            draw_label(canvas, res.font_sub, "秒", Frame::new(608, 208, 18, 28), cd_color, s);
+            draw_label(canvas, res.font_body, "停止键长按确认", Frame::new(CONTENT_X + PAD_R, 244, 260, ROW_H), ui::INK, s);
+            if draft.hold_custom() {
+                if let Some(p) = view.preview {
+                    draw_label(canvas, res.font_body, &p.hold_custom, Frame::new(476, 252, 40, 28), ui::INK, s);
+                }
+                draw_label(canvas, res.font_sub, "秒", Frame::new(524, 252, 24, 28), ui::INK, s);
+            }
         }
         2 => {
-            canvas.draw_text(
-                res.font_card_title,
-                "视频",
-                RECT { left: si(210), top: si(72), right: si(644), bottom: si(92) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD_R, 82, 180, 28), ui::INK, s);
+            draw_label(
+                canvas,
+                res.font_sub,
+                &draft.last_target_text,
+                Frame::new(CONTENT_X + PAD_R + 74, 118, cw - PAD_R * 2 - 74, 36),
+                ui::INK_SUB,
+                s,
             );
-            canvas.draw_text(
-                res.font_body,
-                "帧率",
-                RECT { left: si(210), top: si(98), right: si(250), bottom: si(126) },
-                ui::INK_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "分辨率",
-                RECT { left: si(430), top: si(98), right: si(478), bottom: si(126) },
-                ui::INK_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
+            draw_label(canvas, res.font_body, "帧率", Frame::new(CONTENT_X + PAD_R, page2_row_y(0), 200, 38), ui::INK, s);
+            draw_label(canvas, res.font_body, "分辨率", Frame::new(CONTENT_X + PAD_R, page2_row_y(1), 200, 38), ui::INK, s);
+            let res_on = draft.resolution_custom();
+            draw_label(
+                canvas,
                 res.font_body,
                 "自定义上限",
-                RECT { left: si(210), top: si(134), right: si(288), bottom: si(162) },
-                if custom_res_enabled { ui::INK_MUTED } else { ui::INK_DISABLED },
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                Frame::new(CONTENT_X + PAD_R, page2_row_y(2), 220, 38),
+                if res_on { ui::INK } else { ui::INK_DISABLED },
+                s,
             );
-            canvas.draw_text(
+            draw_centered(
+                canvas,
                 res.font_body,
                 "×",
-                RECT { left: si(368), top: si(134), right: si(384), bottom: si(162) },
-                if custom_res_enabled { ui::INK_MUTED } else { ui::INK_DISABLED },
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                Frame::new(604, page2_row_y(2) + 5, 18, 28),
+                if res_on { ui::INK_MUTED } else { ui::INK_DISABLED },
+                s,
             );
-            canvas.draw_text(
-                res.font_body,
-                "视频编码",
-                RECT { left: si(210), top: si(170), right: si(288), bottom: si(198) },
-                ui::INK_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "录制鼠标光标",
-                RECT { left: si(496), top: si(170), right: si(590), bottom: si(198) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "视频码率",
-                RECT { left: si(210), top: si(206), right: si(288), bottom: si(234) },
-                ui::INK_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "Mbps",
-                RECT { left: si(532), top: si(206), right: si(644), bottom: si(234) },
-                if custom_br_enabled { ui::INK_MUTED } else { ui::INK_DISABLED },
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                &draft.bitrate_hint,
-                RECT { left: si(210), top: si(240), right: si(644), bottom: si(260) },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-            );
-
-            canvas.draw_text(
-                res.font_body,
-                "录制系统声音",
-                RECT { left: si(210), top: si(280), right: si(580), bottom: si(308) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "录制麦克风",
-                RECT { left: si(210), top: si(322), right: si(580), bottom: si(350) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "麦克风设备",
-                RECT { left: si(210), top: si(364), right: si(288), bottom: si(392) },
-                if draft.record_microphone { ui::INK_MUTED } else { ui::INK_DISABLED },
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
+            if let Some(p) = view.preview {
+                let c = if res_on { ui::INK } else { ui::INK_DISABLED };
+                draw_label(canvas, res.font_body, &p.custom_w, Frame::new(548, page2_row_y(2) + 9, 50, 20), c, s);
+                draw_label(canvas, res.font_body, &p.custom_h, Frame::new(628, page2_row_y(2) + 9, 50, 20), c, s);
+            }
+            draw_label(canvas, res.font_body, "视频编码", Frame::new(CONTENT_X + PAD_R, page2_row_y(3), 200, 38), ui::INK, s);
+            draw_label(canvas, res.font_body, "视频码率", Frame::new(CONTENT_X + PAD_R, page2_row_y(4), 200, 38), ui::INK, s);
+            if draft.bitrate_custom() {
+                draw_label(canvas, res.font_sub, "Mbps", Frame::new(484, page2_row_y(4) + 5, 44, 28), ui::INK_MUTED, s);
+                if let Some(p) = view.preview {
+                    draw_label(canvas, res.font_body, &p.custom_bitrate, Frame::new(438, page2_row_y(4) + 9, 40, 20), ui::INK, s);
+                }
+            }
+            draw_label(canvas, res.font_body, "录制鼠标光标", Frame::new(CONTENT_X + PAD_R, page2_row_y(5), 320, 38), ui::INK, s);
         }
         _ => {
-            canvas.draw_text(
-                res.font_body,
-                "显示取景红框与时间码",
-                RECT { left: si(210), top: si(218), right: si(580), bottom: si(246) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            let sub_color = if draft.show_border { ui::INK } else { ui::INK_DISABLED };
-            canvas.draw_text(
+            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 210, 104, 28), ui::INK, s);
+            let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
+            let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
+            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(496, 76, 132, ROW_H), ui::INK, s);
+            draw_label(
+                canvas,
                 res.font_body,
                 "将取景边框录入成片",
-                RECT { left: si(210), top: si(266), right: si(580), bottom: si(294) },
-                sub_color,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                Frame::new(496, 120, 132, ROW_H),
+                if dis_border { ui::INK_DISABLED } else { ui::INK },
+                s,
             );
-            canvas.draw_text(
+            draw_label(
+                canvas,
                 res.font_body,
                 "将时间码录入成片",
-                RECT { left: si(210), top: si(314), right: si(580), bottom: si(342) },
-                sub_color,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                Frame::new(496, 164, 132, ROW_H),
+                if dis_bar { ui::INK_DISABLED } else { ui::INK },
+                s,
             );
+            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(496, 208, 132, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 282, 240, 28), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 340, 360, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD_R, 384, 320, ROW_H), ui::INK, s);
+            draw_label(
+                canvas,
+                res.font_body,
+                "麦克风设备",
+                Frame::new(CONTENT_X + PAD_R, 428, 280, ROW_H),
+                if draft.record_microphone { ui::INK } else { ui::INK_DISABLED },
+                s,
+            );
+        }
+    }
+
+    // 下拉值文字
+    let dd_ids: &[i32] = match page {
+        1 => &[ID_HOLD_STOP],
+        2 => &[ID_TARGET_MOUSE, ID_FPS, ID_RESOLUTION, ID_CODEC, ID_BITRATE],
+        3 => &[ID_BORDER_WIDTH, ID_SOUND_STYLE, ID_MIC_DEVICE],
+        _ => &[],
+    };
+    for &id in dd_ids {
+        if let Some(f) = dropdown_rect(page, id, lw) {
+            let enabled = match id {
+                ID_MIC_DEVICE => draft.record_microphone,
+                _ => true,
+            };
+            let value = dropdown_value_for(id, draft, view.mic_names);
             canvas.draw_text(
                 res.font_body,
-                "播放录制提示音",
-                RECT { left: si(210), top: si(362), right: si(516), bottom: si(390) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "取景红框粗细",
-                RECT { left: si(210), top: si(416), right: si(500), bottom: si(444) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "提示音风格",
-                RECT { left: si(210), top: si(464), right: si(450), bottom: si(492) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                &value,
+                text_rect(Frame::new(f.x + 10, f.y, f.w - 28, f.h), s),
+                if enabled { ui::INK } else { ui::INK_DISABLED },
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
         }
     }
 }
 
-unsafe fn draw_combo_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
-    let item_id = dis.itemID;
-    let is_field = item_id == u32::MAX;
-    let w = (dis.rcItem.right - dis.rcItem.left).max(1);
-    let h = (dis.rcItem.bottom - dis.rcItem.top).max(1);
-    let Some(mut canvas) = DibCanvas::new(w, h) else { return };
-    let disabled = (dis.itemState.0 & ODS_DISABLED.0) != 0;
-    if is_field {
-        let index = (SendMessageW(
-            dis.hwndItem,
-            CB_GETCURSEL,
-            Some(WPARAM(0)),
-            Some(LPARAM(0)),
-        ).0 as i32).max(0);
-        canvas.surface.fill(if disabled { ui::INPUT_DISABLED } else { ui::INPUT });
-        let text = combo_item_text(dis.hwndItem, index);
-        canvas.surface.fill_round_rect(0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 8.0 * st.scale, if disabled { ui::INPUT_DISABLED } else { ui::INPUT }, 1.0);
-        canvas.surface.stroke_round_rect(0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 8.0 * st.scale, 1.0, ui::BORDER_STRONG, 1.0);
-        let fg = if disabled { ui::INK_DISABLED } else { ui::INK };
-        let ax = w as f32 - (13.0 * st.scale);
-        let ay = h as f32 * 0.5;
-        canvas.surface.stroke_segment(ax - 3.6, ay - 1.6, ax, ay + 2.0, 1.5, fg, 0.85);
-        canvas.surface.stroke_segment(ax, ay + 2.0, ax + 3.6, ay - 1.6, 1.5, fg, 0.85);
-        canvas.flush_pixels();
-        canvas.draw_text(
-            st.res.font_body,
-            &text,
-            RECT { left: 10, top: 0, right: w - 22, bottom: h },
-            fg,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
-    } else {
-        let selected = (dis.itemState.0 & ODS_SELECTED.0) != 0;
-        canvas.surface.fill(if selected { ui::SELECTED_BG } else { ui::INPUT });
-        let text = combo_item_text(dis.hwndItem, item_id as i32);
-        canvas.flush_pixels();
-        canvas.draw_text(
-            st.res.font_body,
-            &text,
-            RECT { left: 8, top: 0, right: w - 8, bottom: h },
-            if selected { ui::ACCENT_DEEP } else { ui::INK },
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
-    }
-    canvas.blit_to(dis.hDC, dis.rcItem.left, dis.rcItem.top);
-}
-
-unsafe fn combo_item_text(combo: HWND, index: i32) -> String {
-    if index < 0 {
-        return String::new();
-    }
-    let len = SendMessageW(combo, CB_GETLBTEXTLEN, Some(WPARAM(index as usize)), Some(LPARAM(0))).0 as i32;
-    if len <= 0 {
-        return String::new();
-    }
-    let mut buf = vec![0u16; len as usize + 1];
-    let copied = SendMessageW(
-        combo,
-        CB_GETLBTEXT,
-        Some(WPARAM(index as usize)),
-        Some(LPARAM(buf.as_mut_ptr() as isize)),
-    ).0 as usize;
-    String::from_utf16_lossy(&buf[..copied.min(buf.len())])
-}
-
-fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
-    let id = dis.CtlID as i32;
-    let hovered = st.hovered == Some(dis.hwndItem);
-    let pressed = (dis.itemState.0 & ODS_SELECTED.0) != 0;
-    let disabled = (dis.itemState.0 & ODS_DISABLED.0) != 0;
-    let focused = (dis.itemState.0 & ODS_FOCUS.0) != 0;
-
+fn dropdown_value_for(id: i32, draft: &DraftState, mic_names: &[String]) -> String {
     match id {
-        ID_BRAND => {
-            // 品牌区：与网站一致的红色圆角方块 + 相机取景环白点，点击打开官网。
-            let w = dis.rcItem.right - dis.rcItem.left;
-            let h = dis.rcItem.bottom - dis.rcItem.top;
-            let scale = st.scale.max(1.0);
-            if let Some(mut canvas) = DibCanvas::new(w, h) {
-                canvas.surface.fill(ui::SIDEBAR);
-                let ic = (26.0 * scale).round() as i32;
-                let brand = ui::render_brand_pixels(ic, ui::BRAND_IDLE, false);
-                // 按钮从 (8,8) 开始，图标左边放在 14 逻辑像素处，绝对位置 22，与导航图标列对齐。
-                let ix = (14.0 * scale).round() as i32;
-                let iy = ((h - ic) / 2).max(0);
-                for py in 0..ic {
-                    for px in 0..ic {
-                        let p = brand.pixels[(py * ic + px) as usize];
-                        let a = ((p >> 24) & 0xFF) as f32 / 255.0;
-                        if a > 0.002 {
-                            let c = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
-                            canvas.surface.blend_opaque(ix + px, iy + py, c, a);
+        ID_FPS => {
+            if draft.fps_idx < FPS_CHOICES.len() {
+                format!("{} FPS", FPS_CHOICES[draft.fps_idx])
+            } else {
+                "跟随显示器刷新率".to_string()
+            }
+        }
+        ID_RESOLUTION => {
+            if draft.res_idx == 0 {
+                "原生分辨率".to_string()
+            } else if draft.res_idx > 0 && (draft.res_idx as usize) <= RESOLUTION_CHOICES.len() {
+                format!("{}p", RESOLUTION_CHOICES[(draft.res_idx - 1) as usize])
+            } else {
+                "自定义（上限）".to_string()
+            }
+        }
+        ID_CODEC => draft.codec.describe().to_string(),
+        ID_BITRATE => {
+            if draft.bitrate_idx <= 0 {
+                "智能画质（推荐）".to_string()
+            } else if (draft.bitrate_idx as usize) <= BITRATE_CHOICES.len() {
+                format!("{} Mbps", BITRATE_CHOICES[(draft.bitrate_idx - 1) as usize])
+            } else {
+                "自定义".to_string()
+            }
+        }
+        ID_MIC_DEVICE => mic_names.get(draft.mic_idx).cloned().unwrap_or_else(|| "系统默认麦克风".to_string()),
+        ID_TARGET_MOUSE => draft.target.describe().to_string(),
+        ID_HOLD_STOP => hold_stop_label(draft.hold_stop_ms),
+        ID_BORDER_WIDTH => match draft.border_width {
+            BorderWidth::Thin => "细（2 像素）",
+            BorderWidth::Normal => "标准（3.5 像素）",
+            BorderWidth::Thick => "粗（6 像素）",
+        }
+        .to_string(),
+        ID_SOUND_STYLE => draft.sound_style.describe().to_string(),
+        _ => String::new(),
+    }
+}
+
+fn popup_list_rect(field: Frame, count: usize, lw: i32, lh: i32) -> Frame {
+    let item_h = 30;
+    let pad = 6;
+    let list_w = field.w.max(160).min(lw - 20);
+    let list_h = count as i32 * item_h + pad * 2;
+    let x = field.x.min(lw - 10 - list_w).max(CONTENT_X);
+    let below = field.bottom() + 4;
+    let y = if below + list_h <= lh - 8 {
+        below
+    } else {
+        (field.y - 4 - list_h).max(8)
+    };
+    Frame::new(x, y, list_w, list_h)
+}
+
+fn popup_item_rect(list: Frame, index: usize) -> Frame {
+    Frame::new(list.x + 4, list.y + 6 + index as i32 * 30, list.w - 8, 30)
+}
+
+fn dropdown_geometry(st: &UiState, id: i32) -> Option<(Frame, Frame)> {
+    let field = dropdown_rect(st.page, id, st.logical_w)?;
+    let count = dropdown_options(st, id).len();
+    if count == 0 {
+        return None;
+    }
+    Some((field, popup_list_rect(field, count, st.logical_w, st.logical_h)))
+}
+
+fn draw_dropdown_popup(
+    canvas: &mut DibCanvas,
+    st: &UiState,
+    page: usize,
+    id: i32,
+    highlight: usize,
+    s: f32,
+) {
+    let Some(field) = dropdown_rect(page, id, st.logical_w) else { return };
+    let options = dropdown_options(st, id);
+    if options.is_empty() {
+        return;
+    }
+    let list = popup_list_rect(field, options.len(), st.logical_w, st.logical_h);
+    canvas.read_back_pixels();
+    {
+        let sf = &mut canvas.surface;
+        fill_round(sf, Frame::new(list.x + 2, list.y + 4, list.w, list.h), 12, (20, 20, 19), 0.10, s);
+        fill_round(sf, Frame::new(list.x + 1, list.y + 7, list.w, list.h), 12, (20, 20, 19), 0.06, s);
+        fill_round(sf, list, 12, ui::INPUT, 1.0, s);
+        stroke_round(sf, list, 12, 1.0, ui::BORDER_STRONG, 1.0, s);
+        let selected = selected_dropdown_index(st, id);
+        for i in 0..options.len() {
+            if i == highlight || i == selected {
+                let item = popup_item_rect(list, i);
+                fill_round(
+                    sf,
+                    Frame::new(item.x, item.y + 2, item.w, item.h - 4),
+                    6,
+                    if i == selected { ui::ACCENT_SOFT } else { ui::HOVER },
+                    1.0,
+                    s,
+                );
+            }
+        }
+    }
+    canvas.flush_pixels();
+    let selected = selected_dropdown_index(st, id);
+    for (i, text) in options.iter().enumerate() {
+        let item = popup_item_rect(list, i);
+        canvas.draw_text(
+            st.res.font_body,
+            text,
+            text_rect(Frame::new(item.x + 6, item.y, item.w - 12, item.h), s),
+            if i == selected { ui::ACCENT_DEEP } else { ui::INK },
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 交互
+// ---------------------------------------------------------------------------
+
+unsafe fn invalidate(hwnd: HWND) {
+    let _ = InvalidateRect(Some(hwnd), None, false);
+    let _ = UpdateWindow(hwnd);
+}
+
+unsafe fn refresh_after_change(hwnd: HWND) {
+    {
+        if let Ok(mut g) = UI.lock() {
+            if let Some(st) = g.as_mut() {
+                let current = st.current.clone();
+                st.draft.update_hints(&current);
+            }
+        }
+    }
+    refresh_dirty(hwnd);
+    sync_edit_controls(hwnd);
+    invalidate(hwnd);
+}
+
+unsafe fn refresh_dirty(hwnd: HWND) {
+    let new_dirty = is_dirty(hwnd);
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            st.dirty = new_dirty;
+        }
+    }
+}
+
+unsafe fn close(hwnd: HWND) {
+    let _ = DestroyWindow(hwnd);
+}
+
+unsafe fn open_site(hwnd: HWND) {
+    let url = wide(SITE_URL);
+    let result = ShellExecuteW(
+        Some(hwnd),
+        windows::core::w!("open"),
+        PCWSTR(url.as_ptr()),
+        PCWSTR::null(),
+        PCWSTR::null(),
+        SW_SHOWNORMAL,
+    );
+    if (result.0 as isize) <= 32 {
+        log::error("打开官网失败");
+    }
+}
+
+unsafe fn handle_action(hwnd: HWND, action: Action) {
+    match action {
+        Action::Close => confirm_close(hwnd),
+        Action::Brand => {
+            let now = std::time::Instant::now();
+            let mut open = false;
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    open = st
+                        .last_brand_click
+                        .map(|last| now.duration_since(last) <= std::time::Duration::from_millis(GetDoubleClickTime() as u64))
+                        .unwrap_or(false);
+                    st.last_brand_click = if open { None } else { Some(now) };
+                }
+            }
+            if open {
+                open_site(hwnd);
+            }
+        }
+        Action::Nav(idx) => switch_page(hwnd, idx),
+        Action::Save => {
+            if is_dirty(hwnd) {
+                save(hwnd);
+            }
+        }
+        Action::Dropdown(id) => {
+            let (highlight, count) = {
+                let Ok(g) = UI.lock() else { return };
+                let Some(st) = g.as_ref() else { return };
+                (selected_dropdown_index(st, id), dropdown_options(st, id).len())
+            };
+            if count == 0 {
+                return;
+            }
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    st.open_dropdown = Some(id);
+                    st.dropdown_highlight = highlight;
+                }
+            }
+            sync_edit_controls(hwnd);
+            invalidate(hwnd);
+        }
+        Action::Toggle(id) => {
+            let changed = if let Ok(mut g) = UI.lock() {
+                g.as_mut().map(|st| toggle_draft(&mut st.draft, id)).unwrap_or(false)
+            } else {
+                false
+            };
+            if changed {
+                refresh_after_change(hwnd);
+            }
+        }
+        Action::Edit(id) => {
+            if id != 0 {
+                if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
+                    if IsWindowEnabled(ctrl).as_bool() {
+                        let _ = SetFocus(Some(ctrl));
+                    }
+                }
+            }
+        }
+        Action::KeyCapture(slot) => {
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    st.capture_slot = Some(slot);
+                }
+            }
+            let _ = SetFocus(Some(hwnd));
+            invalidate(hwnd);
+        }
+        Action::Modifier(start, bit) => {
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    if start {
+                        st.draft.start_mods ^= bit;
+                    } else {
+                        st.draft.pause_mods ^= bit;
+                    }
+                }
+            }
+            refresh_after_change(hwnd);
+        }
+        Action::Browse => {
+            browse(hwnd);
+            refresh_after_change(hwnd);
+        }
+        Action::CleanCache => clean_cache_now(hwnd),
+        Action::CheckUpdate => {
+            crate::tray::manual_update_check();
+            show_info(hwnd, "检查更新", "已在后台联网检查，有新版本会弹窗提示或自动安装。");
+        }
+    }
+}
+
+unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
+    let mut sound_cue: Option<SoundStyle> = None;
+    let mut set_hold_text: Option<String> = None;
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            let d = &mut st.draft;
+            match id {
+                ID_FPS => d.fps_idx = index.min(FPS_CHOICES.len()),
+                ID_RESOLUTION => d.res_idx = index.min(RESOLUTION_CHOICES.len() + 1) as i32,
+                ID_CODEC => d.codec = if index == 1 { VideoCodec::Hevc } else { VideoCodec::H264 },
+                ID_BITRATE => d.bitrate_idx = index.min(BITRATE_CHOICES.len() + 1) as i32,
+                ID_MIC_DEVICE => d.mic_idx = index.min(st.mic_names.len().saturating_sub(1)),
+                ID_TARGET_MOUSE => {
+                    d.target = match index {
+                        0 => TargetMode::Mouse,
+                        1 => TargetMode::Ask,
+                        _ => TargetMode::Last,
+                    }
+                }
+                ID_HOLD_STOP => {
+                    if index < HOLD_STOP_PRESETS.len() {
+                        d.hold_stop_ms = HOLD_STOP_PRESETS[index];
+                    } else if !hold_stop_is_custom(d.hold_stop_ms) {
+                        d.hold_stop_ms = 650;
+                        set_hold_text = Some(trim_seconds(650));
+                    } else {
+                        set_hold_text = Some(trim_seconds(d.hold_stop_ms));
+                    }
+                }
+                ID_BORDER_WIDTH => {
+                    d.border_width = match index {
+                        0 => BorderWidth::Thin,
+                        1 => BorderWidth::Normal,
+                        _ => BorderWidth::Thick,
+                    }
+                }
+                ID_SOUND_STYLE => {
+                    let styles = SoundStyle::all();
+                    if let Some(style) = styles.get(index).copied() {
+                        d.sound_style = style;
+                        if d.sound_effects {
+                            sound_cue = Some(style);
                         }
                     }
                 }
-                canvas.flush_pixels();
-                let text_left = ix + ic + (8.0 * scale).round() as i32;
-                let top15 = (5.0 * scale).round() as i32;
-                let bottom31 = (30.0 * scale).round() as i32;
-                canvas.draw_text(
-                    st.res.font_brand,
-                    "RECFrame",
-                    RECT { left: text_left, top: top15, right: w - 2, bottom: bottom31 },
-                    ui::INK,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-                );
-                canvas.draw_text(
-                    st.res.font_sub,
-                    &format!("v{}", env!("CARGO_PKG_VERSION")),
-                    RECT { left: text_left + 1, top: bottom31 - (2.0 * scale) as i32, right: w - 2, bottom: h - (2.0 * scale) as i32 },
-                    ui::INK_SUB,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-                );
-                canvas.blit_to(dis.hDC, dis.rcItem.left, dis.rcItem.top);
+                _ => {}
+            }
+            st.open_dropdown = None;
+            st.hover = None;
+            st.pressed = None;
+        }
+    }
+    if let Some(text) = set_hold_text {
+        if let Ok(mut g) = UI.lock() {
+            if let Some(st) = g.as_mut() {
+                st.suppress_change = true;
             }
         }
-        ID_BORDER_WIDTH | ID_SOUND_STYLE => {
-            let label = if id == ID_BORDER_WIDTH {
-                match st.draft.border_width {
-                    recframe_core::settings::BorderWidth::Thin => "细（2 像素）",
-                    recframe_core::settings::BorderWidth::Normal => "标准（3.5 像素）",
-                    recframe_core::settings::BorderWidth::Thick => "粗（6 像素）",
-                }
-            } else {
-                match st.draft.sound_style {
-                    recframe_core::settings::SoundStyle::Soft => "柔和（默认）",
-                    recframe_core::settings::SoundStyle::Chime => "双音提示",
-                    recframe_core::settings::SoundStyle::System => "系统提示音",
-                    _ => st.draft.sound_style.describe(),
-                }
-            };
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                &format!("{label}  ›"),
-                st.res.font_body,
-                ButtonStyle::Secondary,
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CARD,
-                st.scale,
-            );
+        set_edit_text(hwnd, ID_HOLD_STOP_EDIT, &text);
+        if let Ok(mut g) = UI.lock() {
+            if let Some(st) = g.as_mut() {
+                st.suppress_change = false;
+            }
         }
-        ID_HOLD_STOP => {
-            let ms = st.draft.hold_stop_ms;
-            let on = ms > 0;
-            let label = match ms {
-                500 => "长按 0.5 秒",
-                800 => "长按 0.8 秒",
-                1200 => "长按 1.2 秒",
-                _ => "按一下",
-            };
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                label,
-                st.res.font_btn,
-                ButtonStyle::PillToggle { active: on },
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CANVAS,
-                st.scale,
-            );
-        }
-        ID_KEY_START | ID_KEY_PAUSE => {
-            let (mods, key, capturing) = if id == ID_KEY_START {
-                (st.draft.start_mods, st.draft.start_key, st.capture_slot == Some(ID_CAPTURE_START))
-            } else {
-                (st.draft.pause_mods, st.draft.pause_key, st.capture_slot == Some(ID_CAPTURE_PAUSE))
-            };
-            let combo = KeyCombo::new(mods, key);
-            let label = if capturing { "按下按键…".to_string() } else { combo.describe() };
-            let style = if capturing { ButtonStyle::PillToggle { active: true } } else { ButtonStyle::Secondary };
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                &label,
-                st.res.font_btn,
-                style,
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CARD,
-                st.scale,
-            );
-        }
-        ID_COUNTDOWN => {
-            let on = st.draft.countdown_on;
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                if on { "倒计时" } else { "关闭" },
-                st.res.font_btn,
-                ButtonStyle::PillToggle { active: on },
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CARD,
-                st.scale,
-            );
-        }
-        ID_NAV_GENERAL | ID_NAV_HOTKEY | ID_NAV_MEDIA | ID_NAV_OVERLAY => {
-            let idx = (id - ID_NAV_GENERAL) as usize;
-            let (text, glyph) = match idx {
-                0 => ("常规", GlyphKind::General),
-                1 => ("快捷键与目标", GlyphKind::Hotkey),
-                2 => ("画面与声音", GlyphKind::Media),
-                _ => ("取景与提示", GlyphKind::Frame),
-            };
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                text,
-                st.res.font_btn,
-                ButtonStyle::NavItem { active: st.page == idx, glyph },
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::SIDEBAR,
-                st.scale,
-            );
-        }
-        1 => ui::draw_button(
-            dis.hDC,
-            dis.rcItem,
-            "保存",
-            st.res.font_btn,
-            ButtonStyle::Primary,
-            hovered,
-            pressed,
-            disabled,
-            focused,
-            ui::CANVAS,
-            st.scale,
-        ),
-        2 => ui::draw_button(
-            dis.hDC,
-            dis.rcItem,
-            "取消",
-            st.res.font_btn,
-            ButtonStyle::Secondary,
-            hovered,
-            pressed,
-            disabled,
-            focused,
-            ui::CANVAS,
-            st.scale,
-        ),
-        ID_BROWSE | ID_CLEAN_CACHE_NOW | ID_CHECK_UPDATE => {
-            let text = match id {
-                ID_BROWSE => "浏览…",
-                ID_CLEAN_CACHE_NOW => "清理缓存",
-                ID_CHECK_UPDATE => "检查更新",
-                _ => "",
-            };
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                text,
-                st.res.font_btn,
-                ButtonStyle::Secondary,
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CARD,
-                st.scale,
-            );
-        }
-        ID_IMPORT_CONFIG => {
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                "导入配置",
-                st.res.font_btn,
-                ButtonStyle::Secondary,
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CANVAS,
-                st.scale,
-            );
-        }
-        ID_CLOSE_WINDOW => {
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                "×",
-                st.res.font_btn,
-                ButtonStyle::Ghost,
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CANVAS,
-                st.scale,
-            );
-        }
-        ID_START_CTRL | ID_START_ALT | ID_START_SHIFT | ID_START_WIN => {
-            let (label, bit) = match id {
-                ID_START_CTRL => ("Ctrl", MOD_CONTROL),
-                ID_START_ALT => ("Alt", MOD_ALT),
-                ID_START_SHIFT => ("Shift", MOD_SHIFT),
-                _ => ("Win", MOD_WIN),
-            };
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                label,
-                st.res.font_btn,
-                ButtonStyle::PillToggle { active: st.draft.start_mods & bit != 0 },
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CARD,
-                st.scale,
-            );
-        }
-        ID_PAUSE_CTRL | ID_PAUSE_ALT | ID_PAUSE_SHIFT | ID_PAUSE_WIN => {
-            let (label, bit) = match id {
-                ID_PAUSE_CTRL => ("Ctrl", MOD_CONTROL),
-                ID_PAUSE_ALT => ("Alt", MOD_ALT),
-                ID_PAUSE_SHIFT => ("Shift", MOD_SHIFT),
-                _ => ("Win", MOD_WIN),
-            };
-            ui::draw_button(
-                dis.hDC,
-                dis.rcItem,
-                label,
-                st.res.font_btn,
-                ButtonStyle::PillToggle { active: st.draft.pause_mods & bit != 0 },
-                hovered,
-                pressed,
-                disabled,
-                focused,
-                ui::CARD,
-                st.scale,
-            );
-        }
-        ID_TARGET_MOUSE | ID_TARGET_ASK | ID_TARGET_LAST => {
-            let (mode, glyph, title, sub) = match id {
-                ID_TARGET_MOUSE => (TargetMode::Mouse, GlyphKind::Monitor, "全屏录制", "自动录光标所在屏幕"),
-                ID_TARGET_ASK => (TargetMode::Ask, GlyphKind::TargetAsk, "选择窗口或区域", "自动列出窗口或框选"),
-                _ => (TargetMode::Last, GlyphKind::TargetLast, "沿用上次目标", "复用上次显示器或区域"),
-            };
-            ui::draw_target_card(
-                dis.hDC,
-                dis.rcItem,
-                glyph,
-                title,
-                sub,
-                st.res.font_btn,
-                st.res.font_sub,
-                st.draft.target == mode,
-                hovered,
-                pressed,
-                focused,
-                ui::CARD,
-                st.scale,
-            );
-        }
-        ID_AUTOSTART
-        | ID_TRIM
-        | ID_AUTO_CLEAN
-        | ID_RECORD_CURSOR
-        | ID_SOUND_SYSTEM
-        | ID_MIC
-        | ID_SHOW_BORDER
-        | ID_RECORD_BORDER
-        | ID_RECORD_BAR
-        | ID_SOUND_EFFECTS
-        | ID_COPY_PATH
-        | ID_NOTIFY_SAVED
-        | ID_AUTO_UPDATE => {
-            let checked = match id {
-                ID_AUTOSTART => st.draft.autostart,
-                ID_TRIM => st.draft.trim_memory,
-                ID_AUTO_CLEAN => st.draft.auto_clean_cache,
-                ID_RECORD_CURSOR => st.draft.record_cursor,
-                ID_SOUND_SYSTEM => st.draft.record_system_audio,
-                ID_MIC => st.draft.record_microphone,
-                ID_SHOW_BORDER => st.draft.show_border,
-                ID_RECORD_BORDER => st.draft.record_border,
-                ID_RECORD_BAR => st.draft.record_control_bar,
-                ID_COPY_PATH => st.draft.copy_path,
-                ID_NOTIFY_SAVED => st.draft.notify_saved,
-                ID_AUTO_UPDATE => st.draft.auto_update,
-                _ => st.draft.sound_effects,
-            };
-            let progress = st.toggle_anim.get(&id).map(|(v, _)| *v).unwrap_or(if checked { 1.0 } else { 0.0 });
-            ui::draw_toggle(dis.hDC, dis.rcItem, checked, hovered, disabled, focused, ui::CARD, st.scale, progress);
-        }
-        _ => {}
     }
+    if let Some(style) = sound_cue {
+        sound::play_async_style(Cue::Start, style);
+    }
+    refresh_after_change(hwnd);
+    let _ = SetFocus(Some(hwnd));
 }
 
-unsafe fn toggle_draft_control(hwnd: HWND, id: i32) {
-    let page = {
-        let Ok(mut guard) = UI.lock() else { return };
-        let Some(st) = guard.as_mut() else { return };
-        match id {
-            ID_AUTOSTART => st.draft.autostart = !st.draft.autostart,
-            ID_TRIM => st.draft.trim_memory = !st.draft.trim_memory,
-            ID_AUTO_CLEAN => st.draft.auto_clean_cache = !st.draft.auto_clean_cache,
-            ID_RECORD_CURSOR => st.draft.record_cursor = !st.draft.record_cursor,
-            ID_SOUND_SYSTEM => st.draft.record_system_audio = !st.draft.record_system_audio,
-            ID_MIC => st.draft.record_microphone = !st.draft.record_microphone,
-            ID_SHOW_BORDER => st.draft.show_border = !st.draft.show_border,
-            ID_RECORD_BORDER => {
-                if !st.draft.show_border {
-                    return;
-                }
-                st.draft.record_border = !st.draft.record_border;
-            }
-            ID_RECORD_BAR => {
-                if !st.draft.show_border {
-                    return;
-                }
-                st.draft.record_control_bar = !st.draft.record_control_bar;
-            }
-            ID_SOUND_EFFECTS => st.draft.sound_effects = !st.draft.sound_effects,
-            ID_COPY_PATH => st.draft.copy_path = !st.draft.copy_path,
-            ID_NOTIFY_SAVED => st.draft.notify_saved = !st.draft.notify_saved,
-            ID_AUTO_UPDATE => st.draft.auto_update = !st.draft.auto_update,
-            _ => return,
-        }
-        st.page
-    };
-    let target = {
-        let g = UI.lock().ok();
-        let on = g.as_ref().and_then(|g| g.as_ref().map(|st| match id {
-            ID_AUTOSTART => st.draft.autostart,
-            ID_TRIM => st.draft.trim_memory,
-            ID_AUTO_CLEAN => st.draft.auto_clean_cache,
-            ID_RECORD_CURSOR => st.draft.record_cursor,
-            ID_SOUND_SYSTEM => st.draft.record_system_audio,
-            ID_MIC => st.draft.record_microphone,
-            ID_SHOW_BORDER => st.draft.show_border,
-            ID_RECORD_BORDER => st.draft.record_border,
-            ID_RECORD_BAR => st.draft.record_control_bar,
-            ID_COPY_PATH => st.draft.copy_path,
-            ID_NOTIFY_SAVED => st.draft.notify_saved,
-            ID_AUTO_UPDATE => st.draft.auto_update,
-            _ => st.draft.sound_effects,
-        }));
-        on.unwrap_or(false)
-    };
+unsafe fn close_dropdown(hwnd: HWND) {
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
-            let cur = st.toggle_anim.get(&id).map(|(v, _)| *v).unwrap_or(if target { 0.0 } else { 1.0 });
-            st.toggle_anim.insert(id, (cur, if target { 1.0 } else { 0.0 }));
+            st.open_dropdown = None;
         }
     }
-    if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-        let _ = InvalidateRect(Some(ctrl), None, false);
+    sync_edit_controls(hwnd);
+    invalidate(hwnd);
+}
+
+unsafe fn switch_page(hwnd: HWND, new_page: usize) {
+    if new_page > 3 {
+        return;
     }
-    let _ = SetTimer(Some(hwnd), TIMER_ANIM, ANIM_FRAME_MS, None);
-    sync_enabled(hwnd);
-    // 第 3 页左侧有红框预览，开关一翻就要重画预览；其他页只重画被点的开关本身。
-    if page == 3 {
-        let _ = InvalidateRect(Some(hwnd), None, false);
+    let changed = if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            if st.page == new_page {
+                false
+            } else {
+                st.page = new_page;
+                st.open_dropdown = None;
+                st.capture_slot = None;
+                st.hover = None;
+                st.pressed = None;
+                true
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if !changed {
+        return;
+    }
+    sync_edit_controls(hwnd);
+    let _ = SetFocus(Some(hwnd));
+    invalidate(hwnd);
+}
+
+unsafe fn browse(hwnd: HWND) {
+    let result: windows::core::Result<IFileOpenDialog> =
+        CoCreateInstance(&FileOpenDialog, None::<&windows::core::IUnknown>, CLSCTX_ALL);
+    let Ok(dialog) = result else { return };
+    if let Ok(options) = dialog.GetOptions() {
+        let _ = dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    }
+    if dialog.Show(Some(hwnd)).is_err() {
+        return;
+    }
+    if let Ok(item) = dialog.GetResult() {
+        let item: IShellItem = item;
+        if let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) {
+            if !name.0.is_null() {
+                if let Ok(text) = name.to_string() {
+                    set_edit_text(hwnd, ID_DIR_EDIT, &text);
+                }
+                CoTaskMemFree(Some(name.0 as *const c_void));
+            }
+        }
     }
 }
 
@@ -1783,15 +2249,14 @@ unsafe fn clean_cache_now(hwnd: HWND) {
 }
 
 unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
-    let output_dir = get_text(hwnd, ID_DIR_EDIT);
-    if output_dir.is_empty() {
+    let output_dir_text = get_text(hwnd, ID_DIR_EDIT);
+    if output_dir_text.is_empty() {
         return Err("保存目录不能为空。".to_string());
     }
-    let output_dir = std::path::PathBuf::from(output_dir);
-    if let Err(err) = crate::recorder::probe_writable(&output_dir) {
+    let output_dir = std::path::PathBuf::from(output_dir_text);
+    if let Err(err) = recorder::probe_writable(&output_dir) {
         return Err(format!("保存目录不可写：{err}"));
     }
-
     let draft = UI
         .lock()
         .ok()
@@ -1801,18 +2266,14 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
     let start_stop = KeyCombo::new(draft.start_mods | recframe_core::settings::MOD_NOREPEAT, draft.start_key);
     let pause_resume = KeyCombo::new(draft.pause_mods | recframe_core::settings::MOD_NOREPEAT, draft.pause_key);
     if start_stop == pause_resume {
-        return Err(format!(
-            "开始/结束和暂停/继续不能是同一个组合（{}）。",
-            start_stop.describe()
-        ));
+        return Err(format!("开始/结束和暂停/继续不能是同一个组合（{}）。", start_stop.describe()));
     }
     if start_stop.key == 0 || pause_resume.key == 0 {
         return Err("快捷键还没按下：请点击按钮后按一个键。".to_string());
     }
 
     let countdown_seconds = if draft.countdown_on {
-        let text = get_text(hwnd, ID_COUNTDOWN_EDIT);
-        let secs = text
+        let secs = get_text(hwnd, ID_COUNTDOWN_EDIT)
             .parse::<u32>()
             .map_err(|_| "倒计时要填 1 到 60 之间的整数秒。".to_string())?;
         if !(1..=60).contains(&secs) {
@@ -1822,37 +2283,23 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
     } else {
         0
     };
-    let fps_idx = get_combo(hwnd, ID_FPS);
-    let fps = if fps_idx >= 0 && (fps_idx as usize) < FPS_CHOICES.len() {
-        FpsMode::Fixed(FPS_CHOICES[fps_idx as usize])
-    } else {
-        FpsMode::FollowRefresh
-    };
-    let resolution = match get_combo(hwnd, ID_RESOLUTION) {
-        idx if idx >= 1 && (idx as usize) <= RESOLUTION_CHOICES.len() => {
-            ResolutionMode::Height(RESOLUTION_CHOICES[(idx - 1) as usize])
+
+    let fps = draft.fps_mode();
+    let resolution = if draft.resolution_custom() {
+        let w = get_text(hwnd, ID_CUSTOM_W)
+            .parse::<u32>()
+            .map_err(|_| "自定义宽度要填 320 到 16384 的整数。".to_string())?;
+        let h = get_text(hwnd, ID_CUSTOM_H)
+            .parse::<u32>()
+            .map_err(|_| "自定义高度要填 240 到 16384 的整数。".to_string())?;
+        if !(320..=16384).contains(&w) || !(240..=16384).contains(&h) {
+            return Err("自定义宽高要在 320×240 到 16384×16384 之间。".to_string());
         }
-        idx if idx == RESOLUTION_CHOICES.len() as i32 + 1 => {
-            let w = get_text(hwnd, ID_CUSTOM_W).parse::<u32>().map_err(|_| "自定义宽度要填 320 到 16384 的整数。".to_string())?;
-            let h = get_text(hwnd, ID_CUSTOM_H).parse::<u32>().map_err(|_| "自定义高度要填 240 到 16384 的整数。".to_string())?;
-            if !(320..=16384).contains(&w) || !(240..=16384).contains(&h) {
-                return Err("自定义宽高要在 320×240 到 16384×16384 之间。".to_string());
-            }
-            ResolutionMode::Custom { max_width: w, max_height: h }
-        }
-        _ => ResolutionMode::Native,
-    };
-    let codec = if get_combo(hwnd, ID_CODEC) == 1 {
-        VideoCodec::Hevc
+        ResolutionMode::Custom { max_width: w, max_height: h }
     } else {
-        VideoCodec::H264
+        draft.resolution_mode()
     };
-    let br_idx = get_combo(hwnd, ID_BITRATE);
-    let bitrate = if br_idx <= 0 {
-        BitrateMode::Auto
-    } else if br_idx <= BITRATE_CHOICES.len() as i32 {
-        BitrateMode::FixedMbps(BITRATE_CHOICES[(br_idx - 1) as usize])
-    } else {
+    let bitrate = if draft.bitrate_custom() {
         let mbps = get_text(hwnd, ID_CUSTOM_BITRATE)
             .parse::<u32>()
             .map_err(|_| "自定义码率要填 1 到 200 之间的整数（Mbps）。".to_string())?;
@@ -1860,20 +2307,34 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
             return Err("自定义码率要在 1 到 200 Mbps 之间。".to_string());
         }
         BitrateMode::FixedMbps(mbps)
+    } else {
+        draft.bitrate_mode()
     };
 
-    let mic_index = get_combo(hwnd, ID_MIC_DEVICE).max(0) as usize;
+    let hold_stop_ms = if draft.hold_custom() {
+        let text = get_text(hwnd, ID_HOLD_STOP_EDIT);
+        let sec = text
+            .parse::<f32>()
+            .map_err(|_| "自定义长按时间要填 0.3 到 2.0 之间的秒数。".to_string())?;
+        if !(0.3..=2.0).contains(&sec) {
+            return Err("自定义长按时间要在 0.3 到 2.0 秒之间。".to_string());
+        }
+        (sec * 1000.0).round() as u32
+    } else {
+        draft.hold_stop_ms
+    };
+
     let mic_device = UI
         .lock()
         .ok()
-        .and_then(|guard| guard.as_ref().and_then(|state| state.mic_ids.get(mic_index).cloned()))
+        .and_then(|guard| guard.as_ref().and_then(|s| s.mic_ids.get(s.draft.mic_idx).cloned()))
         .unwrap_or_default();
 
     let mut settings = Settings {
         output_dir,
         fps,
         resolution,
-        codec,
+        codec: draft.codec,
         bitrate,
         record_cursor: draft.record_cursor,
         record_system_audio: draft.record_system_audio,
@@ -1894,7 +2355,7 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         copy_path: draft.copy_path,
         notify_saved: draft.notify_saved,
         auto_update: draft.auto_update,
-        hold_stop_ms: draft.hold_stop_ms,
+        hold_stop_ms,
         border_width: draft.border_width,
         sound_style: draft.sound_style,
         camera_enabled: current.camera_enabled,
@@ -1907,8 +2368,18 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
     Ok(settings)
 }
 
+unsafe fn is_dirty(hwnd: HWND) -> bool {
+    let Some(current) = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.current.clone())) else {
+        return false;
+    };
+    match collect(hwnd, &current) {
+        Ok(settings) => settings.serialize() != current.serialize(),
+        Err(_) => true,
+    }
+}
+
 unsafe fn save(hwnd: HWND) {
-    let Some(current) = UI.lock().ok().and_then(|guard| guard.as_ref().map(|state| state.current.clone())) else {
+    let Some(current) = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.current.clone())) else {
         return;
     };
     let settings = match collect(hwnd, &current) {
@@ -1919,17 +2390,10 @@ unsafe fn save(hwnd: HWND) {
         }
     };
     if settings.output_dir != current.output_dir {
-        let msg = format!("保存目录改为\n{}？", settings.output_dir.display());
-        let text = wide(&msg);
-        let caption = wide("更改保存目录");
-        let answer = MessageBoxW(
-            Some(hwnd),
-            PCWSTR(text.as_ptr()),
-            PCWSTR(caption.as_ptr()),
-            windows::Win32::UI::WindowsAndMessaging::MB_YESNO
-                | windows::Win32::UI::WindowsAndMessaging::MB_ICONQUESTION,
-        );
-        if answer != windows::Win32::UI::WindowsAndMessaging::IDYES {
+        let actions = [ModalAction::new("取消", ModalRole::Secondary), ModalAction::new("保存", ModalRole::Primary)];
+        let body = format!("保存目录改为\n{}？", settings.output_dir.display());
+        let choice = modal::show(hwnd, "更改保存目录", &body, &actions, 1, 0);
+        if choice != 1 {
             log::info("用户取消更改保存目录，设置未保存");
             return;
         }
@@ -1945,156 +2409,295 @@ unsafe fn save(hwnd: HWND) {
 }
 
 unsafe fn show_error(hwnd: HWND, title: &str, message: &str) {
-    let text = wide(message);
-    let caption = wide(title);
-    let _ = MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(caption.as_ptr()), MB_OK | MB_ICONWARNING);
+    let actions = [ModalAction::new("知道了", ModalRole::Secondary)];
+    let _ = modal::show(hwnd, title, message, &actions, 0, 0);
 }
 
 unsafe fn show_info(hwnd: HWND, title: &str, message: &str) {
-    let text = wide(message);
-    let caption = wide(title);
-    let _ = MessageBoxW(Some(hwnd), PCWSTR(text.as_ptr()), PCWSTR(caption.as_ptr()), MB_OK | MB_ICONINFORMATION);
+    let actions = [ModalAction::new("知道了", ModalRole::Secondary)];
+    let _ = modal::show(hwnd, title, message, &actions, 0, 0);
 }
 
-unsafe fn browse(hwnd: HWND) {
-    let result: windows::core::Result<IFileOpenDialog> =
-        CoCreateInstance(&FileOpenDialog, None::<&windows::core::IUnknown>, CLSCTX_ALL);
-    let Ok(dialog) = result else {
+unsafe fn confirm_close(hwnd: HWND) {
+    if !is_dirty(hwnd) {
+        close(hwnd);
         return;
+    }
+    let actions = [
+        ModalAction::new("不保存", ModalRole::Secondary),
+        ModalAction::new("取消", ModalRole::Secondary),
+        ModalAction::new("保存", ModalRole::Primary),
+    ];
+    let choice = modal::show(hwnd, "保存更改？", "你对设置做了改动，还没有保存。", &actions, 2, 1);
+    if choice == 2 {
+        save(hwnd);
+    } else if choice == 0 {
+        close(hwnd);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 键盘与点击事件
+// ---------------------------------------------------------------------------
+
+unsafe fn handle_dropdown_key(hwnd: HWND, vk: u16) -> bool {
+    let (id, count, mut hi) = {
+        let Ok(g) = UI.lock() else { return false };
+        let Some(st) = g.as_ref() else { return false };
+        let Some(id) = st.open_dropdown else { return false };
+        (id, dropdown_options(st, id).len(), st.dropdown_highlight)
     };
-    if let Ok(options) = dialog.GetOptions() {
-        let _ = dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    if count == 0 {
+        return false;
     }
-    if dialog.Show(Some(hwnd)).is_err() {
+    match vk {
+        v if v == VK_DOWN.0 => {
+            hi = (hi + 1) % count;
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    st.dropdown_highlight = hi;
+                }
+            }
+            invalidate(hwnd);
+            true
+        }
+        v if v == VK_UP.0 => {
+            hi = if hi == 0 { count - 1 } else { hi - 1 };
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    st.dropdown_highlight = hi;
+                }
+            }
+            invalidate(hwnd);
+            true
+        }
+        v if v == VK_RETURN.0 => {
+            select_dropdown(hwnd, id, hi.min(count - 1));
+            true
+        }
+        v if v == VK_ESCAPE.0 => {
+            close_dropdown(hwnd);
+            true
+        }
+        _ => false,
+    }
+}
+
+unsafe fn on_lbutton_down(hwnd: HWND, lx: i32, ly: i32) {
+    let (scale, open_popup) = {
+        let Ok(g) = UI.lock() else { return };
+        let Some(st) = g.as_ref() else { return };
+        (st.scale, st.open_dropdown)
+    };
+    let x = lx as f32 / scale;
+    let y = ly as f32 / scale;
+
+    if let Some(id) = open_popup {
+        let selected = {
+            let Ok(g) = UI.lock() else { return };
+            let Some(st) = g.as_ref() else { return };
+            let geo = dropdown_geometry(st, id);
+            geo.and_then(|(_, list)| {
+                let count = dropdown_options(st, id).len();
+                (0..count).find(|i| popup_item_rect(list, *i).contains(x, y))
+            })
+        };
+        if let Some(idx) = selected {
+            select_dropdown(hwnd, id, idx);
+        } else {
+            close_dropdown(hwnd);
+        }
         return;
     }
-    if let Ok(item) = dialog.GetResult() {
-        let item: IShellItem = item;
-        if let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) {
-            if !name.0.is_null() {
-                if let Ok(text) = name.to_string() {
-                    let wide_text = wide(&text);
-                    if let Ok(edit) = GetDlgItem(Some(hwnd), ID_DIR_EDIT) {
-                        let _ = SetWindowTextW(edit, PCWSTR(wide_text.as_ptr()));
-                    }
+
+    let action = {
+        if let Ok(mut g) = UI.lock() {
+            if let Some(st) = g.as_mut() {
+                if st.capture_slot.is_some() {
+                    st.capture_slot = None;
+                    st.hover = None;
                 }
-                CoTaskMemFree(Some(name.0 as *const c_void));
             }
         }
-    }
-}
-
-unsafe fn import_config(hwnd: HWND) {
-    let result: windows::core::Result<IFileOpenDialog> =
-        CoCreateInstance(&FileOpenDialog, None::<&windows::core::IUnknown>, CLSCTX_ALL);
-    let Ok(dialog) = result else { return };
-    if let Ok(options) = dialog.GetOptions() {
-        let _ = dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-    }
-    let filter_name = wide("RECFrame 配置 (*.ini)");
-    let filter_spec = wide("*.ini");
-    let filters = [COMDLG_FILTERSPEC {
-        pszName: PCWSTR(filter_name.as_ptr()),
-        pszSpec: PCWSTR(filter_spec.as_ptr()),
-    }];
-    let _ = dialog.SetFileTypes(&filters);
-    if dialog.Show(Some(hwnd)).is_err() {
-        return;
-    }
-    let Ok(item) = dialog.GetResult() else { return };
-    let item: IShellItem = item;
-    let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) else { return };
-    if name.0.is_null() {
-        return;
-    }
-    let path = name.to_string().unwrap_or_default();
-    CoTaskMemFree(Some(name.0 as *const c_void));
-    if path.is_empty() {
-        return;
-    }
-    let path = std::path::PathBuf::from(path);
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let looks_valid = text.lines().any(|line| {
-        let key = line.split('=').next().unwrap_or("").trim();
-        matches!(key, "output_dir" | "fps" | "resolution" | "codec" | "copy_video" | "copy_path")
-    });
-    if !looks_valid {
-        show_info(hwnd, "导入配置", "这个文件不是 RECFrame 的 ini 配置，没有改动当前设置。");
-        return;
-    }
-    let imported = Settings::load_from(&path);
-    if let Ok(mut guard) = UI.lock() {
-        if let Some(st) = guard.as_mut() {
-            st.draft = DraftState::from_settings(&imported);
+        let Ok(g) = UI.lock() else { return };
+        let Some(st) = g.as_ref() else { return };
+        hit_test(st, x, y)
+    };
+    match action {
+        Some(Action::Edit(id)) => {
+            handle_action(hwnd, Action::Edit(id));
+        }
+        Some(action) => {
+            let _ = SetFocus(Some(hwnd));
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    st.pressed = Some(action);
+                    st.hover = Some(action);
+                }
+            }
+            let _ = SetCapture(hwnd);
+            invalidate(hwnd);
+        }
+        None => {
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    st.pressed = None;
+                }
+            }
+            let _ = SetFocus(Some(hwnd));
+            invalidate(hwnd);
         }
     }
-    populate(hwnd, &imported);
-    sync_enabled(hwnd);
-    refresh_hints(hwnd);
-    let _ = InvalidateRect(Some(hwnd), None, false);
-    let _ = UpdateWindow(hwnd);
-    show_info(hwnd, "导入配置", "配置已读入，点「保存」后生效。");
 }
 
-unsafe fn close(hwnd: HWND) {
-    let _ = DestroyWindow(hwnd);
+unsafe fn on_lbutton_up(hwnd: HWND, lx: i32, ly: i32) {
+    // 先取出 pressed 再 ReleaseCapture：ReleaseCapture 会同步发 WM_CAPTURECHANGED，
+    // 若先释放捕获，WM_CAPTURECHANGED 会把 pressed 清掉，导致所有点击都失效。
+    let fire = {
+        let Ok(mut g) = UI.lock() else { return };
+        let Some(st) = g.as_mut() else { return };
+        let x = lx as f32 / st.scale;
+        let y = ly as f32 / st.scale;
+        let pressed = st.pressed.take();
+        let over = hit_test(st, x, y);
+        st.hover = over;
+        match (pressed, over) {
+            (Some(a), Some(b)) if a == b && !matches!(a, Action::Edit(_)) => Some(a),
+            _ => None,
+        }
+    };
+    if GetCapture() == hwnd {
+        let _ = ReleaseCapture();
+    }
+    if let Some(action) = fire {
+        handle_action(hwnd, action);
+    }
+    invalidate(hwnd);
 }
 
-/// 有未保存改动时询问：是=保存并关闭，否=不保存关闭，取消=留下继续改。
-unsafe fn confirm_close(hwnd: HWND) {
-    let Some(current) = UI.lock().ok().and_then(|guard| guard.as_ref().map(|state| state.current.clone())) else {
-        close(hwnd);
-        return;
-    };
-    let dirty = match collect(hwnd, &current) {
-        Ok(settings) => settings.serialize() != current.serialize(),
-        Err(_) => true,
-    };
-    if !dirty {
-        close(hwnd);
+unsafe fn handle_capture_key(hwnd: HWND, msg: u32, wparam: WPARAM) {
+    let vk = wparam.0 as u32;
+    let is_sys = msg == WM_SYSKEYDOWN;
+    if vk == VK_ESCAPE.0 as u32 {
+        if let Ok(mut g) = UI.lock() {
+            if let Some(st) = g.as_mut() {
+                st.capture_slot = None;
+            }
+        }
+        invalidate(hwnd);
         return;
     }
-    let msg = "保存更改？";
-    let text = wide(msg);
-    let caption = wide("未保存");
-    let answer = MessageBoxW(
-        Some(hwnd),
-        PCWSTR(text.as_ptr()),
-        PCWSTR(caption.as_ptr()),
-        windows::Win32::UI::WindowsAndMessaging::MB_YESNOCANCEL
-            | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING,
-    );
-    if answer == windows::Win32::UI::WindowsAndMessaging::IDYES {
-        save(hwnd);
-    } else if answer == windows::Win32::UI::WindowsAndMessaging::IDNO {
-        close(hwnd);
+    if is_sys && (vk == VK_RETURN.0 as u32 || vk == VK_TAB.0 as u32) {
+        return;
+    }
+    let Some(key) = key_from_vk(vk) else { return };
+    let mods = modifiers_now();
+    let is_edit_key = [
+        VK_SPACE.0 as u32,
+        VK_RETURN.0 as u32,
+        VK_TAB.0 as u32,
+        VK_BACK.0 as u32,
+        VK_UP.0 as u32,
+        VK_DOWN.0 as u32,
+        VK_LEFT.0 as u32,
+        VK_RIGHT.0 as u32,
+        VK_HOME.0 as u32,
+        VK_END.0 as u32,
+        VK_DELETE.0 as u32,
+        VK_INSERT.0 as u32,
+    ]
+    .contains(&key);
+    let is_alnum = (0x30..=0x39).contains(&key) || (0x41..=0x5A).contains(&key);
+    if (is_edit_key || is_alnum) && mods == 0 {
+        return;
+    }
+    let accepted = if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            if let Some(slot) = st.capture_slot.take() {
+                if slot == ID_CAPTURE_START {
+                    st.draft.start_mods = mods;
+                    st.draft.start_key = key;
+                } else {
+                    st.draft.pause_mods = mods;
+                    st.draft.pause_key = key;
+                }
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if accepted {
+        refresh_after_change(hwnd);
     }
 }
+
+fn key_from_vk(vk: u32) -> Option<u32> {
+    if matches!(vk as u16, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0x5D | 0xA0..=0xA5 | 0x5F) {
+        return None;
+    }
+    Some(vk & 0xFF)
+}
+
+fn modifiers_now() -> u32 {
+    unsafe {
+        let mut m = 0u32;
+        let down = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| -> bool {
+            (GetKeyState(vk.0 as i32) as u16 & 0x8000) != 0
+        };
+        if down(VK_CONTROL) {
+            m |= MOD_CONTROL;
+        }
+        if down(VK_MENU) {
+            m |= MOD_ALT;
+        }
+        if down(VK_SHIFT) {
+            m |= MOD_SHIFT;
+        }
+        if down(VK_LWIN) || down(VK_RWIN) {
+            m |= MOD_WIN;
+        }
+        m
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 窗口过程
+// ---------------------------------------------------------------------------
 
 unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
-        DM_GETDEFID => return LRESULT(((DC_HASDEFID << 16) | 1) as isize),
+        DM_GETDEFID => return LRESULT(((DC_HASDEFID << 16) | (ID_SAVE as u32)) as isize),
         WM_ERASEBKGND => return LRESULT(1),
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
-            let custom_res = get_combo(hwnd, ID_RESOLUTION) == (RESOLUTION_CHOICES.len() as i32 + 1);
-            let custom_br = get_combo(hwnd, ID_BITRATE) == (BITRATE_CHOICES.len() as i32 + 1);
             if let Ok(guard) = UI.lock() {
                 if let Some(st) = guard.as_ref() {
                     if let Some(mut canvas) = DibCanvas::new(rc.right - rc.left, rc.bottom - rc.top) {
-                        paint_settings_surface(
-                            &mut canvas,
-                            st.page,
-                            &st.draft,
-                            &st.res,
-                            st.scale,
-                            st.focus_edit,
-                            custom_res,
-                            custom_br,
-                        );
+                        let view = View {
+                            page: st.page,
+                            hover: st.hover,
+                            pressed: st.pressed,
+                            open_dropdown: st.open_dropdown,
+                            dropdown_highlight: st.dropdown_highlight,
+                            capture_slot: st.capture_slot,
+                            focus_edit: st.focus_edit,
+                            dirty: st.dirty,
+                            mic_names: &st.mic_names,
+                            preview: None,
+                            target_thumb: st.target_thumb.as_ref(),
+                        };
+                        paint_settings_ui(&mut canvas, &st.draft, &st.res, st.scale, &view);
+                        if let Some(id) = st.open_dropdown {
+                            draw_dropdown_popup(&mut canvas, st, st.page, id, st.dropdown_highlight, st.scale);
+                        }
                         canvas.blit_to(hdc, 0, 0);
                     }
                 }
@@ -2104,399 +2707,293 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         }
         WM_CTLCOLOREDIT => {
             let hdc = HDC(wparam.0 as *mut c_void);
-            SetBkColor(hdc, ui::colorref(ui::INPUT));
-            SetTextColor(hdc, ui::colorref(ui::INK));
-            if let Ok(guard) = UI.lock() {
-                if let Some(st) = guard.as_ref() {
-                    return LRESULT(st.res.brush_input.0 as isize);
+            let ctrl = HWND(lparam.0 as *mut c_void);
+            let enabled = IsWindowEnabled(ctrl).as_bool();
+            let (bk, fg) = if enabled { (ui::INPUT, ui::INK) } else { (ui::INPUT_DISABLED, ui::INK_DISABLED) };
+            SetBkColor(hdc, ui::colorref(bk));
+            SetTextColor(hdc, ui::colorref(fg));
+            if let Ok(g) = UI.lock() {
+                if let Some(st) = g.as_ref() {
+                    return LRESULT(if enabled { st.res.brush_input.0 } else { st.res.brush_input_disabled.0 } as isize);
                 }
             }
-        }
-        0x0308 => { // WM_CTLCOLORLISTBOX
-            let hdc = HDC(wparam.0 as *mut c_void);
-            SetBkColor(hdc, ui::colorref(ui::INPUT));
-            SetTextColor(hdc, ui::colorref(ui::INK));
-            if let Ok(guard) = UI.lock() {
-                if let Some(st) = guard.as_ref() {
-                    return LRESULT(st.res.brush_input.0 as isize);
-                }
-            }
+            return LRESULT(0);
         }
         WM_CTLCOLORSTATIC => {
             let hdc = HDC(wparam.0 as *mut c_void);
             let ctrl = HWND(lparam.0 as *mut c_void);
             let enabled = IsWindowEnabled(ctrl).as_bool();
-            if enabled {
-                SetBkColor(hdc, ui::colorref(ui::INPUT));
-                SetTextColor(hdc, ui::colorref(ui::INK));
-            } else {
-                SetBkColor(hdc, ui::colorref(ui::INPUT_DISABLED));
-                SetTextColor(hdc, ui::colorref(ui::INK_DISABLED));
-            }
-            if let Ok(guard) = UI.lock() {
-                if let Some(st) = guard.as_ref() {
+            let (bk, fg) = if enabled { (ui::INPUT, ui::INK) } else { (ui::INPUT_DISABLED, ui::INK_DISABLED) };
+            SetBkColor(hdc, ui::colorref(bk));
+            SetTextColor(hdc, ui::colorref(fg));
+            if let Ok(g) = UI.lock() {
+                if let Some(st) = g.as_ref() {
                     return LRESULT(if enabled { st.res.brush_input.0 } else { st.res.brush_input_disabled.0 } as isize);
                 }
             }
+            return LRESULT(0);
         }
-        WM_DRAWITEM => {
-            let dis = &*(lparam.0 as *const DRAWITEMSTRUCT);
-            if let Ok(guard) = UI.lock() {
-                if let Some(st) = guard.as_ref() {
-                    if dis.CtlType == ODT_COMBOBOX {
-                        draw_combo_control(dis, st);
-                    } else {
-                        draw_owner_control(dis, st);
+        WM_MOUSEMOVE => {
+            let lx = (lparam.0 & 0xFFFF) as i16 as i32;
+            let ly = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut changed = false;
+            let mut hand = false;
+            {
+                if let Ok(mut g) = UI.lock() {
+                    if let Some(st) = g.as_mut() {
+                        let x = lx as f32 / st.scale;
+                        let y = ly as f32 / st.scale;
+                        if let Some(id) = st.open_dropdown {
+                            let new_hi = dropdown_geometry(st, id).and_then(|(_, list)| {
+                                let count = dropdown_options(st, id).len();
+                                (0..count).find(|i| popup_item_rect(list, *i).contains(x, y))
+                            });
+                            if let Some(hi) = new_hi {
+                                hand = true;
+                                if st.dropdown_highlight != hi {
+                                    st.dropdown_highlight = hi;
+                                    changed = true;
+                                }
+                            }
+                        } else {
+                            let new_hover = hit_test(st, x, y);
+                            if st.hover != new_hover {
+                                st.hover = new_hover;
+                                changed = true;
+                            }
+                            hand = new_hover.is_some();
+                        }
                     }
-                    return LRESULT(1);
                 }
             }
-        }
-        WM_SETCURSOR => {
-            let target = HWND(wparam.0 as *mut c_void);
-            let is_owner = UI
-                .lock()
-                .ok()
-                .and_then(|g| {
-                    g.as_ref().map(|st| {
-                        st.owner_draw_ids
-                            .iter()
-                            .any(|&id| GetDlgItem(Some(hwnd), id).ok() == Some(target))
-                    })
-                })
-                .unwrap_or(false);
-            let new_hover = if is_owner && IsWindowEnabled(target).as_bool() {
-                Some(target)
-            } else {
-                None
+            let mut tme = TRACKMOUSEEVENT {
+                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
             };
-            let prev = if let Ok(mut guard) = UI.lock() {
-                guard.as_mut().and_then(|st| {
-                    if st.hovered != new_hover {
-                        let old = st.hovered;
-                        st.hovered = new_hover;
-                        Some(old)
-                    } else {
-                        None
-                    }
-                })
-            } else {
-                None
-            };
-            if let Some(old) = prev {
-                if let Some(h) = old {
-                    let _ = InvalidateRect(Some(h), None, false);
-                }
-                if let Some(h) = new_hover {
-                    let _ = InvalidateRect(Some(h), None, false);
-                }
+            let _ = TrackMouseEvent(&mut tme);
+            if let Ok(cur) = LoadCursorW(None, if hand { IDC_HAND } else { IDC_ARROW }) {
+                SetCursor(Some(cur));
             }
-            if new_hover.is_some() {
-                let mut tme = TRACKMOUSEEVENT {
-                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
-                let _ = TrackMouseEvent(&mut tme);
-                if let Ok(hand) = LoadCursorW(None, IDC_HAND) {
-                    SetCursor(Some(hand));
-                    return LRESULT(1);
-                }
+            if changed {
+                invalidate(hwnd);
             }
+            return LRESULT(0);
         }
         WM_MOUSELEAVE => {
-            let old = UI.lock().ok().and_then(|mut g| g.as_mut().and_then(|st| st.hovered.take()));
-            if let Some(h) = old {
-                let _ = InvalidateRect(Some(h), None, false);
+            let changed = if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    if st.open_dropdown.is_some() || st.pressed.is_some() {
+                        false
+                    } else {
+                        let c = st.hover.is_some();
+                        st.hover = None;
+                        c
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if changed {
+                invalidate(hwnd);
             }
             return LRESULT(0);
         }
         WM_LBUTTONDOWN => {
             let lx = (lparam.0 & 0xFFFF) as i16 as i32;
             let ly = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            let hit = UI.lock().ok().and_then(|g| {
-                g.as_ref().and_then(|st| {
-                    let s = st.scale;
-                    let x_in = lx >= (210.0 * s) as i32 && lx <= (644.0 * s) as i32;
-                    if !x_in {
-                        return None;
-                    }
-                    let y = (ly as f32 / s).round() as i32;
-                    match st.page {
-                        0 if (188..=234).contains(&y) => Some(ID_AUTOSTART),
-                        0 if (238..=286).contains(&y) => Some(ID_TRIM),
-                        0 if (290..=338).contains(&y) && lx <= (500.0 * s) as i32 => Some(ID_AUTO_CLEAN),
-                        0 if (340..=392).contains(&y) => Some(ID_COPY_PATH),
-                        0 if (392..=444).contains(&y) => Some(ID_NOTIFY_SAVED),
-                        0 if (444..=498).contains(&y) && lx <= (480.0 * s) as i32 => Some(ID_AUTO_UPDATE),
-                        2 if (168..=198).contains(&y) && lx >= (494.0 * s) as i32 => Some(ID_RECORD_CURSOR),
-                        2 if (272..=312).contains(&y) => Some(ID_SOUND_SYSTEM),
-                        2 if (316..=354).contains(&y) => Some(ID_MIC),
-                        3 if (210..=254).contains(&y) => Some(ID_SHOW_BORDER),
-                        3 if (258..=302).contains(&y) => Some(ID_RECORD_BORDER),
-                        3 if (306..=350).contains(&y) => Some(ID_RECORD_BAR),
-                        3 if (354..=398).contains(&y) && lx <= (516.0 * s) as i32 => Some(ID_SOUND_EFFECTS),
-                        _ => None,
-                    }
-                })
-            });
-            if let Some(id) = hit {
-                toggle_draft_control(hwnd, id);
-                return LRESULT(0);
+            on_lbutton_down(hwnd, lx, ly);
+            return LRESULT(0);
+        }
+        WM_LBUTTONUP => {
+            let lx = (lparam.0 & 0xFFFF) as i16 as i32;
+            let ly = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            on_lbutton_up(hwnd, lx, ly);
+            return LRESULT(0);
+        }
+        WM_CAPTURECHANGED => {
+            let changed = if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    let had = st.pressed.is_some();
+                    st.pressed = None;
+                    had
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if changed {
+                invalidate(hwnd);
             }
+            return LRESULT(0);
         }
         WM_NCHITTEST => {
             let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
             let mut pt = POINT { x, y };
             let _ = ScreenToClient(hwnd, &mut pt);
-            let scale = ui::dpi_for_window(hwnd) as f32 / 96.0;
-            if pt.y >= 0 && pt.y < (46.0 * scale) as i32 {
+            let (top, brand, close, popup_hit) = {
+                let Ok(g) = UI.lock() else { return LRESULT(HTCLIENT as isize) };
+                let Some(st) = g.as_ref() else { return LRESULT(HTCLIENT as isize) };
+                let lx = pt.x as f32 / st.scale;
+                let ly = pt.y as f32 / st.scale;
+                let brand = brand_rect().contains(lx, ly);
+                let close = close_rect(st.logical_w).contains(lx, ly);
+                let popup_hit = st
+                    .open_dropdown
+                    .and_then(|id| dropdown_geometry(st, id))
+                    .map(|(_, list)| list.contains(lx, ly))
+                    .unwrap_or(false);
+                (44.0 * st.scale, brand, close, popup_hit)
+            };
+            if brand || close || popup_hit {
+                return LRESULT(HTCLIENT as isize);
+            }
+            if pt.y >= 0 && (pt.y as f32) < top {
                 return LRESULT(HTCAPTION as isize);
             }
             return LRESULT(HTCLIENT as isize);
         }
+        WM_SETCURSOR => {
+            let hit = (lparam.0 & 0xFFFF) as u16;
+            if hit == HTCLIENT as u16 {
+                let hand = UI
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.as_ref().map(|st| st.hover.is_some() || st.open_dropdown.is_some()))
+                    .unwrap_or(false);
+                if let Ok(cur) = LoadCursorW(None, if hand { IDC_HAND } else { IDC_ARROW }) {
+                    SetCursor(Some(cur));
+                    return LRESULT(1);
+                }
+            }
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as i32;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
-            match id {
-                1 => {
-                    save(hwnd);
+            if code == EN_CHANGE && EDIT_IDS.contains(&id) {
+                let suppress = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.suppress_change)).unwrap_or(false);
+                if suppress {
                     return LRESULT(0);
                 }
-                2 => {
-                    confirm_close(hwnd);
-                    return LRESULT(0);
-                }
-                ID_CLOSE_WINDOW => {
-                    confirm_close(hwnd);
-                    return LRESULT(0);
-                }
-                ID_IMPORT_CONFIG => {
-                    import_config(hwnd);
-                    return LRESULT(0);
-                }
-                ID_BRAND => {
-                    let url = wide(SITE_URL);
-                    let result = ShellExecuteW(
-                        Some(hwnd),
-                        windows::core::w!("open"),
-                        PCWSTR(url.as_ptr()),
-                        PCWSTR::null(),
-                        PCWSTR::null(),
-                        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-                    );
-                    if (result.0 as isize) <= 32 {
-                        log::error("打开官网失败");
-                    }
-                    return LRESULT(0);
-                }
-                ID_KEY_START => {
-                    begin_capture(hwnd, ID_CAPTURE_START);
-                    return LRESULT(0);
-                }
-                ID_KEY_PAUSE => {
-                    begin_capture(hwnd, ID_CAPTURE_PAUSE);
-                    return LRESULT(0);
-                }
-                ID_BROWSE => {
-                    browse(hwnd);
-                    return LRESULT(0);
-                }
-                ID_CLEAN_CACHE_NOW => {
-                    clean_cache_now(hwnd);
-                    return LRESULT(0);
-                }
-                ID_CHECK_UPDATE => {
-                    crate::tray::manual_update_check();
-                    show_info(hwnd, "检查更新", "已在后台联网检查，有新版本会弹窗提示或自动安装。");
-                    return LRESULT(0);
-                }
-                ID_HOLD_STOP => {
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            let choices = recframe_core::settings::HOLD_STOP_CHOICES;
-                            let idx = choices.iter().position(|&v| v == st.draft.hold_stop_ms).unwrap_or(0);
-                            st.draft.hold_stop_ms = choices[(idx + 1) % choices.len()];
+                if id == ID_CUSTOM_W || id == ID_CUSTOM_H {
+                    if let Ok(v) = get_text(hwnd, id).parse::<u32>() {
+                        if let Ok(mut g) = UI.lock() {
+                            if let Some(st) = g.as_mut() {
+                                if id == ID_CUSTOM_W {
+                                    st.draft.custom_w = v.clamp(320, 16384);
+                                } else {
+                                    st.draft.custom_h = v.clamp(240, 16384);
+                                }
+                            }
                         }
                     }
-                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_HOLD_STOP) {
-                        let _ = InvalidateRect(Some(c), None, false);
-                    }
-                    return LRESULT(0);
-                }
-                ID_BORDER_WIDTH => {
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.draft.border_width = match st.draft.border_width {
-                                recframe_core::settings::BorderWidth::Normal => recframe_core::settings::BorderWidth::Thick,
-                                recframe_core::settings::BorderWidth::Thick => recframe_core::settings::BorderWidth::Thin,
-                                recframe_core::settings::BorderWidth::Thin => recframe_core::settings::BorderWidth::Normal,
-                            };
+                } else if id == ID_CUSTOM_BITRATE {
+                    if let Ok(v) = get_text(hwnd, id).parse::<u32>() {
+                        if let Ok(mut g) = UI.lock() {
+                            if let Some(st) = g.as_mut() {
+                                st.draft.custom_bitrate = v.clamp(1, 200);
+                            }
                         }
                     }
-                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_BORDER_WIDTH) {
-                        let _ = InvalidateRect(Some(c), None, false);
-                    }
-                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_BORDER_WIDTH) {
-                        let _ = UpdateWindow(c);
-                    }
-                    return LRESULT(0);
-                }
-                ID_SOUND_STYLE => {
-                    let style = if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.draft.sound_style = match st.draft.sound_style {
-                                recframe_core::settings::SoundStyle::Soft => recframe_core::settings::SoundStyle::Chime,
-                                recframe_core::settings::SoundStyle::Chime => recframe_core::settings::SoundStyle::System,
-                                _ => recframe_core::settings::SoundStyle::Soft,
-                            };
-                            st.draft.sound_style
-                        } else {
-                            recframe_core::settings::SoundStyle::Soft
-                        }
-                    } else {
-                        recframe_core::settings::SoundStyle::Soft
-                    };
-                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_SOUND_STYLE) {
-                        let _ = InvalidateRect(Some(c), None, false);
-                        let _ = UpdateWindow(c);
-                    }
-                    // 选中提示音风格后立刻试听，不再单独放“试听”按钮。
-                    sound::play_async_style(Cue::Start, style);
-                    return LRESULT(0);
-                }
-                ID_NAV_GENERAL | ID_NAV_HOTKEY | ID_NAV_MEDIA | ID_NAV_OVERLAY => {
-                    switch_page(hwnd, (id - ID_NAV_GENERAL) as usize);
-                    return LRESULT(0);
-                }
-                ID_START_CTRL | ID_START_ALT | ID_START_SHIFT | ID_START_WIN => {
-                    let bit = match id {
-                        ID_START_CTRL => MOD_CONTROL,
-                        ID_START_ALT => MOD_ALT,
-                        ID_START_SHIFT => MOD_SHIFT,
-                        _ => MOD_WIN,
-                    };
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.draft.start_mods ^= bit;
+                } else if id == ID_COUNTDOWN_EDIT {
+                    if let Ok(v) = get_text(hwnd, id).parse::<u32>() {
+                        if let Ok(mut g) = UI.lock() {
+                            if let Some(st) = g.as_mut() {
+                                st.draft.countdown_secs = v.clamp(1, 60);
+                            }
                         }
                     }
-                    if let Ok(c) = GetDlgItem(Some(hwnd), id) {
-                        let _ = InvalidateRect(Some(c), None, false);
-                    }
-                    refresh_hints(hwnd);
-                    return LRESULT(0);
-                }
-                ID_PAUSE_CTRL | ID_PAUSE_ALT | ID_PAUSE_SHIFT | ID_PAUSE_WIN => {
-                    let bit = match id {
-                        ID_PAUSE_CTRL => MOD_CONTROL,
-                        ID_PAUSE_ALT => MOD_ALT,
-                        ID_PAUSE_SHIFT => MOD_SHIFT,
-                        _ => MOD_WIN,
-                    };
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.draft.pause_mods ^= bit;
+                } else if id == ID_HOLD_STOP_EDIT {
+                    if let Ok(sec) = get_text(hwnd, id).parse::<f32>() {
+                        if (0.3..=2.0).contains(&sec) {
+                            if let Ok(mut g) = UI.lock() {
+                                if let Some(st) = g.as_mut() {
+                                    st.draft.hold_stop_ms = (sec * 1000.0).round() as u32;
+                                }
+                            }
                         }
                     }
-                    if let Ok(c) = GetDlgItem(Some(hwnd), id) {
-                        let _ = InvalidateRect(Some(c), None, false);
-                    }
-                    refresh_hints(hwnd);
-                    return LRESULT(0);
                 }
-                ID_TARGET_MOUSE | ID_TARGET_ASK | ID_TARGET_LAST => {
-                    let mode = match id {
-                        ID_TARGET_MOUSE => TargetMode::Mouse,
-                        ID_TARGET_ASK => TargetMode::Ask,
-                        _ => TargetMode::Last,
-                    };
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.draft.target = mode;
-                        }
-                    }
-                    for tid in [ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST] {
-                        if let Ok(c) = GetDlgItem(Some(hwnd), tid) {
-                            let _ = InvalidateRect(Some(c), None, false);
-                        }
-                    }
-                    return LRESULT(0);
-                }
-                ID_AUTOSTART
-                | ID_TRIM
-                | ID_AUTO_CLEAN
-                | ID_RECORD_CURSOR
-                | ID_SOUND_SYSTEM
-                | ID_MIC
-                | ID_SHOW_BORDER
-                | ID_RECORD_BORDER
-                | ID_RECORD_BAR
-                | ID_SOUND_EFFECTS
-                | ID_COPY_PATH
-                | ID_NOTIFY_SAVED
-                | ID_AUTO_UPDATE => {
-                    toggle_draft_control(hwnd, id);
-                    return LRESULT(0);
-                }
-                ID_RESOLUTION | ID_BITRATE | ID_FPS | ID_CODEC if code == CBN_SELCHANGE => {
-                    sync_enabled(hwnd);
-                    refresh_hints(hwnd);
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                    return LRESULT(0);
-                }
-                ID_COUNTDOWN => {
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.draft.countdown_on = !st.draft.countdown_on;
-                        }
-                    }
-                    sync_enabled(hwnd);
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                    return LRESULT(0);
-                }
-                ID_CUSTOM_W | ID_CUSTOM_H | ID_CUSTOM_BITRATE | ID_COUNTDOWN_EDIT if code == EN_CHANGE => {
-                    refresh_hints(hwnd);
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                    return LRESULT(0);
-                }
-                ID_DIR_EDIT | ID_CUSTOM_W | ID_CUSTOM_H | ID_CUSTOM_BITRATE
-                    if code == EN_SETFOCUS || code == EN_KILLFOCUS =>
-                {
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.focus_edit = if code == EN_SETFOCUS { Some(id) } else { None };
-                        }
-                    }
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                    return LRESULT(0);
-                }
-                _ => {}
-            }
-        }
-        WM_TIMER if wparam.0 == TIMER_ANIM => {
-            run_animation_frame(hwnd);
-            return LRESULT(0);
-        }
-        WM_KEYDOWN | WM_SYSKEYDOWN => {
-            let capturing = UI.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.capture_slot)).is_some();
-            if capturing {
-                handle_capture_key(hwnd, message, wparam, lparam);
+                refresh_after_change(hwnd);
                 return LRESULT(0);
             }
+            if (code == EN_SETFOCUS || code == EN_KILLFOCUS) && EDIT_IDS.contains(&id) {
+                let mut normalize_hold = false;
+                if let Ok(mut g) = UI.lock() {
+                    if let Some(st) = g.as_mut() {
+                        if code == EN_SETFOCUS {
+                            st.focus_edit = Some(id);
+                        } else {
+                            if st.focus_edit == Some(id) {
+                                st.focus_edit = None;
+                            }
+                            if id == ID_HOLD_STOP_EDIT {
+                                normalize_hold = true;
+                            }
+                        }
+                    }
+                }
+                if normalize_hold {
+                    let text = {
+                        let held = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.draft.hold_stop_ms));
+                        held.map(trim_seconds).unwrap_or_else(|| "0.65".to_string())
+                    };
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            st.suppress_change = true;
+                        }
+                    }
+                    set_edit_text(hwnd, ID_HOLD_STOP_EDIT, &text);
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            st.suppress_change = false;
+                        }
+                    }
+                    refresh_dirty(hwnd);
+                }
+                invalidate(hwnd);
+                return LRESULT(0);
+            }
+            if id == ID_SAVE && code == 0 {
+                if is_dirty(hwnd) {
+                    save(hwnd);
+                } else {
+                    confirm_close(hwnd);
+                }
+                return LRESULT(0);
+            }
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let (dropdown_open, capturing) = UI
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|s| (s.open_dropdown.is_some(), s.capture_slot.is_some())))
+                .unwrap_or((false, false));
+            if dropdown_open {
+                if handle_dropdown_key(hwnd, (wparam.0 & 0xFF) as u16) {
+                    return LRESULT(0);
+                }
+            } else if capturing {
+                handle_capture_key(hwnd, message, wparam);
+                return LRESULT(0);
+            }
+        }
+        WM_KILLFOCUS => {
+            return LRESULT(0);
         }
         WM_CLOSE => {
             confirm_close(hwnd);
             return LRESULT(0);
         }
         WM_DESTROY => {
-            let _ = KillTimer(Some(hwnd), TIMER_ANIM);
             if let Ok(mut guard) = UI.lock() {
                 let _ = guard.take();
             }
-            // 设置窗口关闭后把绘制位图和控件占用的工作集还给系统，空闲时只留托盘本身。
             match crate::diagnostics::trim_own_working_set() {
                 Ok((before, after)) => log::info(format!("设置窗口关闭，回收内存：工作集 {before:.1} MB → {after:.1} MB")),
                 Err(err) => log::warn(format!("设置窗口关闭后回收内存失败：{err}")),
@@ -2509,413 +3006,167 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
 }
 
 pub fn dispatch_dialog_message(hwnd: HWND, message: &MSG) -> bool {
-    // 拦截按键捕获态：无论焦点在哪个子控件，都先把这一下按键交给快捷键录制。
     unsafe {
-        if message.message == windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN
-            || message.message == windows::Win32::UI::WindowsAndMessaging::WM_SYSKEYDOWN
-        {
-            let capturing = UI.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.capture_slot)).is_some();
-            if capturing {
-                handle_capture_key(hwnd, message.message, message.wParam, message.lParam);
+        let (capturing, dropdown_open) = UI
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|s| (s.capture_slot.is_some(), s.open_dropdown.is_some())))
+            .unwrap_or((false, false));
+        if capturing {
+            if message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN {
+                handle_capture_key(hwnd, message.message, message.wParam);
+                return true;
+            }
+            if message.message == WM_CHAR || message.message == WM_SYSCHAR {
                 return true;
             }
         }
-        // 捕获态下也吞掉后续字符消息，避免发出“叮”声或写进输入框。
-        if UI.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.capture_slot)).is_some()
-            && (message.message == windows::Win32::UI::WindowsAndMessaging::WM_CHAR
-                || message.message == windows::Win32::UI::WindowsAndMessaging::WM_SYSCHAR)
-        {
-            return true;
+        if dropdown_open && message.message == WM_KEYDOWN {
+            if handle_dropdown_key(hwnd, (message.wParam.0 & 0xFF) as u16) {
+                return true;
+            }
         }
         IsDialogMessageW(hwnd, message).as_bool()
     }
 }
 
-unsafe fn begin_capture(hwnd: HWND, slot: i32) {
-    if let Ok(mut g) = UI.lock() {
-        if let Some(st) = g.as_mut() {
-            st.capture_slot = Some(slot);
-        }
-    }
-    let id = if slot == ID_CAPTURE_START { ID_KEY_START } else { ID_KEY_PAUSE };
-    if let Ok(c) = GetDlgItem(Some(hwnd), id) {
-        let _ = InvalidateRect(Some(c), None, false);
-    }
-    let _ = SetTimer(Some(hwnd), TIMER_ANIM, ANIM_FRAME_MS, None);
-}
-
-fn key_from_vk(vk: u32) -> Option<u32> {
-    // 只拦截纯修饰键，等待用户按下真正的按键。
-    if matches!(vk as u16, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0x5D | 0xA0..=0xA5 | 0x5F) {
-        return None;
-    }
-    Some(vk & 0xFF)
-}
-
-unsafe fn handle_capture_key(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) {
-    let vk = wparam.0 as u32;
-    let is_sys = msg == windows::Win32::UI::WindowsAndMessaging::WM_SYSKEYDOWN;
-    let scan = ((lparam.0 >> 16) & 0xFF) as u32;
-    let extended = ((lparam.0 >> 24) & 1) != 0;
-    let _ = scan;
-    let _ = extended;
-    if vk == VK_ESCAPE.0 as u32 {
-        if let Ok(mut g) = UI.lock() {
-            if let Some(st) = g.as_mut() {
-                st.capture_slot = None;
-            }
-        }
-        let _ = InvalidateRect(Some(hwnd), None, false);
-        return;
-    }
-    if is_sys && (vk == VK_RETURN.0 as u32 || vk == VK_TAB.0 as u32) {
-        return;
-    }
-    let Some(key) = key_from_vk(vk) else { return };
-    let mods = modifiers_now();
-    // 拒绝没有任何修饰键的普通字母/数字/方向/空格/回车等，避免单按 A 就把快捷键设成 A。
-    let is_edit_key = [
-        VK_SPACE.0 as u32, VK_RETURN.0 as u32, VK_TAB.0 as u32, VK_BACK.0 as u32,
-        VK_UP.0 as u32, VK_DOWN.0 as u32, VK_LEFT.0 as u32, VK_RIGHT.0 as u32,
-        VK_HOME.0 as u32, VK_END.0 as u32, VK_DELETE.0 as u32, VK_INSERT.0 as u32,
-    ]
-    .contains(&key);
-    let is_alnum = (0x30..=0x39).contains(&key) || (0x41..=0x5A).contains(&key);
-    if (is_edit_key || is_alnum) && mods == 0 {
-        return;
-    }
-    let mut accepted = false;
-    if let Ok(mut g) = UI.lock() {
-        if let Some(st) = g.as_mut() {
-            if let Some(slot) = st.capture_slot.take() {
-                if slot == ID_CAPTURE_START {
-                    st.draft.start_mods = mods;
-                    st.draft.start_key = key;
-                } else {
-                    st.draft.pause_mods = mods;
-                    st.draft.pause_key = key;
-                }
-                accepted = true;
-            }
-        }
-    }
-    if accepted {
-        refresh_hints(hwnd);
-        let _ = InvalidateRect(Some(hwnd), None, false);
-    }
-}
-
-fn modifiers_now() -> u32 {
-    unsafe {
-        let mut m = 0u32;
-        let down = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| -> bool {
-            (GetKeyState(vk.0 as i32) as u16 & 0x8000) != 0
-        };
-        if down(VK_CONTROL) { m |= MOD_CONTROL; }
-        if down(VK_MENU) { m |= MOD_ALT; }
-        if down(VK_SHIFT) { m |= MOD_SHIFT; }
-        if down(VK_LWIN) || down(VK_RWIN) { m |= MOD_WIN; }
-        m
-    }
-}
-
-unsafe fn run_animation_frame(hwnd: HWND) {
-    let mut need_more = false;
-    let mut changed: Vec<i32> = Vec::new();
-    let mut preview_dirty = false;
-    if let Ok(mut g) = UI.lock() {
-        if let Some(st) = g.as_mut() {
-            let mut any = false;
-            for (id, (cur, target)) in st.toggle_anim.iter_mut() {
-                let c = *cur;
-                let t = *target;
-                if (c - t).abs() > 0.01 {
-                    *cur = c + (t - c) * 0.28;
-                    changed.push(*id);
-                    any = true;
-                } else if (c - t).abs() > 0.0001 {
-                    *cur = t;
-                    changed.push(*id);
-                }
-            }
-            need_more = any || st.capture_slot.is_some();
-            preview_dirty = st.page == 3 && !changed.is_empty();
-        }
-    }
-    // 只刷新进度有变化的开关，父窗口带 WS_CLIPCHILDREN，不会再带着整排按钮一起闪。
-    for id in changed {
-        if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-            let _ = InvalidateRect(Some(ctrl), None, false);
-        }
-    }
-    if preview_dirty {
-        let _ = InvalidateRect(Some(hwnd), None, false);
-    }
-    if !need_more {
-        let _ = KillTimer(Some(hwnd), TIMER_ANIM);
-    }
-}
-
 // ---------------------------------------------------------------------------
-// 离线 UI 视觉验收测试（仅在显式设置 RECFRAME_DUMP_PREVIEW_DIR 时写出 BMP）
+// 测试与离线预览
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
-    fn render_combo_mock(canvas: &mut DibCanvas, rect: RECT, text: &str, font: HFONT, enabled: bool) {
-        canvas.read_back_pixels();
-        let bg = if enabled { ui::INPUT } else { ui::INPUT_DISABLED };
-        let border = if enabled { ui::BORDER_STRONG } else { ui::BORDER };
-        let fg = if enabled { ui::INK } else { ui::INK_DISABLED };
-        canvas.surface.fill_round_rect(
-            rect.left as f32,
-            rect.top as f32,
-            (rect.right - rect.left) as f32,
-            (rect.bottom - rect.top) as f32,
-            7.0,
-            bg,
-            1.0,
-        );
-        canvas.surface.stroke_round_rect(
-            rect.left as f32,
-            rect.top as f32,
-            (rect.right - rect.left) as f32,
-            (rect.bottom - rect.top) as f32,
-            7.0,
-            1.0,
-            border,
-            1.0,
-        );
-        let ax = rect.right as f32 - 14.0;
-        let ay = (rect.top + rect.bottom) as f32 * 0.5;
-        canvas.surface.stroke_segment(ax - 3.5, ay - 1.5, ax, ay + 2.0, 1.4, fg, 0.85);
-        canvas.surface.stroke_segment(ax, ay + 2.0, ax + 3.5, ay - 1.5, 1.4, fg, 0.85);
-        canvas.flush_pixels();
-        canvas.draw_text(
-            font,
-            text,
-            RECT { left: rect.left + 10, top: rect.top, right: rect.right - 22, bottom: rect.bottom },
-            fg,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
-    }
-
-    fn render_settings_preview_page(page: usize, settings: &Settings) -> Option<ui::Surface> {
-        let dpi = 96;
-        let scale = 1.0f32;
-        let res = Resources::new(dpi);
-        let draft = DraftState::from_settings(settings);
+    fn render_preview(page: usize, settings: &Settings) -> Option<Surface> {
+        let res = Resources::new(96);
+        let draft = DraftState::from_settings(settings, 0);
+        let mic_names = vec!["系统默认麦克风".to_string()];
+        let fields = PreviewFields {
+            dir: settings.output_dir.to_string_lossy().to_string(),
+            custom_w: draft.custom_w.to_string(),
+            custom_h: draft.custom_h.to_string(),
+            custom_bitrate: draft.custom_bitrate.to_string(),
+            countdown: draft.countdown_secs.to_string(),
+            hold_custom: trim_seconds(draft.hold_stop_ms.max(HOLD_STOP_MIN_MS)),
+        };
         let mut canvas = DibCanvas::new(WIN_W, WIN_H)?;
-        paint_settings_surface(&mut canvas, page, &draft, &res, scale, None, false, false);
-
-        let hdc = canvas.preview_hdc();
-        for idx in 0..4 {
-            let (text, glyph) = match idx {
-                0 => ("常规", GlyphKind::General),
-                1 => ("快捷键与目标", GlyphKind::Hotkey),
-                2 => ("画面与声音", GlyphKind::Media),
-                _ => ("取景与提示", GlyphKind::Frame),
-            };
-            let y = 70 + idx as i32 * 42;
-            ui::draw_button(
-                hdc,
-                RECT { left: 12, top: y, right: 156, bottom: y + 36 },
-                text,
-                res.font_btn,
-                ButtonStyle::NavItem { active: page == idx, glyph },
-                false,
-                false,
-                false,
-                false,
-                ui::SIDEBAR,
-                scale,
-            );
-        }
-        ui::draw_button(
-            hdc,
-            RECT { left: 192, top: 516, right: 280, bottom: 548 },
-            "导入配置",
-            res.font_btn,
-            ButtonStyle::Secondary,
-            false,
-            false,
-            false,
-            false,
-            ui::CANVAS,
-            scale,
-        );
-        ui::draw_button(
-            hdc,
-            RECT { left: 632, top: 16, right: 662, bottom: 44 },
-            "×",
-            res.font_btn,
-            ButtonStyle::Ghost,
-            false,
-            false,
-            false,
-            false,
-            ui::CANVAS,
-            scale,
-        );
-        ui::draw_button(
-            hdc,
-            RECT { left: 476, top: 516, right: 564, bottom: 548 },
-            "取消",
-            res.font_btn,
-            ButtonStyle::Secondary,
-            false,
-            false,
-            false,
-            false,
-            ui::CANVAS,
-            scale,
-        );
-        ui::draw_button(
-            hdc,
-            RECT { left: 576, top: 516, right: 664, bottom: 548 },
-            "保存",
-            res.font_btn,
-            ButtonStyle::Primary,
-            false,
-            false,
-            false,
-            false,
-            ui::CANVAS,
-            scale,
-        );
-
-        match page {
-            0 => {
-                canvas.draw_text(
-                    res.font_body,
-                    &settings.output_dir.to_string_lossy(),
-                    RECT { left: 218, top: 121, right: 546, bottom: 139 },
-                    ui::INK,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-                );
-                ui::draw_button(hdc, RECT { left: 566, top: 114, right: 644, bottom: 146 }, "浏览…", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 196, right: 644, bottom: 224 }, draft.autostart, false, false, false, ui::CARD, scale, if draft.autostart { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 248, right: 644, bottom: 276 }, draft.trim_memory, false, false, false, ui::CARD, scale, if draft.trim_memory { 1.0 } else { 0.0 });
-                ui::draw_button(hdc, RECT { left: 510, top: 300, right: 586, bottom: 328 }, "清理缓存", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 300, right: 644, bottom: 328 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale, if draft.auto_clean_cache { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 352, right: 644, bottom: 380 }, draft.copy_path, false, false, false, ui::CARD, scale, if draft.copy_path { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 404, right: 644, bottom: 432 }, draft.notify_saved, false, false, false, ui::CARD, scale, if draft.notify_saved { 1.0 } else { 0.0 });
-                ui::draw_button(hdc, RECT { left: 492, top: 456, right: 584, bottom: 484 }, "检查更新", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 456, right: 644, bottom: 484 }, draft.auto_update, false, false, false, ui::CARD, scale, if draft.auto_update { 1.0 } else { 0.0 });
-            }
-            1 => {
-                ui::draw_button(hdc, RECT { left: 292, top: 102, right: 396, bottom: 130 }, "PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_button(hdc, RECT { left: 292, top: 140, right: 396, bottom: 168 }, "Shift + PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_button(hdc, RECT { left: 536, top: 338, right: 612, bottom: 366 }, "关闭", res.font_btn, ButtonStyle::PillToggle { active: false }, false, false, false, false, ui::CARD, scale);
-                let ms = draft.hold_stop_ms;
-                let label = match ms {
-                    500 => "长按 0.5 秒",
-                    800 => "长按 0.8 秒",
-                    1200 => "长按 1.2 秒",
-                    _ => "按一下",
-                };
-                ui::draw_button(hdc, RECT { left: 536, top: 398, right: 644, bottom: 426 }, label, res.font_btn, ButtonStyle::PillToggle { active: ms > 0 }, false, false, false, false, ui::CARD, scale);
-                for (i, (label, bit)) in [("Ctrl", MOD_CONTROL), ("Alt", MOD_ALT), ("Shift", MOD_SHIFT), ("Win", MOD_WIN)].iter().enumerate() {
-                    let x = 406 + i as i32 * 61;
-                    ui::draw_button(hdc, RECT { left: x, top: 102, right: x + 55, bottom: 130 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.start_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
-                    ui::draw_button(hdc, RECT { left: x, top: 140, right: x + 55, bottom: 168 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.pause_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
-                }
-                for (i, (mode, glyph, title, sub)) in [
-                    (TargetMode::Mouse, GlyphKind::Monitor, "全屏录制", "自动录光标所在屏幕"),
-                    (TargetMode::Ask, GlyphKind::TargetAsk, "选择窗口或区域", "自动列出窗口或框选"),
-                    (TargetMode::Last, GlyphKind::TargetLast, "沿用上次目标", "复用上次显示器或区域"),
-                ]
-                .iter()
-                .enumerate()
-                {
-                    let x = 210 + i as i32 * 149;
-                    ui::draw_target_card(hdc, RECT { left: x, top: 244, right: x + 138, bottom: 322 }, *glyph, title, sub, res.font_btn, res.font_sub, draft.target == *mode, false, false, false, ui::CARD, scale);
-                }
-            }
-            2 => {
-                render_combo_mock(&mut canvas, RECT { left: 254, top: 98, right: 418, bottom: 126 }, "60 FPS", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 482, top: 98, right: 644, bottom: 126 }, "原生分辨率", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 292, top: 170, right: 478, bottom: 198 }, "H.264（通用）", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 292, top: 206, right: 448, bottom: 234 }, "智能画质（推荐）", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 292, top: 364, right: 644, bottom: 392 }, "系统默认麦克风", res.font_body, draft.record_microphone);
-                canvas.draw_text(res.font_body, "1920", RECT { left: 300, top: 139, right: 354, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                canvas.draw_text(res.font_body, "1080", RECT { left: 396, top: 139, right: 450, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                canvas.draw_text(res.font_body, "20", RECT { left: 466, top: 211, right: 516, bottom: 229 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 170, right: 644, bottom: 198 }, draft.record_cursor, false, false, false, ui::CARD, scale, if draft.record_cursor { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 280, right: 644, bottom: 308 }, draft.record_system_audio, false, false, false, ui::CARD, scale, if draft.record_system_audio { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 322, right: 644, bottom: 350 }, draft.record_microphone, false, false, false, ui::CARD, scale, if draft.record_microphone { 1.0 } else { 0.0 });
-            }
-            _ => {
-                ui::draw_toggle(hdc, RECT { left: 598, top: 218, right: 644, bottom: 246 }, draft.show_border, false, false, false, ui::CARD, scale, if draft.show_border { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 266, right: 644, bottom: 294 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale, if draft.record_border { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale, if draft.record_control_bar { 1.0 } else { 0.0 });
-                ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale, if draft.sound_effects { 1.0 } else { 0.0 });
-                let border_text = match draft.border_width {
-                    recframe_core::settings::BorderWidth::Thin => "细（2 像素）",
-                    recframe_core::settings::BorderWidth::Normal => "标准（3.5 像素）",
-                    recframe_core::settings::BorderWidth::Thick => "粗（6 像素）",
-                };
-                render_combo_mock(&mut canvas, RECT { left: 500, top: 416, right: 644, bottom: 444 }, border_text, res.font_body, true);
-                let sound_text = draft.sound_style.describe();
-                render_combo_mock(&mut canvas, RECT { left: 470, top: 464, right: 644, bottom: 492 }, sound_text, res.font_body, true);
-            }
-        }
-
-        {
-            let ic = 26i32;
-            let brand = ui::render_brand_pixels(ic, ui::BRAND_IDLE, false);
-            let ix = 22i32;
-            let iy = 21i32;
-            for py in 0..ic {
-                for px in 0..ic {
-                    let p = brand.pixels[(py * ic + px) as usize];
-                    let a = ((p >> 24) & 0xFF) as f32 / 255.0;
-                    if a > 0.002 {
-                        let c = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
-                        canvas.surface.blend_opaque(ix + px, iy + py, c, a);
-                    }
-                }
-            }
-            canvas.draw_text(
-                res.font_brand,
-                "RECFrame",
-                RECT { left: 22 + ic + 8, top: 13, right: 156, bottom: 38 },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                &format!("v{}", env!("CARGO_PKG_VERSION")),
-                RECT { left: 22 + ic + 9, top: 38, right: 156, bottom: 56 },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-        }
+        let view = View {
+            page,
+            hover: None,
+            pressed: None,
+            open_dropdown: None,
+            dropdown_highlight: 0,
+            capture_slot: None,
+            focus_edit: None,
+            dirty: false,
+            mic_names: &mic_names,
+            preview: Some(&fields),
+            target_thumb: None,
+        };
+        paint_settings_ui(&mut canvas, &draft, &res, 1.0, &view);
         canvas.read_back_pixels();
-        {
-            let ic = 26i32;
-            let brand = ui::render_brand_pixels(ic, ui::BRAND_IDLE, false);
-            let ix = 22i32;
-            let iy = 21i32;
-            for py in 0..ic {
-                for px in 0..ic {
-                    let p = brand.pixels[(py * ic + px) as usize];
-                    let a = ((p >> 24) & 0xFF) as f32 / 255.0;
-                    if a > 0.002 {
-                        let c = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
-                        canvas.surface.blend_opaque(ix + px, iy + py, c, a);
-                    }
-                }
-            }
-        }
-        Some(ui::Surface {
+        Some(Surface {
             width: canvas.surface.width,
             height: canvas.surface.height,
             pixels: canvas.surface.pixels.clone(),
         })
+    }
+
+    #[test]
+    fn hold_stop_presets_labels_and_custom_roundtrip() {
+        for ms in HOLD_STOP_PRESETS {
+            assert!(hold_stop_is_preset(ms));
+            if ms == 0 {
+                assert_eq!(hold_stop_label(ms), "按一下");
+            } else {
+                assert!(hold_stop_label(ms).ends_with(" 秒"));
+            }
+        }
+        assert!(hold_stop_is_custom(650));
+        assert!(hold_stop_label(650).starts_with("自定义 "));
+        assert_eq!(normalize_hold_stop(650), 650);
+        assert_eq!(normalize_hold_stop(2500), recframe_core::settings::HOLD_STOP_DEFAULT_MS);
+        assert_eq!(normalize_hold_stop(0), 0);
+    }
+
+    #[test]
+    fn sound_style_key_describe_roundtrip() {
+        for style in SoundStyle::all() {
+            assert_eq!(SoundStyle::from_key(style.key()), Some(style));
+            assert!(!style.describe().is_empty());
+        }
+    }
+
+    #[test]
+    fn dropdown_option_lists_cover_nine_settings() {
+        let ids = [
+            ID_FPS,
+            ID_RESOLUTION,
+            ID_CODEC,
+            ID_BITRATE,
+            ID_MIC_DEVICE,
+            ID_HOLD_STOP,
+            ID_BORDER_WIDTH,
+            ID_SOUND_STYLE,
+            ID_TARGET_MOUSE,
+        ];
+        let counts: Vec<usize> = ids.iter().map(|id| dropdown_option_count(*id, 0)).collect();
+        assert!(counts.iter().all(|count| *count > 0));
+        assert_eq!(
+            counts,
+            [FPS_CHOICES.len() + 1, RESOLUTION_CHOICES.len() + 2, 2, BITRATE_CHOICES.len() + 2, 1, 8, 3, 7, 3]
+        );
+    }
+
+    #[test]
+    fn settings_window_clamps_to_work_area() {
+        assert_eq!(clamped_settings_size(1920, 1080, 1.0), (720, 560));
+        assert_eq!(clamped_settings_size(1920, 1040, 1.25), (720, 560));
+        assert_eq!(clamped_settings_size(1366, 700, 1.25), (720, 528));
+        let (w, h) = clamped_settings_size(800, 600, 1.0);
+        assert!(w <= 720 && h <= 560 && w >= 500 && h >= 400);
+    }
+
+    #[test]
+    fn preview_border_pixels_follow_three_widths() {
+        assert_eq!(border_preview_px(BorderWidth::Thin, 1.0), 2.0);
+        assert_eq!(border_preview_px(BorderWidth::Normal, 1.0), 3.5);
+        assert_eq!(border_preview_px(BorderWidth::Thick, 1.0), 6.0);
+        assert_eq!(border_preview_px(BorderWidth::Thin, 1.25), 2.5);
+    }
+
+    #[test]
+    fn brand_double_click_threshold() {
+        let now = std::time::Duration::from_millis(1000);
+        assert!(!brand_opens_on_double(None, now, 500));
+        assert!(brand_opens_on_double(Some(now - std::time::Duration::from_millis(400)), now, 500));
+        assert!(!brand_opens_on_double(Some(now - std::time::Duration::from_millis(600)), now, 500));
+    }
+
+    #[test]
+    fn compact_layout_rects_stay_inside_window() {
+        let close = close_rect(WIN_W);
+        assert_eq!(close.right(), WIN_W - 12);
+        assert!(brand_rect().right() <= 168);
+        assert!(nav_rect(3).bottom() < save_rect(WIN_H).y);
+        assert!(save_rect(WIN_H).bottom() < WIN_H - 27);
+        for (id, page) in [
+            (ID_FPS, 2),
+            (ID_RESOLUTION, 2),
+            (ID_CODEC, 2),
+            (ID_BITRATE, 2),
+            (ID_MIC_DEVICE, 3),
+            (ID_HOLD_STOP, 1),
+            (ID_TARGET_MOUSE, 2),
+            (ID_BORDER_WIDTH, 3),
+            (ID_SOUND_STYLE, 3),
+        ] {
+            if let Some(f) = dropdown_rect(page, id, WIN_W) {
+                assert!(f.right() <= WIN_W - 22 - PAD_R);
+                assert!(f.x >= CONTENT_X);
+            }
+        }
     }
 
     #[test]
@@ -2924,12 +3175,64 @@ mod tests {
         let Some(dir) = std::env::var_os("RECFRAME_DUMP_PREVIEW_DIR") else {
             return;
         };
-        let out = PathBuf::from(dir);
+        let out = std::path::PathBuf::from(dir);
         let settings = Settings::default();
         for page in 0..4 {
-            if let Some(surface) = render_settings_preview_page(page, &settings) {
+            if let Some(surface) = render_preview(page, &settings) {
                 ui::save_surface_bmp(&out.join(format!("settings_page_{page}.bmp")), &surface).unwrap();
             }
+        }
+        let res = Resources::new(96);
+        let mut draft = DraftState::from_settings(&settings, 0);
+        draft.target = TargetMode::Ask;
+        let mic_names = vec!["系统默认麦克风".to_string()];
+        if let Some(mut canvas) = DibCanvas::new(WIN_W, WIN_H) {
+            let view = View {
+                page: 2,
+                hover: None,
+                pressed: None,
+                open_dropdown: Some(ID_TARGET_MOUSE),
+                dropdown_highlight: 1,
+                capture_slot: None,
+                focus_edit: None,
+                dirty: true,
+                mic_names: &mic_names,
+                preview: None,
+                target_thumb: None,
+            };
+            paint_settings_ui(&mut canvas, &draft, &res, 1.0, &view);
+            let dummy_res = Resources::new(96);
+            let st = UiState {
+                hwnd: HWND::default(),
+                current: settings.clone(),
+                draft,
+                mic_ids: vec![String::new()],
+                mic_names,
+                page: 2,
+                scale: 1.0,
+                logical_w: WIN_W,
+                logical_h: WIN_H,
+                res: dummy_res,
+                hover: None,
+                pressed: None,
+                open_dropdown: Some(ID_TARGET_MOUSE),
+                dropdown_highlight: 1,
+                focus_edit: None,
+                capture_slot: None,
+                last_brand_click: None,
+                dirty: true,
+                suppress_change: false,
+                target_thumb: None,
+            };
+            draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, 1.0);
+            canvas.read_back_pixels();
+            let surface = Surface {
+                width: canvas.surface.width,
+                height: canvas.surface.height,
+                pixels: canvas.surface.pixels.clone(),
+            };
+            let _ = ui::save_surface_bmp(&out.join("settings_dropdown.bmp"), &surface);
+            drop(st);
         }
     }
 }

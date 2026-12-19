@@ -58,7 +58,7 @@ pub fn log_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("RECFrame").join("logs").join(format!("RECFrame QY_diag_{}.log", chrono::Local::now().format("%Y-%m-%d")))
+    base.join("RECFrame").join("logs").join(format!("RECFrame_diag_{}.log", chrono::Local::now().format("%Y-%m-%d")))
 }
 
 pub fn sample() -> Sample {

@@ -300,7 +300,7 @@ pub fn download_staged(manifest: &Manifest) -> Result<PathBuf, String> {
     }
     let dir = update_dir();
     fs::create_dir_all(&dir).map_err(|err| format!("创建更新目录失败：{err}"))?;
-    let path = dir.join(format!("RECFrame QY_update_{}.exe", manifest.version));
+    let path = dir.join(format!("RECFrame_update_{}.exe", manifest.version));
     fs::write(&path, &data).map_err(|err| format!("写入更新文件失败：{err}"))?;
     log::info(format!("更新包已校验并保存：{}（SHA-256 {digest}）", path.display()));
     Ok(path)

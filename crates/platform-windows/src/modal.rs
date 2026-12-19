@@ -1,0 +1,418 @@
+//! RECFrame 自绘模态框：替代原生 MessageBoxW，保持与设置页同一套暖色令牌。
+
+use std::ffi::c_void;
+use std::sync::Mutex;
+
+use recframe_core::log;
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, DeleteObject, EndPaint, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER, DT_END_ELLIPSIS,
+    DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_ESCAPE, VK_RETURN};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
+    GetWindowRect, LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow, SetWindowPos,
+    ShowWindow, TranslateMessage, MSG, SW_SHOW, WNDCLASSEXW, WS_EX_APPWINDOW, WS_POPUP, WS_VISIBLE,
+    WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, SPI_GETWORKAREA, SWP_NOZORDER,
+};
+
+use crate::ui::{self, DibCanvas};
+use crate::win::wide;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModalRole {
+    Primary,
+    Secondary,
+}
+
+#[derive(Clone, Debug)]
+pub struct ModalAction {
+    pub label: String,
+    pub role: ModalRole,
+}
+
+impl ModalAction {
+    pub fn new(label: &str, role: ModalRole) -> Self {
+        Self { label: label.to_string(), role }
+    }
+}
+
+struct ModalFonts {
+    title: HFONT,
+    body: HFONT,
+    button: HFONT,
+}
+
+impl Drop for ModalFonts {
+    fn drop(&mut self) {
+        unsafe {
+            for font in [self.title, self.body, self.button] {
+                if !font.0.is_null() {
+                    let _ = DeleteObject(HGDIOBJ(font.0));
+                }
+            }
+        }
+    }
+}
+
+unsafe impl Send for ModalState {}
+
+struct ModalState {
+    hwnd: isize,
+    title: String,
+    body: String,
+    actions: Vec<ModalAction>,
+    rects: Vec<RECT>,
+    choice: Option<usize>,
+    default: usize,
+    cancel: usize,
+    fonts: ModalFonts,
+}
+
+static MODAL: Mutex<Option<ModalState>> = Mutex::new(None);
+const MODAL_CLASS: &str = "RECFrameModal";
+
+pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], default: usize, cancel: usize) -> usize {
+    if actions.is_empty() {
+        return cancel;
+    }
+    let default = default.min(actions.len() - 1);
+    let cancel = cancel.min(actions.len() - 1);
+    unsafe {
+        let module = GetModuleHandleW(None).unwrap_or_default();
+        let class = wide(MODAL_CLASS);
+        let cursor = LoadCursorW(None, windows::Win32::UI::WindowsAndMessaging::IDC_ARROW).unwrap_or_default();
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(modal_proc),
+            hInstance: HINSTANCE(module.0),
+            hCursor: cursor,
+            lpszClassName: PCWSTR(class.as_ptr()),
+            ..Default::default()
+        };
+        let _ = RegisterClassExW(&wc);
+
+        let dpi = GetDpiForWindow(parent).max(96) as i32;
+        let fonts = ModalFonts {
+            title: ui::make_font_face(dpi, 18.0, 600, ui::FONT_SERIF),
+            body: ui::make_font_face(dpi, 13.0, 400, ui::FONT_SERIF),
+            button: ui::make_font_face(dpi, 12.5, 500, ui::FONT_SERIF),
+        };
+        let state = ModalState {
+            hwnd: 0,
+            title: title.to_string(),
+            body: body.to_string(),
+            actions: actions.to_vec(),
+            rects: Vec::new(),
+            choice: None,
+            default,
+            cancel,
+            fonts,
+        };
+        if MODAL.lock().ok().as_mut().and_then(|guard| guard.replace(state)).is_some() {
+            log::warn("已有一个 RECFrame 模态框未关闭");
+        }
+
+        let title_wide = wide(title);
+        let hwnd = match CreateWindowExW(
+            WS_EX_APPWINDOW,
+            PCWSTR(class.as_ptr()),
+            PCWSTR(title_wide.as_ptr()),
+            WS_POPUP | WS_VISIBLE,
+            0,
+            0,
+            0,
+            0,
+            Some(parent),
+            None,
+            Some(HINSTANCE(module.0)),
+            None,
+        ) {
+            Ok(hwnd) => hwnd,
+            Err(err) => {
+                log::error(format!("创建模态框失败：{err}"));
+                let _ = MODAL.lock().ok().and_then(|mut guard| guard.take());
+                return cancel;
+            }
+        };
+
+        // 只覆盖父窗口（设置页），不把整块屏幕刷成白底。
+        let mut bounds = RECT::default();
+        let placed = if !parent.0.is_null() && GetWindowRect(parent, &mut bounds).is_ok() {
+            bounds.right > bounds.left && bounds.bottom > bounds.top
+        } else {
+            false
+        };
+        if placed {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                bounds.left,
+                bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top,
+                SWP_NOZORDER,
+            );
+        } else {
+            let mut work = RECT::default();
+            system_parameters_info_work_area(&mut work);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                work.left,
+                work.top,
+                work.right - work.left,
+                work.bottom - work.top,
+                SWP_NOZORDER,
+            );
+        }
+        if let Ok(mut guard) = MODAL.lock() {
+            if let Some(state) = guard.as_mut() {
+                state.hwnd = hwnd.0 as isize;
+            }
+        }
+        if !parent.0.is_null() {
+            let _ = EnableWindow(parent, false);
+        }
+        let _ = SetCursor(Some(cursor));
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+        let _ = SetFocus(Some(hwnd));
+
+        let mut msg = MSG::default();
+        while MODAL.lock().ok().and_then(|guard| guard.as_ref().and_then(|state| state.choice)).is_none() {
+            if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                break;
+            }
+            _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        let choice = MODAL.lock().ok().and_then(|guard| guard.as_ref().and_then(|state| state.choice)).unwrap_or(cancel);
+        let _ = DestroyWindow(hwnd);
+        if !parent.0.is_null() {
+            let _ = EnableWindow(parent, true);
+            let _ = SetForegroundWindow(parent);
+            let _ = SetCursor(Some(LoadCursorW(None, windows::Win32::UI::WindowsAndMessaging::IDC_ARROW).unwrap_or_default()));
+        }
+        let _ = MODAL.lock().ok().and_then(|mut guard| guard.take());
+        choice
+    }
+}
+
+unsafe fn system_parameters_info_work_area(work: &mut RECT) {
+    use windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
+    let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(work as *mut RECT as *mut c_void), Default::default());
+    if work.right <= work.left || work.bottom <= work.top {
+        work.right = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN);
+        work.bottom = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN);
+    }
+}
+
+unsafe extern "system" fn modal_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match message {
+        WM_PAINT => paint_modal(hwnd),
+        0x0014 => LRESULT(1), // WM_ERASEBKGND：全部由 WM_PAINT 绘制，避免闪白
+        WM_LBUTTONDOWN => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let hit = MODAL.lock().ok().and_then(|guard| {
+                guard.as_ref().and_then(|state| {
+                    state.rects.iter().position(|rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
+                })
+            });
+            if let Some(index) = hit {
+                if let Ok(mut guard) = MODAL.lock() {
+                    if let Some(state) = guard.as_mut() {
+                        state.choice = Some(index);
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_KEYDOWN => {
+            let vk = wparam.0 as u32;
+            let index = if vk == VK_ESCAPE.0 as u32 {
+                MODAL.lock().ok().and_then(|g| g.as_ref().map(|s| s.cancel)).unwrap_or(0)
+            } else if vk == VK_RETURN.0 as u32 {
+                MODAL.lock().ok().and_then(|g| g.as_ref().map(|s| s.default)).unwrap_or(0)
+            } else {
+                return DefWindowProcW(hwnd, message, wparam, lparam);
+            };
+            if let Ok(mut guard) = MODAL.lock() {
+                if let Some(state) = guard.as_mut() {
+                    state.choice = Some(index);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            if let Ok(mut guard) = MODAL.lock() {
+                if let Some(state) = guard.as_mut() {
+                    state.choice = Some(state.cancel);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_DESTROY => LRESULT(0),
+        _ => DefWindowProcW(hwnd, message, wparam, lparam),
+    }
+}
+
+fn dim_color(src: (u8, u8, u8), alpha: f32) -> (u8, u8, u8) {
+    let a = alpha.clamp(0.0, 1.0);
+    let inv = 1.0 - a;
+    (
+        (src.0 as f32 * inv + 20.0 * a).round() as u8,
+        (src.1 as f32 * inv + 20.0 * a).round() as u8,
+        (src.2 as f32 * inv + 19.0 * a).round() as u8,
+    )
+}
+
+unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
+    let mut ps = PAINTSTRUCT::default();
+    let hdc = BeginPaint(hwnd, &mut ps);
+    let mut client = RECT::default();
+    let _ = GetClientRect(hwnd, &mut client);
+    let w = client.right - client.left;
+    let h = client.bottom - client.top;
+    let Some(mut canvas) = DibCanvas::new(w, h) else {
+        let _ = EndPaint(hwnd, &mut ps);
+        return LRESULT(0);
+    };
+    let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+    let s = (dpi as f32 / 96.0).max(1.0);
+
+    // 形状先全部画到 CPU 像素缓冲并刷进 DIB，再在 DIB 上写文字，避免 flush 把文字盖掉。
+    canvas.surface.fill(dim_color(ui::CANVAS, 0.38));
+
+    let card_w = (440.0 * s).round() as i32;
+    let card_h = (220.0 * s).round() as i32;
+    let card_x = ((w - card_w) / 2).max(12);
+    let card_y = ((h - card_h) / 2).max(12);
+    let radius = 12.0 * s;
+    canvas.surface.fill_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, ui::CARD, 1.0);
+    canvas.surface.stroke_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, 1.0, ui::BORDER_STRONG, 1.0);
+
+    let mut guard = match MODAL.lock() {
+        Ok(guard) => guard,
+        Err(_) => {
+            let _ = EndPaint(hwnd, &mut ps);
+            return LRESULT(0);
+        }
+    };
+    let Some(state) = guard.as_mut() else {
+        let _ = EndPaint(hwnd, &mut ps);
+        return LRESULT(0);
+    };
+
+    let pad = (24.0 * s).round() as i32;
+    let button_h = (36.0 * s).round() as i32;
+    let button_y = card_y + card_h - (56.0 * s).round() as i32;
+    let gap = (12.0 * s).round() as i32;
+    let widths: Vec<i32> = state
+        .actions
+        .iter()
+        .map(|action| {
+            let base = if action.label.chars().count() > 4 { 104.0 } else { 88.0 };
+            (base * s).round() as i32
+        })
+        .collect();
+    let total_w: i32 = widths.iter().sum::<i32>() + gap * (state.actions.len() as i32 - 1).max(0);
+    let mut bx = card_x + card_w - pad - total_w;
+    let mut rects = Vec::with_capacity(state.actions.len());
+    for (action, bw) in state.actions.iter().zip(widths.iter().copied()) {
+        let rect = RECT { left: bx, top: button_y, right: bx + bw, bottom: button_y + button_h };
+        rects.push(rect);
+        let r = 8.0 * s;
+        match action.role {
+            ModalRole::Primary => {
+                canvas.surface.fill_round_rect(
+                    rect.left as f32,
+                    rect.top as f32,
+                    (rect.right - rect.left) as f32,
+                    (rect.bottom - rect.top) as f32,
+                    r,
+                    ui::PRIMARY_BG,
+                    1.0,
+                );
+            }
+            ModalRole::Secondary => {
+                canvas.surface.fill_round_rect(
+                    rect.left as f32,
+                    rect.top as f32,
+                    (rect.right - rect.left) as f32,
+                    (rect.bottom - rect.top) as f32,
+                    r,
+                    ui::CARD,
+                    1.0,
+                );
+                canvas.surface.stroke_round_rect(
+                    rect.left as f32 + 0.5,
+                    rect.top as f32 + 0.5,
+                    (rect.right - rect.left) as f32 - 1.0,
+                    (rect.bottom - rect.top) as f32 - 1.0,
+                    r,
+                    1.0,
+                    ui::BORDER_STRONG,
+                    1.0,
+                );
+            }
+        }
+        bx += bw + gap;
+    }
+
+    canvas.flush_pixels();
+
+    let title_rect = RECT {
+        left: card_x + pad,
+        top: card_y + pad,
+        right: card_x + card_w - pad,
+        bottom: card_y + pad + (30.0 * s).round() as i32,
+    };
+    canvas.draw_text(
+        state.fonts.title,
+        &state.title,
+        title_rect,
+        ui::INK,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    let line_h = (22.0 * s).round() as i32;
+    let body_top = card_y + pad + (40.0 * s).round() as i32;
+    let body_bottom = button_y - (12.0 * s).round() as i32;
+    for (i, line) in state.body.lines().enumerate() {
+        let top = body_top + i as i32 * line_h;
+        if top + line_h > body_bottom + line_h {
+            break;
+        }
+        canvas.draw_text(
+            state.fonts.body,
+            line,
+            RECT { left: card_x + pad, top, right: card_x + card_w - pad, bottom: top + line_h },
+            ui::INK_MUTED,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+    }
+    for (action, rect) in state.actions.iter().zip(rects.iter()) {
+        let color = match action.role {
+            ModalRole::Primary => ui::PRIMARY_TEXT,
+            ModalRole::Secondary => ui::INK,
+        };
+        canvas.draw_text(
+            state.fonts.button,
+            &action.label,
+            RECT { left: rect.left + (6.0 * s) as i32, top: rect.top, right: rect.right - (6.0 * s) as i32, bottom: rect.bottom },
+            color,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+    }
+    state.rects = rects;
+    canvas.blit_to(hdc, 0, 0);
+    drop(guard);
+    let _ = EndPaint(hwnd, &mut ps);
+    LRESULT(0)
+}

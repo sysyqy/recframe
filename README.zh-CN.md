@@ -1,4 +1,4 @@
-# RECFrame QY
+# RECFrame
 
 轻快好省的 Windows 录屏软件，用 Rust 写成：按一下热键开始，再按一下结束，录哪块都有红框提示，结束直接出 MP4。免安装单文件 exe，不要账号，没有广告，内存占用低，录完可以把视频文件本身复制到剪贴板。
 
@@ -64,4 +64,4 @@ Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
 ## 协议
 
-Apache-2.0，见 `LICENSE` 和 `NOTICE`。“RECFrame”“RECFrame QY”和图标是 SYSYQY 的商标，说明见 `NOTICE`。随包字体子集使用 SIL Open Font License 1.1（见 `assets/fonts/`）。
+Apache-2.0，见 `LICENSE` 和 `NOTICE`。“RECFrame”和图标是 SYSYQY 的商标，说明见 `NOTICE`。随包字体子集使用 SIL Open Font License 1.1（见 `assets/fonts/`）。

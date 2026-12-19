@@ -170,7 +170,7 @@
 - 版本 0.5.9：所有下载链接（`RECFrame-QY-v0.5.9-windows-x64.zip` / `RECFrame-QY-v0.5.9.exe`）、JSON-LD、首屏版本条、下载区标题、changelog 新增 v0.5.9 条（含设置页重做、4 种新提示音风格、长按停止可选档位、许可证改回 Apache-2.0 的记录）、`app.js` 写死的版本、`text-en.js`、静态资源 `?v=0.5.9`。
 - 许可证：现行 GPL 表述全部改 Apache-2.0（meta/OG/Twitter/JSON-LD/FAQ/关于/页脚/code-signing/privacy/text-en）；旧更新日志里的历史事实不改。
 - QY 字标：`.brand em` 去斜体，用本地打包的 Caveat woff2（非斜体、非 skew）；其余字体保持原样。
-- 顶栏：左上角品牌保持正常 RECFrame QY 官网 logo（文字不变），点击新标签打开个人主页 `https://sysyqy.github.io/`；logo 与字标适当放大对齐，桌面和 375/390 不挤坏；右上操作区在语言切换左侧加 GitHub 图标按钮（`https://github.com/sysyqy/recframe`，新标签），顺序 GitHub → 语言 → 主题 → 下载。
+- 顶栏：左上角品牌保持 RECFrame 字标（不带 QY），点击新标签打开个人主页 `https://sysyqy.github.io/`；logo 与字标适当放大对齐，桌面和 375/390 不挤坏；右上操作区在语言切换左侧加 GitHub 图标按钮（`https://github.com/sysyqy/recframe`，新标签），顺序 GitHub → 语言 → 主题 → 下载。
 - 文案统一：首屏工具栏“开始演示 / 暂停 / 继续 / 结束演示”，特性演示“开始 / 暂停 / 继续 / 结束”；全页只有一个主“开始演示”；清掉混用的“停止”。
 - 提示音：删除“听开始 · 柔和 / 听结束 · 双音”两个孤立按钮；首屏工具栏与特性演示共用“提示音风格”下拉（柔和 / 双音 / 玻璃 / 木琴 / 极简 / 气泡，默认柔和，两处同步，选中即试听），点开始/暂停/继续/结束按当前风格播对应 cue；合成器与 `sound.rs` 同一公式同一参数（第 7 节）；系统提示音不进网页。
 - 对比区：保持原表样式，加交互（竞品勾选 Win+G / WCap / OBS Studio / QQ 录屏、“只看差异项”、按支持项数排序），补全数据与英文翻译，脚注写数据核对日期 2026-12-19 与来源链接，文案中性；≤760px 改纵向卡片，不横滑。

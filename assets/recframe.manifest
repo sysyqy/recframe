@@ -6,7 +6,7 @@
     name="RECFrame"
     type="win32"
   />
-  <description>RECFrame QY Screen Recorder by SYSYQY</description>
+  <description>RECFrame Screen Recorder by SYSYQY</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

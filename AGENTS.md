@@ -31,7 +31,7 @@ Windows 10 2004 及以上、x64 是当前发布目标。macOS 和 Linux 只做�
 
 - `cargo test --workspace`：设置读写、文件命名、日志轮转、SHA-256、更新清单解析等单元测试。
 - `cargo run --release -- --record <秒>`：按设置文件录制鼠标所在显示器并打印实际参数。
-- 诊断日志：`%LOCALAPPDATA%\RECFrame\logs\RECFrame QY_diag_YYYY-MM-DD.log`，录制期间每 2 秒采样一次。
+- 诊断日志：`%LOCALAPPDATA%\RECFrame\logs\RECFrame_diag_YYYY-MM-DD.log`，录制期间每 2 秒采样一次。
 - 仅验收用的环境变量 `RECFRAME_MIN_FREE_BYTES` 可以临时调高磁盘余量阈值，用来触发「磁盘不足提前收尾」路径；不要写进用户文档。
 
 ## 授权

@@ -29,9 +29,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage,
+    GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowsHookExW, TrackPopupMenu, TranslateMessage,
-    UnhookWindowsHookEx, HHOOK, HICON, HWND_MESSAGE, IDCANCEL, IDNO, IDYES, KBDLLHOOKSTRUCT, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNOCANCEL, MF_GRAYED,
+    UnhookWindowsHookEx, HHOOK, HICON, HWND_MESSAGE, KBDLLHOOKSTRUCT, MF_GRAYED,
     MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
     WM_DESTROY, WM_HOTKEY, WM_KEYUP, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
     WS_EX_TOOLWINDOW, WS_POPUP,
@@ -39,6 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::autostart;
 use crate::diagnostics;
+use crate::modal::{self, ModalAction, ModalRole};
 use crate::overlay::{Overlay, OverlayMode, ShowSpec};
 use crate::recorder::{self, Recorder, RecordingSummary, StartRequest};
 use crate::settings_ui;
@@ -276,13 +277,18 @@ pub fn run(settings: Settings) -> Result<()> {
             icon_size
         ));
         spawn_update_check(hwnd);
-        if std::env::var_os("RECFRAME_OPEN_SETTINGS").is_some() {
+        let open_settings_on_start = std::env::var_os("RECFRAME_OPEN_SETTINGS").is_some();
+        if open_settings_on_start {
             log::info("RECFRAME_OPEN_SETTINGS 已设置，启动后直接打开设置");
             open_settings(hwnd);
         }
         for error in &hotkey_errors {
             log::error(error.clone());
             notify(hwnd, "快捷键未注册", error);
+        }
+        if !open_settings_on_start && hotkey_errors.is_empty() {
+            let text = format!("按 {} 开始或结束录制；右键托盘图标打开设置。", settings.start_stop.describe());
+            notify(hwnd, "RECFrame 已启动", &text);
         }
 
         if let Ok(module_handle) = GetModuleHandleW(None) {
@@ -477,6 +483,11 @@ fn set_clipboard_video(hwnd: HWND, path: &Path) -> bool {
             let name_bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
             let _ = clipboard_set_bytes(file_name_format, &name_bytes);
         }
+        let effect_name = wide("Preferred DropEffect");
+        let effect_format = RegisterClipboardFormatW(PCWSTR(effect_name.as_ptr()));
+        if effect_format != 0 {
+            let _ = clipboard_set_bytes(effect_format, &1u32.to_le_bytes());
+        }
         let _ = CloseClipboard();
         ok
     }
@@ -562,25 +573,19 @@ fn handle_update_result(hwnd: HWND) {
 
 fn show_force_update_dialog(hwnd: HWND, manifest: &updater::Manifest) {
     let text = format!(
-        "RECFrame v{} 是必须更新的版本：\n{}\n\n不更新无法开始录制。\n\n“是”：立即下载并安装\n“否”：稍后（本次运行不能录制）\n“取消”：退出 RECFrame",
+        "RECFrame v{} 是必须更新的版本：\n{}\n\n不更新无法开始录制。",
         manifest.version, manifest.notes
     );
-    let title = wide("RECFrame 需要更新");
-    let body = wide(&text);
-    let choice = unsafe {
-        MessageBoxW(
-            Some(hwnd),
-            PCWSTR(body.as_ptr()),
-            PCWSTR(title.as_ptr()),
-            MB_YESNOCANCEL | MB_ICONWARNING | MB_SETFOREGROUND,
-        )
-    };
-    if choice == IDYES {
+    let actions = [
+        ModalAction::new("退出", ModalRole::Secondary),
+        ModalAction::new("稍后", ModalRole::Secondary),
+        ModalAction::new("立即更新", ModalRole::Primary),
+    ];
+    let choice = modal::show(hwnd, "需要更新", &text, &actions, 2, 1);
+    if choice == 2 {
         start_update_install(hwnd, manifest.clone());
-    } else if choice == IDCANCEL {
+    } else if choice == 0 {
         let _ = unsafe { DestroyWindow(hwnd) };
-    } else {
-        let _ = IDNO;
     }
 }
 
@@ -716,7 +721,7 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         None
     };
     log::info(format!(
-        "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，提示音={:?}，复制路径={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
+        "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，提示音={:?}，复制视频文件={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
         new_settings.output_dir.display(),
         new_settings.fps.describe(),
         new_settings.resolution.describe(),

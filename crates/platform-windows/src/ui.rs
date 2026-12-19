@@ -10,8 +10,8 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
-    GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
+    GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, SetBkMode, SetTextColor, StretchDIBits,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP,
     DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS,
     SRCCOPY, TRANSPARENT,
@@ -28,28 +28,29 @@ use crate::win::wide;
 // 色彩令牌（中性现代工业冷白/浅灰阶，高对比利落无冗余）
 // ---------------------------------------------------------------------------
 
-pub const CANVAS: (u8, u8, u8) = (245, 246, 248);
-pub const SIDEBAR: (u8, u8, u8) = (237, 239, 243);
+pub const CANVAS: (u8, u8, u8) = (250, 249, 245);
+pub const SIDEBAR: (u8, u8, u8) = (243, 240, 232);
 pub const CARD: (u8, u8, u8) = (255, 255, 255);
-pub const CARD_ALT: (u8, u8, u8) = (248, 249, 251);
+pub const CARD_ALT: (u8, u8, u8) = (251, 250, 246);
 pub const INPUT: (u8, u8, u8) = (255, 255, 255);
-pub const INPUT_DISABLED: (u8, u8, u8) = (242, 244, 247);
-pub const BORDER: (u8, u8, u8) = (226, 230, 237);
-pub const BORDER_STRONG: (u8, u8, u8) = (203, 210, 221);
-pub const DIVIDER: (u8, u8, u8) = (234, 237, 242);
-pub const HOVER: (u8, u8, u8) = (229, 233, 240);
-pub const SELECTED_BG: (u8, u8, u8) = (235, 242, 255);
-pub const INK: (u8, u8, u8) = (17, 19, 24);
-pub const INK_MUTED: (u8, u8, u8) = (55, 65, 81);
-pub const INK_SUB: (u8, u8, u8) = (100, 110, 126);
-pub const INK_DISABLED: (u8, u8, u8) = (156, 163, 175);
-pub const ACCENT: (u8, u8, u8) = (37, 99, 235);
-pub const ACCENT_DEEP: (u8, u8, u8) = (29, 78, 216);
-pub const PRIMARY_BG: (u8, u8, u8) = (17, 19, 24);
-pub const PRIMARY_HOVER: (u8, u8, u8) = (38, 42, 52);
-pub const PRIMARY_PRESSED: (u8, u8, u8) = (9, 10, 13);
-pub const PRIMARY_TEXT: (u8, u8, u8) = (255, 255, 255);
-pub const TOGGLE_OFF: (u8, u8, u8) = (209, 215, 224);
+pub const INPUT_DISABLED: (u8, u8, u8) = (241, 238, 230);
+pub const BORDER: (u8, u8, u8) = (230, 225, 213);
+pub const BORDER_STRONG: (u8, u8, u8) = (207, 200, 183);
+pub const DIVIDER: (u8, u8, u8) = (236, 232, 221);
+pub const HOVER: (u8, u8, u8) = (239, 234, 224);
+pub const SELECTED_BG: (u8, u8, u8) = (248, 227, 220);
+pub const INK: (u8, u8, u8) = (20, 20, 19);
+pub const INK_MUTED: (u8, u8, u8) = (69, 67, 61);
+pub const INK_SUB: (u8, u8, u8) = (124, 120, 108);
+pub const INK_DISABLED: (u8, u8, u8) = (180, 176, 163);
+pub const ACCENT: (u8, u8, u8) = (210, 64, 44);
+pub const ACCENT_DEEP: (u8, u8, u8) = (174, 47, 30);
+pub const ACCENT_SOFT: (u8, u8, u8) = (246, 226, 219);
+pub const PRIMARY_BG: (u8, u8, u8) = (20, 20, 19);
+pub const PRIMARY_HOVER: (u8, u8, u8) = (43, 42, 38);
+pub const PRIMARY_PRESSED: (u8, u8, u8) = (0, 0, 0);
+pub const PRIMARY_TEXT: (u8, u8, u8) = (250, 249, 245);
+pub const TOGGLE_OFF: (u8, u8, u8) = (213, 208, 195);
 pub const REC: (u8, u8, u8) = (242, 53, 60);
 pub const REC_BRAND: (u8, u8, u8) = (229, 57, 53);
 /// 空闲状态的中性品牌色：不再用红色，避免被误认为正在录制。
@@ -152,7 +153,7 @@ pub fn apply_window_chrome(hwnd: HWND) {
             &text as *const COLORREF as *const c_void,
             std::mem::size_of::<COLORREF>() as u32,
         );
-        let border = colorref((215, 220, 228));
+        let border = COLORREF(0xFFFFFFFE);
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR,
@@ -162,25 +163,17 @@ pub fn apply_window_chrome(hwnd: HWND) {
     }
 }
 
-static FONT_FACE: std::sync::OnceLock<(&'static str, &'static str)> = std::sync::OnceLock::new();
+pub const FONT_SERIF: &str = "Microsoft YaHei UI";
+pub const FONT_READER: &str = "Segoe UI";
+pub const FONT_SIGNATURE: &str = "Segoe UI";
+pub const FONT_MONO: &str = "Consolas";
 
-fn font_faces() -> (&'static str, &'static str) {
-    *FONT_FACE.get_or_init(|| {
-        let windir = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
-        let fonts = windir.join("Fonts");
-        let has = |names: &[&str]| names.iter().any(|name| fonts.join(name).is_file());
-        // GDI 对可变字体（NotoSansSC-VF）只会做灰度抗锯齿，笔画和粗体容易糊成一团；
-        // 系统自带的微软雅黑 UI 有 ClearType 专属微调，原生设置页统一用它。
-        let sans = "Microsoft YaHei UI";
-        let mono = if has(&["CascadiaMono.ttf", "CascadiaCode.ttf"]) { "Cascadia Mono" } else { "Consolas" };
-        (sans, mono)
-    })
-}
+/// 桌面端直接使用 Windows 自带字体，不再把几十万字节的中文字体塞进 exe。
+pub fn ensure_fonts_loaded() {}
 
-pub fn make_font(dpi: i32, px: f32, weight: i32, mono: bool) -> HFONT {
+pub fn make_font_face(dpi: i32, px: f32, weight: i32, face: &str) -> HFONT {
     let height = -((px * dpi.max(96) as f32 / 96.0).round() as i32);
-    let (sans, mono_face) = font_faces();
-    let face = wide(if mono { mono_face } else { sans });
+    let face = wide(face);
     unsafe {
         CreateFontW(
             height,
@@ -199,6 +192,10 @@ pub fn make_font(dpi: i32, px: f32, weight: i32, mono: bool) -> HFONT {
             PCWSTR(face.as_ptr()),
         )
     }
+}
+
+pub fn make_font(dpi: i32, px: f32, weight: i32, mono: bool) -> HFONT {
+    make_font_face(dpi, px, weight, if mono { FONT_MONO } else { FONT_SERIF })
 }
 
 pub fn set_window_icons(hwnd: HWND, small: HICON, big: HICON) {
@@ -628,6 +625,42 @@ impl DibCanvas {
     pub fn preview_hdc(&self) -> HDC {
         self.mem_dc
     }
+
+    /// 把一张 top-down 32bpp BGRA 位图缩放画到画布上（用于目标缩略图）。
+    pub fn draw_bitmap(&self, x: i32, y: i32, w: i32, h: i32, pixels: &[u32], sw: i32, sh: i32) {
+        if sw <= 0 || sh <= 0 || w <= 0 || h <= 0 || pixels.len() < (sw as usize) * (sh as usize) {
+            return;
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: sw,
+                biHeight: -sh,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        unsafe {
+            let _ = StretchDIBits(
+                self.mem_dc,
+                x,
+                y,
+                w,
+                h,
+                0,
+                0,
+                sw,
+                sh,
+                Some(pixels.as_ptr() as *const c_void),
+                &info,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            );
+        }
+    }
 }
 
 impl Drop for DibCanvas {
@@ -993,9 +1026,9 @@ pub fn draw_button(
                 INPUT_DISABLED
             } else if active {
                 if pressed {
-                    (208, 222, 235)
+                    ACCENT_SOFT
                 } else if hovered {
-                    (218, 230, 241)
+                    ACCENT_SOFT
                 } else {
                     SELECTED_BG
                 }
@@ -1033,9 +1066,9 @@ pub fn draw_button(
         }
         ButtonStyle::NavItem { active, glyph } => {
             let bg = if active {
-                CARD
+                SELECTED_BG
             } else if pressed {
-                (218, 223, 232)
+                HOVER
             } else if hovered {
                 HOVER
             } else {
@@ -1085,7 +1118,7 @@ pub fn draw_button(
 pub fn draw_toggle(
     hdc: HDC,
     rect: RECT,
-    checked: bool,
+    _checked: bool,
     hovered: bool,
     disabled: bool,
     focused: bool,
@@ -1106,10 +1139,8 @@ pub fn draw_toggle(
     let tr = track_h * 0.5;
 
     let t = progress.clamp(0.0, 1.0);
-    let on_color = if disabled {
-        if checked { (167, 194, 245) } else { (226, 230, 237) }
-    } else if hovered { ACCENT_DEEP } else { ACCENT };
-    let off_color = if disabled { (226, 230, 237) } else if hovered { (190, 198, 210) } else { TOGGLE_OFF };
+    let on_color = if disabled { TOGGLE_OFF } else if hovered { ACCENT_DEEP } else { ACCENT };
+    let off_color = if disabled { INPUT_DISABLED } else if hovered { TOGGLE_OFF } else { TOGGLE_OFF };
     let track_color = (
         (off_color.0 as f32 + (on_color.0 as f32 - off_color.0 as f32) * t).round() as u8,
         (off_color.1 as f32 + (on_color.1 as f32 - off_color.1 as f32) * t).round() as u8,
@@ -1126,8 +1157,8 @@ pub fn draw_toggle(
     let right = tx + track_w - 3.0 * s - knob_r;
     let knob_cx = left + (right - left) * t;
     let knob_cy = ty + track_h * 0.5;
-    let knob_color = if disabled { (248, 250, 252) } else { INPUT };
-    canvas.surface.fill_circle(knob_cx, knob_cy + 0.6 * s, knob_r + 0.4 * s, (100, 110, 126), 0.16);
+    let knob_color = if disabled { INPUT_DISABLED } else { INPUT };
+    canvas.surface.fill_circle(knob_cx, knob_cy + 0.6 * s, knob_r + 0.4 * s, INK_SUB, 0.16);
     canvas.surface.fill_circle(knob_cx, knob_cy, knob_r, knob_color, 1.0);
 
     canvas.flush_pixels();

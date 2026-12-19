@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod encoder;
 pub mod overlay;
 pub mod recorder;
+pub mod modal;
 pub mod settings_ui;
 pub mod sound;
 pub mod targets;

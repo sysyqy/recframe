@@ -11,11 +11,13 @@ use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POI
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DeleteDC, DeleteObject, EndPaint,
-    EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ReleaseDC,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, AC_SRC_OVER, DEVMODEW, DIB_RGB_COLORS,
-    DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, ENUM_CURRENT_SETTINGS, HBRUSH, HDC, HFONT,
-    HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
+    EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ReleaseDC,
+    SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, AC_SRC_OVER,
+    DEVMODEW, DIB_RGB_COLORS, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER,
+    ENUM_CURRENT_SETTINGS, HALFTONE, HBRUSH, HDC, HFONT, HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, SRCCOPY,
 };
+use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, ODT_LISTBOX};
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
@@ -26,7 +28,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
     GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsDialogMessageW, IsIconic, IsWindowVisible, LoadCursorW, PostMessageW,
+    GetWindowThreadProcessId, IsDialogMessageW, IsHungAppWindow, IsIconic, IsWindowVisible, LoadCursorW, PostMessageW,
     RegisterClassExW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
     UpdateLayeredWindow, BS_OWNERDRAW, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, GWL_EXSTYLE, HICON, HMENU, IDC_ARROW,
     IDC_CROSS, IDC_HAND, LB_ADDSTRING, LB_GETCURSEL, LB_SETCURSEL, LBN_DBLCLK, LBS_HASSTRINGS, LBS_NOINTEGRALHEIGHT,
@@ -466,11 +468,142 @@ pub fn choice_from_saved(saved: SavedTarget) -> TargetChoice {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
+pub(crate) struct Thumb {
+    pub(crate) w: i32,
+    pub(crate) h: i32,
+    pub(crate) pixels: Vec<u32>,
+}
+
+const THUMB_W: i32 = 160;
+const THUMB_H: i32 = 90;
+
+fn thumb_dib_info(w: i32, h: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// 从任意源 DC 的矩形区域缩放生成 160×90 的 BGRA 缩略图。
+unsafe fn stretch_region_to_thumb(src: HDC, rect: RECT) -> Option<Thumb> {
+    let sw = rect.right - rect.left;
+    let sh = rect.bottom - rect.top;
+    if sw < 8 || sh < 8 || src.0.is_null() {
+        return None;
+    }
+    let screen = GetDC(None);
+    let mem = CreateCompatibleDC(Some(screen));
+    if mem.0.is_null() {
+        ReleaseDC(None, screen);
+        return None;
+    }
+    let info = thumb_dib_info(THUMB_W, THUMB_H);
+    let mut bits: *mut c_void = std::ptr::null_mut();
+    let result = match CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+        Ok(bitmap) if !bits.is_null() => {
+            let old = SelectObject(mem, HGDIOBJ(bitmap.0));
+            SetStretchBltMode(mem, HALFTONE);
+            let ok = StretchBlt(mem, 0, 0, THUMB_W, THUMB_H, Some(src), rect.left, rect.top, sw, sh, SRCCOPY)
+                .as_bool();
+            let thumb = if ok {
+                let len = (THUMB_W as usize) * (THUMB_H as usize);
+                let slice = std::slice::from_raw_parts(bits as *const u32, len);
+                Some(Thumb { w: THUMB_W, h: THUMB_H, pixels: slice.to_vec() })
+            } else {
+                None
+            };
+            SelectObject(mem, old);
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            thumb
+        }
+        _ => None,
+    };
+    let _ = DeleteDC(mem);
+    ReleaseDC(None, screen);
+    result
+}
+
+unsafe fn capture_monitor_thumb(rect: &RECT) -> Option<Thumb> {
+    let screen = GetDC(None);
+    if screen.0.is_null() {
+        return None;
+    }
+    let out = stretch_region_to_thumb(screen, *rect);
+    ReleaseDC(None, screen);
+    out
+}
+
+unsafe fn capture_window_thumb(hwnd: HWND, rect: &RECT) -> Option<Thumb> {
+    let sw = rect.right - rect.left;
+    let sh = rect.bottom - rect.top;
+    if sw < 16 || sh < 16 || IsHungAppWindow(hwnd).as_bool() {
+        return None;
+    }
+    let screen = GetDC(None);
+    if screen.0.is_null() {
+        return None;
+    }
+    let mut out = None;
+    // 常见窗口尺寸用 PrintWindow 离屏渲染，避免被选择窗口自身遮挡；过大的窗口退回屏幕抓取。
+    if sw <= 1600 && sh <= 1200 {
+        let mem = CreateCompatibleDC(Some(screen));
+        if !mem.0.is_null() {
+            let info = thumb_dib_info(sw, sh);
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            if let Ok(bitmap) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+                let old = SelectObject(mem, HGDIOBJ(bitmap.0));
+                if PrintWindow(hwnd, mem, PRINT_WINDOW_FLAGS(2)).as_bool() {
+                    out = stretch_region_to_thumb(mem, RECT { left: 0, top: 0, right: sw, bottom: sh });
+                }
+                SelectObject(mem, old);
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            }
+            let _ = DeleteDC(mem);
+        }
+    }
+    if out.is_none() {
+        out = stretch_region_to_thumb(screen, *rect);
+    }
+    ReleaseDC(None, screen);
+    out
+}
+
+/// 设置页“上次目标”的缩略预览：按上次保存的显示器/区域截当前屏幕。
+pub(crate) fn capture_saved_thumb(saved: SavedTarget) -> Option<Thumb> {
+    unsafe {
+        match saved {
+            SavedTarget::Monitor(index) => {
+                let monitor = monitors().into_iter().find(|m| m.index == index)?;
+                capture_monitor_thumb(&monitor.rect)
+            }
+            SavedTarget::Region { x, y, width, height } => {
+                let rect = RECT {
+                    left: x,
+                    top: y,
+                    right: x.saturating_add(width as i32),
+                    bottom: y.saturating_add(height as i32),
+                };
+                capture_monitor_thumb(&rect)
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
 struct PickerRow {
     choice: TargetChoice,
     glyph: GlyphKind,
     title: String,
     subtitle: String,
+    thumb: Option<Thumb>,
 }
 
 struct PickerState {
@@ -505,16 +638,23 @@ pub fn ask(owner: HWND, last: Option<&TargetChoice>) -> Option<TargetChoice> {
             glyph: GlyphKind::Monitor,
             title,
             subtitle,
+            thumb: unsafe { capture_monitor_thumb(&monitor.rect) },
         });
     }
-    for window in &windows {
+    for (index, window) in windows.iter().enumerate() {
         let w = window.rect.right - window.rect.left;
         let h = window.rect.bottom - window.rect.top;
+        let thumb = if index < 12 {
+            unsafe { capture_window_thumb(window.hwnd, &window.rect) }
+        } else {
+            None
+        };
         rows.push(PickerRow {
             choice: TargetChoice::Window { hwnd: window.hwnd, title: window.title.clone() },
             glyph: GlyphKind::Window,
             title: truncate(&window.title, 48),
             subtitle: format!("窗口 · {w} × {h}"),
+            thumb,
         });
     }
 
@@ -751,7 +891,7 @@ fn paint_picker_surface(canvas: &mut DibCanvas, font_title: HFONT, font_sub: HFO
     );
     canvas.draw_text(
         font_sub,
-        "双击条目或按 Enter 开始录制，也可点左下角框选屏幕区域",
+        "双击开始录制，或点左下角框选区域",
         RECT { left: si(24), top: si(46), right: w - si(24), bottom: si(68) },
         ui::INK_SUB,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -825,9 +965,46 @@ fn draw_picker_row(
         s,
     );
 
+    // 右侧目标缩略预览（16:9），没有可用缩略图时保留同样的占位框，保证文字基线一致。
+    let tw = (80.0 * s).round() as i32;
+    let th = (45.0 * s).round() as i32;
+    let tx_pv = w - (12.0 * s).round() as i32 - tw;
+    let ty_pv = ((h - th) as f32 * 0.5).round() as i32;
+    let inset = (2.0 * s).round().max(1.0) as i32;
+    canvas.surface.fill_round_rect(
+        tx_pv as f32,
+        ty_pv as f32,
+        tw as f32,
+        th as f32,
+        6.0 * s,
+        if selected { ui::INPUT } else { ui::CARD_ALT },
+        1.0,
+    );
+    canvas.surface.stroke_round_rect(
+        tx_pv as f32,
+        ty_pv as f32,
+        tw as f32,
+        th as f32,
+        6.0 * s,
+        1.0 * s,
+        ui::BORDER,
+        1.0,
+    );
+
     canvas.flush_pixels();
+    if let Some(thumb) = row.thumb.as_ref() {
+        canvas.draw_bitmap(
+            tx_pv + inset,
+            ty_pv + inset,
+            tw - inset * 2,
+            th - inset * 2,
+            &thumb.pixels,
+            thumb.w,
+            thumb.h,
+        );
+    }
     let tx = (62.0 * s).round() as i32;
-    let tr = (w as f32 - 16.0 * s).round() as i32;
+    let tr = tx_pv - (10.0 * s).round() as i32;
     canvas.draw_text(
         font_row,
         &row.title,
@@ -838,10 +1015,19 @@ fn draw_picker_row(
     canvas.draw_text(
         font_row_sub,
         &row.subtitle,
-        RECT { left: tx, top: (28.0 * s).round() as i32, right: tr, bottom: h - (6.0 * s).round() as i32 },
+        RECT { left: tx, top: (30.0 * s).round() as i32, right: tr, bottom: h - (5.0 * s).round() as i32 },
         ui::INK_SUB,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
     );
+    if row.thumb.is_none() {
+        canvas.draw_text(
+            font_row_sub,
+            "无预览",
+            RECT { left: tx_pv, top: ty_pv, right: tx_pv + tw, bottom: ty_pv + th },
+            ui::INK_SUB,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
+    }
 
     canvas.blit_to(hdc, rect.left, rect.top);
 }
@@ -879,7 +1065,7 @@ unsafe extern "system" fn picker_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             let mis = &mut *(lparam.0 as *mut MEASUREITEMSTRUCT);
             if mis.CtlID == ID_LIST as u32 {
                 let scale = PICKER.lock().ok().and_then(|g| g.as_ref().map(|s| s.scale)).unwrap_or(1.0);
-                mis.itemHeight = (52.0 * scale).round() as u32;
+                mis.itemHeight = (60.0 * scale).round() as u32;
                 return LRESULT(1);
             }
         }
@@ -1561,24 +1747,28 @@ pub(crate) fn render_picker_preview() -> Option<ui::Surface> {
             glyph: GlyphKind::Monitor,
             title: "显示器 1 · 主显示器".to_string(),
             subtitle: "1920 × 1080 · 240 Hz".to_string(),
+            thumb: None,
         },
         PickerRow {
             choice: TargetChoice::Monitor(1),
             glyph: GlyphKind::Monitor,
             title: "显示器 2".to_string(),
             subtitle: "2560 × 1440 · 144 Hz".to_string(),
+            thumb: None,
         },
         PickerRow {
             choice: TargetChoice::Window { hwnd: HWND::default(), title: String::new() },
             glyph: GlyphKind::Window,
             title: "RECFrame — 项目文档与发布说明".to_string(),
             subtitle: "窗口 · 1426 × 732".to_string(),
+            thumb: None,
         },
         PickerRow {
             choice: TargetChoice::Window { hwnd: HWND::default(), title: String::new() },
             glyph: GlyphKind::Window,
             title: "Windows PowerShell".to_string(),
             subtitle: "窗口 · 1180 × 720".to_string(),
+            thumb: None,
         },
     ];
     let mut out = DibCanvas::new(w, h)?;
@@ -1586,9 +1776,9 @@ pub(crate) fn render_picker_preview() -> Option<ui::Surface> {
     for (i, row) in rows.iter().enumerate() {
         let r = RECT {
             left: 25,
-            top: 81 + (i as i32) * 52,
+            top: 81 + (i as i32) * 60,
             right: 544 - 25,
-            bottom: 81 + ((i as i32) + 1) * 52,
+            bottom: 81 + ((i as i32) + 1) * 60,
         };
         draw_picker_row(out.preview_hdc(), r, row, i == 0, false, font_row, font_row_sub, scale);
     }

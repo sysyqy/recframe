@@ -16,11 +16,11 @@ use recframe_core::log;
 use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DeleteDC, DeleteObject,
+    BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DeleteDC, DeleteObject,
     DrawTextW, EndPaint, FillRect, GetDC, InvalidateRect, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
-    AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLIP_DEFAULT_PRECIS,
-    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, HDC, HFONT, HGDIOBJ,
-    OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
+    DIB_RGB_COLORS, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, HDC, HFONT, HGDIOBJ,
+    PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -28,7 +28,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, PeekMessageW, RegisterClassExW, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
     UpdateLayeredWindow, HWND_TOPMOST, LWA_ALPHA, MSG, PM_REMOVE, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE,
-    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED,
+    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE,
+    WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -160,25 +161,7 @@ impl Gdi {
         let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
         let old = SelectObject(dc, HGDIOBJ(bitmap.0));
         ReleaseDC(None, screen);
-        let make = |px: f32, weight: i32, face: &str| -> HFONT {
-            let wide_face: Vec<u16> = face.encode_utf16().chain(std::iter::once(0)).collect();
-            CreateFontW(
-                -(px * scale).round() as i32,
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                ANTIALIASED_QUALITY,
-                0,
-                PCWSTR(wide_face.as_ptr()),
-            )
-        };
+        ui::ensure_fonts_loaded();
         Some(Self {
             scale,
             dc,
@@ -187,8 +170,8 @@ impl Gdi {
             bits: bits as *mut u32,
             width,
             height,
-            font_bold: make(11.5, 700, "Microsoft YaHei UI"),
-            font_mono: make(12.5, 700, "Consolas"),
+            font_bold: ui::make_font_face((scale * 96.0).round() as i32, 11.5, 600, ui::FONT_SERIF),
+            font_mono: ui::make_font_face((scale * 96.0).round() as i32, 12.5, 600, ui::FONT_MONO),
         })
     }
 
@@ -675,6 +658,37 @@ fn update_edges(w: Windows, rect: &RECT, progress: f32, alpha: f32, color: (u8, 
     }
 }
 
+/// 重新把边框/时间码提到 topmost 组最上层。
+/// 任务栏本身也是 topmost，点击任务栏后它会压到普通置顶窗口之上；录制期间低频重提一次保证红框不被任务栏盖住。
+fn raise_overlay(w: Windows, border_ok: bool, bar_ok: bool) {
+    unsafe {
+        if border_ok {
+            for edge in &w.edges {
+                let _ = SetWindowPos(
+                    *edge,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                );
+            }
+        }
+        if bar_ok {
+            let _ = SetWindowPos(
+                w.bar,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+}
+
 fn hide_edges(w: Windows) {
     unsafe {
         for edge in &w.edges {
@@ -700,6 +714,7 @@ fn run(rx: Receiver<OverlayCommand>) {
     let mut last_progress = f32::NAN;
     let mut last_alpha = f32::NAN;
     let mut last_color = (0u8, 0u8, 0u8);
+    let mut last_raise = Instant::now();
 
     loop {
         let first = match rx.recv() {
@@ -767,6 +782,10 @@ fn run(rx: Receiver<OverlayCommand>) {
                 break;
             }
             let Some(w) = windows.as_ref() else { continue };
+            if now.duration_since(last_raise) >= Duration::from_millis(180) {
+                raise_overlay(*w, state.border_ok, state.bar_ok);
+                last_raise = now;
+            }
             let scale = dpi_scale(*w);
             if gdi.as_ref().map(|g| (g.scale - scale).abs() > 0.05).unwrap_or(true) {
                 gdi = unsafe { Gdi::new(scale) };

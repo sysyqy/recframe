@@ -1,10 +1,10 @@
-# RECFrame QY 隐私说明
+# RECFrame 隐私说明
 
 更新日期：2026-12-19
 
 ## 软件本身
 
-RECFrame QY 不收集、不上传任何个人数据，没有账号系统，没有遥测和统计。
+RECFrame 不收集、不上传任何个人数据，没有账号系统，没有遥测和统计。
 
 - 录制的视频只写入你自己选择的保存目录，文件名形如 `RECFrame QY_20261219_213045.mp4`。
 - 设置文件保存在本机 `%LOCALAPPDATA%\RECFrame\settings.ini`。

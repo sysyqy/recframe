@@ -1,4 +1,4 @@
-# RECFrame QY
+# RECFrame
 
 A light, fast, open-source screen recorder for Windows written in Rust: one hotkey to start, one to stop, a red frame shows exactly what is being recorded, and you get an MP4. Single portable exe, no installer, no account, no ads, low memory use, and the finished video can be copied to the clipboard as a file.
 
@@ -64,4 +64,4 @@ Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
 ## License
 
-Apache-2.0, see `LICENSE` and `NOTICE`. "RECFrame", "RECFrame QY" and the logo are trademarks of SYSYQY; see `NOTICE` for the trademark note. Bundled font subsets are under the SIL Open Font License 1.1 (see `assets/fonts/`).
+Apache-2.0, see `LICENSE` and `NOTICE`. "RECFrame" and the logo are trademarks of SYSYQY; see `NOTICE` for the trademark note. Bundled font subsets are under the SIL Open Font License 1.1 (see `assets/fonts/`).
