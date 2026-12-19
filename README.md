@@ -14,7 +14,7 @@ A light, fast, open-source screen recorder for Windows written in Rust: one hotk
 
 ## Install and update
 
-Download `RECFrame-QY-vX.Y.Z-windows-x64.zip` from the releases page and run `RECFrame.exe`. Requires Windows 10 2004 or newer, x64.
+Download `RECFrame-vX.Y.Z-windows-x64.zip` (or the standalone `.exe`) from the releases page and run `RECFrame.exe`. Requires Windows 10 2004 or newer, x64.
 
 RECFrame checks `update.json` from the latest GitHub release at startup and every 6 hours. Normal updates show a notice and can be turned off in settings. Critical updates (marked `force` in the manifest) ask whether to update, postpone, or quit; recording stays disabled until the update is installed.
 
@@ -22,27 +22,27 @@ Platforms: Windows is the current target. macOS and Linux are planned, not shipp
 
 ## Settings
 
-The settings window uses a grouped-card layout with four tabs: General, Hotkeys & Target, Picture & Sound, Viewfinder & Cues.
+The settings window uses a grouped-card layout with four tabs: General, Hotkeys & timing, Picture, Sound & framing.
 
-- General: output folder, autostart, release idle memory after recording, clear temporary cache, copy the video path to the clipboard, save notification, install normal updates automatically, check for updates.
-- Hotkeys & Target: global hotkeys for start/stop and pause/resume with modifier keys, recording target (full screen, choose window or region, reuse last choice), countdown before start, hold-to-confirm stop key (press once, or hold 0.5 s to 2.0 s presets, or any 0.3 s to 2.0 s in 0.1 s steps).
-- Picture & Sound: FPS, resolution, custom limit, video codec, cursor, bitrate, system audio, microphone, microphone device, sound style.
-- Viewfinder & Cues: show border and timecode, burn border/timecode into the video, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, preview follows the choice).
-- Every single-choice setting uses one dropdown that applies immediately. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview.
-- Changing the output folder or closing with unsaved edits opens a confirmation dialog.
+- General: output folder, autostart, install normal updates automatically, check for updates, release idle memory after recording, clear temporary cache after recording / clear cache, copy the finished video file to the clipboard, save notification.
+- Hotkeys & timing: global hotkeys for start/stop and pause/resume with modifier keys, countdown before start, hold-to-confirm stop key (press once, 0.5 s to 2.0 s presets, or any 0.3 s to 2.0 s in 0.1 s steps).
+- Picture: recording target (full screen, choose window or region, reuse last choice) with a live thumbnail preview, FPS, resolution, custom size limit, video codec, cursor, bitrate.
+- Sound & framing: sound style, system audio, microphone, microphone device, show border and timecode, burn border/timecode into the video, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, live preview follows the choice).
+- Every single-choice setting uses one dropdown. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview. Changes are staged and applied with Save; the Save button only appears after something changes. Changing the output folder or closing with unsaved edits opens a confirmation dialog. Config import has been removed.
 
 ## Numbers
 
-Measured at 1920x1080@240Hz, 125% scaling, 16-thread CPU, 1080p60 H.264 Q80. Output size varies with content; no fixed number is claimed.
+Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.5.9 release build. Recording target is display 1 at 1080p60, H.264 smart quality. Output size varies with content; no fixed number is claimed.
 
 | Metric | Value |
 | --- | --- |
-| Peak working set while recording | about 40 MB (39.69 MB measured on v0.4.5) |
-| Whole-machine CPU | 1.3% |
-| Output size | depends on content (default smart quality Q80 VBR) |
-| After stop | working set and cache released (v0.5.3 log: 78 MB to 0.8 MB) |
+| Build size | 503,296 bytes (about 492 KB), single portable exe |
+| Idle at startup | working set about 10.6 MB, private about 4.3 MB |
+| Settings window open | working set about 17.8 MB, private about 4.9 MB |
+| Peak while recording (1080p60) | working set about 78.8 MB, private about 64.5 MB |
+| After stop | working set returns to about 0.4 MB |
 
-"After stop" means the recording thread and encoder are released and trimming runs; it is not the whole process footprint.
+"After stop" means the recording thread and encoder are released and the working set is trimmed; private memory is returned at the system's discretion. These numbers are from one machine and vary slightly between runs.
 
 ## Build
 
