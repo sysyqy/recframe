@@ -2,69 +2,80 @@
   const root = document.documentElement;
   const topNav = document.getElementById("top-nav");
   const themeBtn = document.getElementById("theme-toggle");
+  const themeLabel = document.getElementById("theme-label");
 
   const SCENES = {
     frame: {
       title: "取景与提示",
-      img: "assets/preview-viewfinder.png",
-      alt: "RECFrame 取景与提示设置页",
+      img: "assets/preview-frame.webp",
+      alt: "RECFrame QY 取景与提示设置页",
       subs: [
-        { label: "屏幕边红框", title: "一眼看出在录，成片干干净净", desc: "屏幕四边亮起纯直角红框，暂停时平滑变成琥珀色。默认排除在录屏画面外，不会录进最终 MP4，也不挡鼠标点击。" },
-        { label: "红框计时条", title: "轻巧的计时药丸，不抢画面", desc: "右上角只显示 REC 与时长，默认不进入成片；暂停时计时冻结，继续录制接着走。" },
+        { label: "四边红框", title: "四边红框，告诉你正在录哪一块", desc: "录制时屏幕四边亮起红框，右上角显示计时；暂停变琥珀色，停止时向中间收拢消失。默认不进入成片。" },
+        { label: "粗细可选", title: "红框粗细三档，提示音可试听", desc: "细 1.5 像素、标准 2.5 像素、粗 4 像素。开始、暂停、继续、结束各有独立提示音。" },
       ],
     },
     quality: {
-      title: "小体积不糊",
-      img: "assets/preview-settings.png",
-      alt: "RECFrame 画面与声音设置页",
+      title: "画质与体积",
+      img: "assets/preview-general.webp",
+      alt: "RECFrame QY 设置页",
       subs: [
-        { label: "智能画质", title: "默认 Q80 VBR，文件小字也锐利", desc: "默认智能画质 VBR (Q80)，可选 HEVC 进一步省一半体积；关闭显卡驱动自动柔化并补全 BT.709 色彩标记。1080p60 10 秒 H.264 只有 4.48 MB。" },
-        { label: "体积预估", title: "改码率前先看到每分钟多大", desc: "设置页会根据分辨率、帧率、编码和码率实时估算约多少 MB/分钟，不用先录一段再猜。" },
+        { label: "默认 Q80 VBR", title: "1080p60 录 10 秒约 4.48 MB", desc: "默认智能画质 VBR（Q80），H.264 与 HEVC 可选，关闭驱动柔化并补全 BT.709 色彩标记。文字边缘清楚，码率可自己填。" },
+        { label: "4K 60 帧", title: "分辨率最高 4K，帧率 30 / 60 / 120 / 240", desc: "硬编优先，硬件编码器不可用时回退系统软件编码，核显和独显机器都能录。" },
       ],
     },
     memory: {
-      title: "低内存",
-      img: "assets/architecture.svg",
-      alt: "RECFrame GPU NV12 编码流程",
+      title: "内存",
+      img: "assets/preview-general.webp",
+      alt: "RECFrame QY 常规设置页",
       subs: [
-        { label: "帧池复用", title: "录制 39 MB，停录回 0.2 MB", desc: "固定大小纹理池加 GPU 直出 NV12，不再每次分配大缓冲；停止录制后自动修剪闲置内存和内部缓存，保存好的 MP4 不受影响。" },
-        { label: "纯 Rust 单文件", title: "567.5 KB，不套浏览器壳", desc: "不依赖 Electron 或运行时安装，一个 exe 解压即用，托盘常驻几乎感觉不到它。" },
+        { label: "录制约 39 MB", title: "录制约 39 MB，停录自动回收", desc: "固定纹理池加 GPU 直出 NV12。停止录制后释放编码器并回收工作集，保存好的 MP4 不受影响。" },
+        { label: "615.0 KB 单文件", title: "615.0 KB，不套浏览器壳", desc: "纯 Rust，无运行时依赖，解压双击 RECFrame.exe 就能用。" },
       ],
     },
     ui: {
-      title: "简洁设置",
-      img: "assets/preview-settings.png",
-      alt: "RECFrame 设置页",
+      title: "设置与快捷键",
+      img: "assets/preview-hotkeys.webp",
+      alt: "RECFrame QY 快捷键设置页",
       subs: [
-        { label: "自定义快捷键", title: "任意按键都能当全局热键", desc: "点一下按钮再按你要的组合；实时检测开始/暂停是否重复、是否被系统或其他程序占用，保存前就会告诉你。" },
-        { label: "倒计时与码率", title: "倒计时 1–60 秒，看得到体积", desc: "倒计时不再是死选项，可自己填秒数；码率旁会实时显示当前配置每分钟约占多少 MB。" },
+        { label: "任意热键", title: "开始和暂停可设任意单键组合", desc: "点一下按钮再按组合键，实时检测两者冲突和系统占用，保存前就能看到结果。" },
+        { label: "防误触", title: "停止键可选长按 0.8 秒确认", desc: "打游戏怕误触就打开长按确认，默认是按一下开、按一下关。" },
       ],
     },
     quiet: {
-      title: "不打扰",
-      img: "assets/preview-viewfinder.png",
-      alt: "取景设置",
+      title: "更新与隐私",
+      img: "assets/preview-general.webp",
+      alt: "RECFrame QY 设置页",
       subs: [
-        { label: "左键不误触", title: "左键只开设置，不会不小心开录", desc: "托盘左键单击只打开设置，开录停录只响应你设的快捷键；启动、录制、保存全程无弹窗、无提示音。" },
-        { label: "完全本地", title: "不联网，不上传", desc: "不查更新、不埋点、不登录账号；录像只写入你选的输出文件夹。" },
+        { label: "更新可控", title: "普通更新可关，紧急更新必须处理", desc: "启动和每 6 小时读取 GitHub 更新清单。普通更新可以关闭自动安装；紧急修复会提示立即更新或稍后，不更新时暂停录制。" },
+        { label: "只写本地", title: "录像只写本机，不上传", desc: "没有账号，没有统计。联网只访问 GitHub 检查更新，下载后用 SHA-256 校验。" },
       ],
     },
   };
 
-  // ---------- Theme ----------
-  function applyTheme(theme) {
-    root.setAttribute("data-theme", theme);
-    try { localStorage.setItem("recframe-theme", theme); } catch {}
+  // ---------- Theme: auto / light / dark ----------
+  const modes = ["auto", "light", "dark"];
+  const labels = { auto: "自动", light: "浅色", dark: "深色" };
+  let mode = "auto";
+  try {
+    const saved = localStorage.getItem("recframe-theme");
+    if (modes.includes(saved)) mode = saved;
+  } catch (e) {}
+  function applyTheme(next) {
+    mode = next;
+    if (next === "auto") root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", next);
+    if (themeLabel) themeLabel.textContent = labels[next];
+    if (themeBtn) themeBtn.title = next === "auto" ? "跟随系统" : labels[next];
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#111316" : "#f4f2ec");
+    const dark = next === "dark" || (next === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    if (meta) meta.setAttribute("content", dark ? "#111316" : "#f4f2ec");
+    try {
+      if (next === "auto") localStorage.removeItem("recframe-theme");
+      else localStorage.setItem("recframe-theme", next);
+    } catch (e) {}
   }
-  if (themeBtn) {
-    themeBtn.addEventListener("click", () => {
-      const isDark = root.getAttribute("data-theme") === "dark" ||
-        (!root.getAttribute("data-theme") && matchMedia("(prefers-color-scheme: dark)").matches);
-      applyTheme(isDark ? "light" : "dark");
-    });
-  }
+  applyTheme(mode);
+  if (themeBtn) themeBtn.addEventListener("click", () => applyTheme(modes[(modes.indexOf(mode) + 1) % modes.length]));
 
   // ---------- Nav shadow ----------
   if (topNav) {
@@ -73,7 +84,7 @@
     onScroll();
   }
 
-  // ---------- Hero demo: rec/pause/scene ----------
+  // ---------- Hero demo ----------
   const win = document.getElementById("demo-window");
   const recBtn = document.getElementById("demo-rec-btn");
   const pauseBtn = document.getElementById("demo-pause-btn");
@@ -87,7 +98,6 @@
   let recording = true;
   let paused = false;
   let secs = 8;
-  let timerId = 0;
   const fmt = (n) => String(n).padStart(2, "0");
 
   function paintDemo() {
@@ -100,29 +110,20 @@
     if (tallyTime) tallyTime.textContent = !recording ? "--:--" : `${fmt(Math.floor(secs / 60))}:${fmt(secs % 60)}`;
     if (winTitle) winTitle.textContent = SCENES[sceneIdx] ? SCENES[sceneIdx].title : "代码录屏";
   }
-  function tick() {
-    if (recording && !paused) { secs += 1; }
-    paintDemo();
-  }
-  timerId = setInterval(tick, 1000);
-
+  setInterval(() => { if (recording && !paused) secs += 1; paintDemo(); }, 1000);
   if (recBtn) recBtn.addEventListener("click", () => {
     recording = !recording;
     if (recording) { paused = false; secs = 0; }
     paintDemo();
   });
-  if (pauseBtn) pauseBtn.addEventListener("click", () => {
-    if (!recording) return;
-    paused = !paused;
-    paintDemo();
-  });
+  if (pauseBtn) pauseBtn.addEventListener("click", () => { if (recording) { paused = !paused; paintDemo(); } });
   if (sceneBtn) sceneBtn.addEventListener("click", () => {
     sceneIdx = (sceneIdx + 1) % SCENE_ORDER.length;
     scenes.forEach((el) => el.classList.toggle("is-active", el.dataset.scene === SCENE_ORDER[sceneIdx]));
     paintDemo();
   });
 
-  // ---------- Feature tabs with preloaded images (no flash) ----------
+  // ---------- Feature tabs ----------
   const tabs = Array.from(document.querySelectorAll(".ftab"));
   const featureCard = document.getElementById("feature-card");
   const featureImg = document.getElementById("feature-img");
@@ -131,8 +132,6 @@
   const subPills = document.getElementById("sub-pills");
   let activeTab = "frame";
   let activeSub = 0;
-
-  // Preload all feature images once so switching tabs never flashes.
   Object.values(SCENES).forEach((s) => { const im = new Image(); im.src = s.img; });
 
   function renderFeature() {
@@ -142,11 +141,7 @@
     if (featureCard) featureCard.dataset.mode = activeTab;
     if (featureTitle) featureTitle.textContent = sub.title;
     if (featureDesc) featureDesc.textContent = sub.desc;
-    if (featureImg) {
-      featureImg.alt = m.alt;
-      if (featureImg.getAttribute("src") !== m.img) featureImg.src = m.img;
-      featureImg.classList.toggle("is-contain", m.img.endsWith(".svg"));
-    }
+    if (featureImg && featureImg.getAttribute("src") !== m.img) featureImg.src = m.img;
     if (subPills) {
       subPills.innerHTML = "";
       m.subs.forEach((it, i) => {
@@ -159,60 +154,80 @@
       });
     }
   }
-  tabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      activeTab = tab.dataset.tab || "frame";
-      activeSub = 0;
-      tabs.forEach((t) => {
-        const on = t === tab;
-        t.classList.toggle("is-active", on);
-        t.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      renderFeature();
+  tabs.forEach((tab) => tab.addEventListener("click", () => {
+    activeTab = tab.dataset.tab || "frame";
+    activeSub = 0;
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.classList.toggle("is-active", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
     });
-  });
+    renderFeature();
+  }));
   renderFeature();
 
-  // ---------- Download count via GitHub API (no key, cached per session) ----------
-  const dlEl = document.getElementById("github-release-downloads");
-  if (dlEl) {
-    const CACHE_KEY = "recframe-release-downloads";
-    const renderDl = (n) => { dlEl.textContent = Number(n).toLocaleString("zh-CN"); };
-    try {
-      const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null");
-      if (cached && Date.now() - cached.t < 10 * 60 * 1000) renderDl(cached.n);
-    } catch {}
-    fetch("https://api.github.com/repos/sysyqy/recframe/releases", { headers: { Accept: "application/vnd.github+json" } })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((releases) => {
-        if (!Array.isArray(releases)) throw new Error("bad payload");
-        let total = 0;
-        releases.forEach((rel) => (rel.assets || []).forEach((a) => {
-          if (/\.zip$/i.test(a.name || "")) total += Number(a.download_count || 0);
-        }));
-        if (total > 0) {
-          renderDl(total);
-          try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ n: total, t: Date.now() })); } catch {}
-        }
-      })
-      .catch(() => {
-        if (dlEl.textContent === "—") dlEl.textContent = "见 GitHub";
-      });
-  }
-
-  // Busuanzi script injects #busuanzi_value_site_uv; if unreachable, keep the container clean.
-  const bzWrap = document.getElementById("busuanzi_container_site_uv");
-  if (bzWrap) {
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      const v = document.getElementById("busuanzi_value_site_uv");
-      if (v && v.textContent && v.textContent.trim() && v.textContent.trim() !== "—") {
-        clearInterval(timer);
-      } else if (tries > 30) {
-        bzWrap.style.display = "none";
-        clearInterval(timer);
+  // ---------- Latest release: links, size, download count (live, no session cache) ----------
+  const REPO = "sysyqy/recframe";
+  const fmtSize = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : (b / 1024).toFixed(1) + " KB";
+  fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=30", { cache: "no-store", headers: { Accept: "application/vnd.github+json" } })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((releases) => {
+      if (!Array.isArray(releases) || !releases.length) return;
+      const latest = releases.find((r) => !r.draft && !r.prerelease) || releases[0];
+      const version = String(latest.tag_name || "").replace(/^v/, "");
+      const assets = latest.assets || [];
+      const zip = assets.find((a) => /\.zip$/i.test(a.name));
+      const exe = assets.find((a) => /\.exe$/i.test(a.name));
+      if (version) {
+        const vEl = document.getElementById("release-version");
+        if (vEl) vEl.textContent = "v" + version;
       }
-    }, 400);
+      if (zip) document.querySelectorAll(".js-download").forEach((a) => { a.href = zip.browser_download_url; });
+      const zipBtn = document.getElementById("download-zip");
+      if (zipBtn && zip) {
+        const span = zipBtn.querySelector("span");
+        if (span) span.textContent = "下载 v" + version + " zip（" + fmtSize(zip.size) + "）";
+      }
+      const exeBtn = document.getElementById("download-exe");
+      if (exeBtn && exe) {
+        exeBtn.href = exe.browser_download_url;
+        exeBtn.textContent = "只要 exe（" + fmtSize(exe.size) + "）";
+      }
+      let total = 0;
+      releases.forEach((r) => (r.assets || []).forEach((a) => { total += Number(a.download_count || 0); }));
+      const dlEl = document.getElementById("github-release-downloads");
+      if (dlEl) dlEl.textContent = total > 0 ? total.toLocaleString("zh-CN") : "0";
+    })
+    .catch(() => {
+      const dlEl = document.getElementById("github-release-downloads");
+      if (dlEl && dlEl.textContent === "—") dlEl.textContent = "见 GitHub";
+    });
+
+  // ---------- Thanks strip: drag to scroll ----------
+  const strip = document.getElementById("thanks-strip");
+  if (strip) {
+    let down = false, startX = 0, startLeft = 0, moved = 0;
+    strip.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") return;
+      down = true; moved = 0; startX = e.clientX; startLeft = strip.scrollLeft;
+      strip.classList.add("is-dragging");
+      strip.setPointerCapture(e.pointerId);
+    });
+    strip.addEventListener("pointermove", (e) => {
+      if (!down) return;
+      const dx = e.clientX - startX;
+      moved = Math.max(moved, Math.abs(dx));
+      strip.scrollLeft = startLeft - dx;
+    });
+    const up = () => { down = false; strip.classList.remove("is-dragging"); };
+    strip.addEventListener("pointerup", up);
+    strip.addEventListener("pointercancel", up);
+    strip.addEventListener("click", (e) => { if (moved > 6) e.preventDefault(); }, true);
+    strip.querySelectorAll(".thanks-card").forEach((card) => {
+      card.addEventListener("click", () => card.classList.toggle("is-open"));
+      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); card.classList.toggle("is-open"); } });
+    });
   }
 })();
+
+

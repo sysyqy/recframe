@@ -974,12 +974,12 @@ fn paint_settings_surface(
             canvas.surface.fill_rect(210.0 * s, 330.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
         }
         2 => {
-            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 188.0 * s, s);
+            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 206.0 * s, s);
             draw_edit_frame(canvas, 292.0 * s, 134.0 * s, 70.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_W), custom_res_enabled, s);
             draw_edit_frame(canvas, 388.0 * s, 134.0 * s, 70.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_H), custom_res_enabled, s);
             draw_edit_frame(canvas, 458.0 * s, 206.0 * s, 66.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_BITRATE), custom_br_enabled, s);
 
-            draw_card(canvas, 192.0 * s, 268.0 * s, 472.0 * s, 136.0 * s, s);
+            draw_card(canvas, 192.0 * s, 278.0 * s, 472.0 * s, 132.0 * s, s);
             canvas.surface.fill_rect(210.0 * s, 314.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
             canvas.surface.fill_rect(210.0 * s, 356.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
         }
@@ -2253,6 +2253,11 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             if let Ok(mut guard) = UI.lock() {
                 let _ = guard.take();
             }
+            // 设置窗口关闭后把绘制位图和控件占用的工作集还给系统，空闲时只留托盘本身。
+            match crate::diagnostics::trim_own_working_set() {
+                Ok((before, after)) => log::info(format!("设置窗口关闭，回收内存：工作集 {before:.1} MB → {after:.1} MB")),
+                Err(err) => log::warn(format!("设置窗口关闭后回收内存失败：{err}")),
+            }
             return LRESULT(0);
         }
         _ => {}
@@ -2515,14 +2520,14 @@ mod tests {
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
                 );
                 ui::draw_button(hdc, RECT { left: 566, top: 114, right: 644, bottom: 146 }, "浏览…", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 196, right: 644, bottom: 224 }, draft.autostart, false, false, false, ui::CARD, scale, 1.0);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 248, right: 644, bottom: 276 }, draft.trim_memory, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 196, right: 644, bottom: 224 }, draft.autostart, false, false, false, ui::CARD, scale, if draft.autostart { 1.0 } else { 0.0 });
+                ui::draw_toggle(hdc, RECT { left: 598, top: 248, right: 644, bottom: 276 }, draft.trim_memory, false, false, false, ui::CARD, scale, if draft.trim_memory { 1.0 } else { 0.0 });
                 ui::draw_button(hdc, RECT { left: 510, top: 300, right: 586, bottom: 328 }, "清理缓存", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 300, right: 644, bottom: 328 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale, 1.0);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 352, right: 644, bottom: 380 }, draft.copy_path, false, false, false, ui::CARD, scale, 1.0);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 404, right: 644, bottom: 432 }, draft.notify_saved, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 300, right: 644, bottom: 328 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale, if draft.auto_clean_cache { 1.0 } else { 0.0 });
+                ui::draw_toggle(hdc, RECT { left: 598, top: 352, right: 644, bottom: 380 }, draft.copy_path, false, false, false, ui::CARD, scale, if draft.copy_path { 1.0 } else { 0.0 });
+                ui::draw_toggle(hdc, RECT { left: 598, top: 404, right: 644, bottom: 432 }, draft.notify_saved, false, false, false, ui::CARD, scale, if draft.notify_saved { 1.0 } else { 0.0 });
                 ui::draw_button(hdc, RECT { left: 492, top: 456, right: 584, bottom: 484 }, "检查更新", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 456, right: 644, bottom: 484 }, draft.auto_update, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 456, right: 644, bottom: 484 }, draft.auto_update, false, false, false, ui::CARD, scale, if draft.auto_update { 1.0 } else { 0.0 });
             }
             1 => {
                 ui::draw_button(hdc, RECT { left: 292, top: 102, right: 396, bottom: 130 }, "PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
@@ -2555,16 +2560,16 @@ mod tests {
                 canvas.draw_text(res.font_body, "1920", RECT { left: 300, top: 139, right: 354, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                 canvas.draw_text(res.font_body, "1080", RECT { left: 396, top: 139, right: 450, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                 canvas.draw_text(res.font_body, "20", RECT { left: 466, top: 211, right: 516, bottom: 229 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 170, right: 644, bottom: 198 }, draft.record_cursor, false, false, false, ui::CARD, scale, 1.0);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 280, right: 644, bottom: 308 }, draft.record_system_audio, false, false, false, ui::CARD, scale, 1.0);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 322, right: 644, bottom: 350 }, draft.record_microphone, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 170, right: 644, bottom: 198 }, draft.record_cursor, false, false, false, ui::CARD, scale, if draft.record_cursor { 1.0 } else { 0.0 });
+                ui::draw_toggle(hdc, RECT { left: 598, top: 280, right: 644, bottom: 308 }, draft.record_system_audio, false, false, false, ui::CARD, scale, if draft.record_system_audio { 1.0 } else { 0.0 });
+                ui::draw_toggle(hdc, RECT { left: 598, top: 322, right: 644, bottom: 350 }, draft.record_microphone, false, false, false, ui::CARD, scale, if draft.record_microphone { 1.0 } else { 0.0 });
             }
             _ => {
-                ui::draw_toggle(hdc, RECT { left: 598, top: 218, right: 644, bottom: 246 }, draft.show_border, false, false, false, ui::CARD, scale, 1.0);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 266, right: 644, bottom: 294 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale, 1.0);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 218, right: 644, bottom: 246 }, draft.show_border, false, false, false, ui::CARD, scale, if draft.show_border { 1.0 } else { 0.0 });
+                ui::draw_toggle(hdc, RECT { left: 598, top: 266, right: 644, bottom: 294 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale, if draft.record_border { 1.0 } else { 0.0 });
+                ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale, if draft.record_control_bar { 1.0 } else { 0.0 });
                 ui::draw_button(hdc, RECT { left: 526, top: 362, right: 586, bottom: 390 }, "试听", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale, if draft.sound_effects { 1.0 } else { 0.0 });
                 let border_text = match draft.border_width {
                     recframe_core::settings::BorderWidth::Thin => "细（1.5 像素）",
                     recframe_core::settings::BorderWidth::Normal => "标准（2.5 像素）",
