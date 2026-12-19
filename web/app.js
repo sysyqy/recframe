@@ -39,9 +39,9 @@
   const sceneViews = Array.from(document.querySelectorAll(".scene-view"));
 
   const scenes = [
-    { key: "code", title: "pipeline.rs" },
-    { key: "article", title: "RecFrame · 简介" },
-    { key: "design", title: "1080p60 预览" }
+    { key: "code", title: "代码录屏" },
+    { key: "article", title: "网页阅读" },
+    { key: "design", title: "实测对比" }
   ];
   let sceneIndex = 0;
   let mode = "recording"; // 默认展示纯直角索尼红框录制态，可随时点击打断
@@ -124,85 +124,85 @@
     frame: {
       img: "assets/preview-viewfinder.png",
       contain: false,
-      alt: "RecFrame 纯直角红框与外观设置页",
+      alt: "RecFrame 取景与提示设置页",
       subs: [
         {
-          label: "四边独立红框",
-          title: "纯直角贴边红框，随时打断",
-          desc: "用 4 条独立纯色 Win32 边缘窗口代替全屏位图缓冲，不占显存。展开、收束与暂停变色按指数阻尼平滑过渡，任意时刻操作都不卡顿。"
+          label: "纯直角红框",
+          title: "一眼看出在录，成片干干净净",
+          desc: "屏幕四边亮起纯直角红框，暂停时平滑变成琥珀色。默认排除在录屏画面外，不会录进最终 MP4，也不挡鼠标点击。"
         },
         {
-          label: "迷你计时胶囊",
-          title: "不挡视线的右上角 Tally",
-          desc: "只保留紧凑的 REC 00:00 计时指示，默认鼠标穿透并通过 WDA_EXCLUDEFROMCAPTURE 排除在录像之外。"
+          label: "迷你计时",
+          title: "右上角一个小角标就够了",
+          desc: "只显示录制状态与时长，默认鼠标穿透，不用忍受挡住标签页的臃肿工具栏。"
         }
       ]
     },
     quality: {
       img: "assets/architecture.svg",
       contain: true,
-      alt: "RecFrame GPU NV12 零拷贝硬件编码管线",
+      alt: "RecFrame GPU NV12 编码流程",
       subs: [
         {
-          label: "智能画质 VBR",
-          title: "静止省码率，文字边缘锐利",
-          desc: "默认开启 Quality VBR（Q80）与 CABAC 熵编码，静止桌面自动压低码率，滚动与动态画面依然清晰流畅。"
+          label: "体积小",
+          title: "静止自动省码率，不再动辄几十 MB",
+          desc: "默认开启智能画质 VBR 与可选硬件 HEVC，1080p60 录 10 秒 H.264 只要 4.48 MB，HEVC 5 秒 2.19 MB。"
         },
         {
-          label: "BT.709 与 HEVC",
-          title: "关闭驱动柔化，告别发糊",
-          desc: "显式关闭 D3D11 驱动自动降噪柔化并补全 BT.709 色彩标记，同时可选硬件 H.265/HEVC，1080p60 5 秒仅 2.19 MB。"
+          label: "字不糊",
+          title: "关掉显卡驱动柔化，代码边缘清楚",
+          desc: "直接禁用 D3D11 自动降噪柔化并补齐 BT.709 色彩标记，录网页、文档和代码窗口不发灰不发糊。"
         }
       ]
     },
     memory: {
       img: "assets/architecture.svg",
       contain: true,
-      alt: "RecFrame 低内存与缓冲回收架构",
+      alt: "RecFrame 低内存与缓冲回收流程",
       subs: [
         {
-          label: "567.5 KB 单文件",
-          title: "绿色解压即用，不装任何运行时",
-          desc: "纯 Rust 原生编写，没有 WebView 或跨平台框架包袱。开启体积优化与 LTO 后，主程序压缩包仅 316 KB。"
+          label: "567.5 KB",
+          title: "绿色单文件，解压就能用",
+          desc: "纯 Rust 原生编译，不套浏览器壳，不装任何运行库。下载下来的便携包只有 316 KB。"
         },
         {
-          label: "自动修剪内存",
-          title: "录制 39 MB，停录回到 0.2 MB",
-          desc: "帧缓冲池收紧至 2 槽，停录即显式释放编码器并修剪工作集，句柄数大幅精简，常驻后台几乎无感。"
+          label: "自动释放",
+          title: "录完内存直接回落到 0.2 MB",
+          desc: "缓冲池收紧到 2 槽，停录即刻释放编码器并修剪自身工作集，平时挂在后台几乎感受不到。"
         }
       ]
     },
     ui: {
       img: "assets/preview-settings.png",
       contain: false,
-      alt: "RecFrame 原生 Win32 录制与编码设置页",
+      alt: "RecFrame 原生设置页面",
       subs: [
         {
-          label: "原生设置窗口",
-          title: "常用选项一页配清",
-          desc: "覆盖输出目录、自定义快捷键、目标显示器或区域框选、帧率、分辨率、编码格式、码率与鼠标光标开关。"
+          label: "一页配清",
+          title: "常用设置全在一个清爽窗口里",
+          desc: "保存目录、快捷键、屏幕或区域框选、帧率、分辨率、编码格式和是否录鼠标光标，一眼就能找到。"
         },
         {
-          label: "灵活双路混音",
-          title: "系统声音与麦克风各自分离",
-          desc: "WASAPI 双路采集静音不阻塞，配合纯内存合成微提示音，开录与停录反馈干净利落不串音。"
+          label: "音频混音",
+          title: "系统声音和麦克风分开开关",
+          desc: "双路采集静音不卡死，开录和停录配轻量合成提示音，不串音不刺耳。"
         }
       ]
     },
     quiet: {
       img: "assets/preview-viewfinder.png",
       contain: false,
-      alt: "RecFrame 零打扰静音录制设置",
+      alt: "RecFrame 托盘与静音设置",
       subs: [
         {
-          label: "左键开设置",
-          title: "杜绝点击托盘误触开录",
-          desc: "左键单击托盘图标直接打开设置窗口，彻底移除双击触发录制，开始与停止只听你的快捷键。"
+          label: "不误触",
+          title: "左键托盘只开设置，不再误录",
+          desc: "取消单击和双击托盘触发录屏。想开始或停止只按你自己的快捷键，默认是 PrtSc。"
         },
         {
-          label: "零弹窗静音",
-          title: "没有气泡弹窗与系统提示音",
-          desc: "后台启动预热 Media Foundation，正常开始、暂停、保存均静音无打扰，只在发生异常时安静提示。"
+          label: "零弹窗",
+          title: "没有气泡弹窗和系统“咚咚”声",
+          desc: "后台启动预热编码器，正常开始、暂停、保存全静音，只在真的出错时安静提醒。"
         }
       ]
     }
