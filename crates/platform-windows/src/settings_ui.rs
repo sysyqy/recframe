@@ -98,7 +98,6 @@ const ID_SHOW_BORDER: i32 = 1501;
 const ID_RECORD_BORDER: i32 = 1502;
 const ID_RECORD_BAR: i32 = 1503;
 const ID_SOUND_EFFECTS: i32 = 1504;
-const ID_TEST_SOUND: i32 = 1505;
 const ID_BORDER_WIDTH: i32 = 1506;
 const ID_SOUND_STYLE: i32 = 1507;
 const ID_AUTOSTART: i32 = 1601;
@@ -206,8 +205,8 @@ impl Resources {
                 font_btn: ui::make_font(dpi, 12.5, 500, false),
                 brush_input: CreateSolidBrush(ui::colorref(ui::INPUT)),
                 brush_input_disabled: CreateSolidBrush(ui::colorref(ui::INPUT_DISABLED)),
-                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::REC_BRAND, false),
-                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::REC_BRAND, false),
+                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::BRAND_IDLE, false),
+                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::BRAND_IDLE, false),
             }
         }
     }
@@ -307,10 +306,12 @@ pub fn open(owner: HWND, current: &Settings) {
         let _ = RegisterClassExW(&wc);
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-        let title = wide("RECFrame 设置");
+        let title = wide("设置");
         let work = ui::monitor_work_rect_under_cursor();
+        // WS_EX_COMPOSITED 把父窗口和所有子控件合成一次再上屏，切页或后台刷新时不再一层层闪。
+        let ex_style = WINDOW_EX_STYLE(0x0200_0000);
         let hwnd = match CreateWindowExW(
-            WINDOW_EX_STYLE(0),
+            ex_style,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
             style,
@@ -336,7 +337,7 @@ pub fn open(owner: HWND, current: &Settings) {
         let client_w = s(WIN_W);
         let client_h = s(WIN_H);
         let mut frame = RECT { left: 0, top: 0, right: client_w, bottom: client_h };
-        let _ = AdjustWindowRectExForDpi(&mut frame, style, false, WINDOW_EX_STYLE(0), dpi as u32);
+        let _ = AdjustWindowRectExForDpi(&mut frame, style, false, ex_style, dpi as u32);
         let win_w = frame.right - frame.left;
         let win_h = frame.bottom - frame.top;
         let x = work.left + ((work.right - work.left - win_w) / 2).max(0);
@@ -475,16 +476,9 @@ pub fn open(owner: HWND, current: &Settings) {
         add("BUTTON", "", owner_btn, 598, 218, 46, 28, ID_SHOW_BORDER, res.font_btn);
         add("BUTTON", "", owner_btn, 598, 266, 46, 28, ID_RECORD_BORDER, res.font_btn);
         add("BUTTON", "", owner_btn, 598, 314, 46, 28, ID_RECORD_BAR, res.font_btn);
-        add("BUTTON", "试听", owner_btn, 526, 362, 60, 28, ID_TEST_SOUND, res.font_btn);
         add("BUTTON", "", owner_btn, 598, 362, 46, 28, ID_SOUND_EFFECTS, res.font_btn);
-        let border_combo = add("COMBOBOX", "", combo_style, 500, 416, 144, 200, ID_BORDER_WIDTH, res.font_body);
-        add_combo_item(border_combo, "标准（3.5 像素）");
-        add_combo_item(border_combo, "粗（6 像素）");
-        add_combo_item(border_combo, "细（2 像素）");
-        let sound_combo = add("COMBOBOX", "", combo_style, 470, 464, 174, 200, ID_SOUND_STYLE, res.font_body);
-        add_combo_item(sound_combo, "柔和（默认）");
-        add_combo_item(sound_combo, "双音提示");
-        add_combo_item(sound_combo, "系统提示音");
+        add("BUTTON", "", owner_btn, 500, 416, 144, 28, ID_BORDER_WIDTH, res.font_btn);
+        add("BUTTON", "", owner_btn, 470, 464, 174, 28, ID_SOUND_STYLE, res.font_btn);
 
         // 底栏按钮
         add("BUTTON", "取消", owner_btn, 476, 516, 88, 32, 2, res.font_btn);
@@ -506,7 +500,7 @@ pub fn open(owner: HWND, current: &Settings) {
                 ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC, ID_MIC_DEVICE,
             ],
             vec![
-                ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND,
+                ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS,
                 ID_BORDER_WIDTH, ID_SOUND_STYLE,
             ],
         ];
@@ -517,7 +511,7 @@ pub fn open(owner: HWND, current: &Settings) {
             ID_KEY_PAUSE, ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
             ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST,
             ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC,
-            ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND, ID_CHECK_UPDATE,
+            ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_CHECK_UPDATE,
             ID_HOLD_STOP, ID_COPY_PATH, ID_NOTIFY_SAVED, ID_AUTO_UPDATE, ID_BORDER_WIDTH, ID_SOUND_STYLE,
             1, 2,
         ];
@@ -603,18 +597,6 @@ unsafe fn populate(hwnd: HWND, settings: &Settings) {
         .and_then(|guard| guard.as_ref().and_then(|state| state.mic_ids.iter().position(|id| *id == settings.mic_device)))
         .unwrap_or(0);
     set_combo(hwnd, ID_MIC_DEVICE, mic_index as i32);
-    let border_index = match settings.border_width {
-        recframe_core::settings::BorderWidth::Normal => 0,
-        recframe_core::settings::BorderWidth::Thick => 1,
-        recframe_core::settings::BorderWidth::Thin => 2,
-    };
-    set_combo(hwnd, ID_BORDER_WIDTH, border_index);
-    let sound_index = match settings.sound_style {
-        recframe_core::settings::SoundStyle::Soft => 0,
-        recframe_core::settings::SoundStyle::Chime => 1,
-        recframe_core::settings::SoundStyle::System => 2,
-    };
-    set_combo(hwnd, ID_SOUND_STYLE, sound_index);
 }
 
 unsafe fn apply_page_visibility(hwnd: HWND, active_page: usize) {
@@ -1393,7 +1375,7 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
             if let Some(mut canvas) = DibCanvas::new(w, h) {
                 canvas.surface.fill(ui::SIDEBAR);
                 let ic = (26.0 * scale).round() as i32;
-                let brand = ui::render_brand_pixels(ic, ui::REC_BRAND, false);
+                let brand = ui::render_brand_pixels(ic, ui::BRAND_IDLE, false);
                 // 按钮从 (8,8) 开始，图标左边放在 14 逻辑像素处，绝对位置 22，与导航图标列对齐。
                 let ix = (14.0 * scale).round() as i32;
                 let iy = ((h - ic) / 2).max(0);
@@ -1427,6 +1409,34 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                 );
                 canvas.blit_to(dis.hDC, dis.rcItem.left, dis.rcItem.top);
             }
+        }
+        ID_BORDER_WIDTH | ID_SOUND_STYLE => {
+            let label = if id == ID_BORDER_WIDTH {
+                match st.draft.border_width {
+                    recframe_core::settings::BorderWidth::Thin => "细（2 像素）",
+                    recframe_core::settings::BorderWidth::Normal => "标准（3.5 像素）",
+                    recframe_core::settings::BorderWidth::Thick => "粗（6 像素）",
+                }
+            } else {
+                match st.draft.sound_style {
+                    recframe_core::settings::SoundStyle::Soft => "柔和（默认）",
+                    recframe_core::settings::SoundStyle::Chime => "双音提示",
+                    recframe_core::settings::SoundStyle::System => "系统提示音",
+                }
+            };
+            ui::draw_button(
+                dis.hDC,
+                dis.rcItem,
+                &format!("{label}  ›"),
+                st.res.font_body,
+                ButtonStyle::Secondary,
+                hovered,
+                pressed,
+                disabled,
+                focused,
+                ui::CARD,
+                st.scale,
+            );
         }
         ID_HOLD_STOP => {
             let ms = st.draft.hold_stop_ms;
@@ -1538,12 +1548,12 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
             ui::CANVAS,
             st.scale,
         ),
-        ID_BROWSE | ID_CLEAN_CACHE_NOW | ID_TEST_SOUND | ID_CHECK_UPDATE => {
+        ID_BROWSE | ID_CLEAN_CACHE_NOW | ID_CHECK_UPDATE => {
             let text = match id {
                 ID_BROWSE => "浏览…",
                 ID_CLEAN_CACHE_NOW => "清理缓存",
                 ID_CHECK_UPDATE => "检查更新",
-                _ => "试听",
+                _ => "",
             };
             ui::draw_button(
                 dis.hDC,
@@ -2027,6 +2037,16 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 }
             }
         }
+        0x0308 => { // WM_CTLCOLORLISTBOX
+            let hdc = HDC(wparam.0 as *mut c_void);
+            SetBkColor(hdc, ui::colorref(ui::INPUT));
+            SetTextColor(hdc, ui::colorref(ui::INK));
+            if let Ok(guard) = UI.lock() {
+                if let Some(st) = guard.as_ref() {
+                    return LRESULT(st.res.brush_input.0 as isize);
+                }
+            }
+        }
         WM_CTLCOLORSTATIC => {
             let hdc = HDC(wparam.0 as *mut c_void);
             let ctrl = HWND(lparam.0 as *mut c_void);
@@ -2194,15 +2214,6 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     clean_cache_now(hwnd);
                     return LRESULT(0);
                 }
-                ID_TEST_SOUND => {
-                    let style = UI
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.as_ref().map(|s| s.draft.sound_style))
-                        .unwrap_or(recframe_core::settings::SoundStyle::Soft);
-                    sound::play_async_style(Cue::Start, style);
-                    return LRESULT(0);
-                }
                 ID_CHECK_UPDATE => {
                     crate::tray::manual_update_check();
                     show_info(hwnd, "检查更新", "已在后台联网检查，有新版本会弹窗提示或自动安装。");
@@ -2221,33 +2232,45 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     }
                     return LRESULT(0);
                 }
-                ID_BORDER_WIDTH | ID_SOUND_STYLE if code == CBN_SELCHANGE => {
-                    let border = get_combo(hwnd, ID_BORDER_WIDTH);
-                    let sound_index = get_combo(hwnd, ID_SOUND_STYLE);
+                ID_BORDER_WIDTH => {
                     if let Ok(mut g) = UI.lock() {
                         if let Some(st) = g.as_mut() {
-                            st.draft.border_width = match border {
-                                1 => recframe_core::settings::BorderWidth::Thick,
-                                2 => recframe_core::settings::BorderWidth::Thin,
-                                _ => recframe_core::settings::BorderWidth::Normal,
-                            };
-                            st.draft.sound_style = match sound_index {
-                                1 => recframe_core::settings::SoundStyle::Chime,
-                                2 => recframe_core::settings::SoundStyle::System,
-                                _ => recframe_core::settings::SoundStyle::Soft,
+                            st.draft.border_width = match st.draft.border_width {
+                                recframe_core::settings::BorderWidth::Normal => recframe_core::settings::BorderWidth::Thick,
+                                recframe_core::settings::BorderWidth::Thick => recframe_core::settings::BorderWidth::Thin,
+                                recframe_core::settings::BorderWidth::Thin => recframe_core::settings::BorderWidth::Normal,
                             };
                         }
                     }
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                    if id == ID_SOUND_STYLE {
-                        // 换风格就播一声，不用再单独点“试听”。
-                        let style = UI
-                            .lock()
-                            .ok()
-                            .and_then(|g| g.as_ref().map(|s| s.draft.sound_style))
-                            .unwrap_or(recframe_core::settings::SoundStyle::Soft);
-                        sound::play_async_style(Cue::Start, style);
+                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_BORDER_WIDTH) {
+                        let _ = InvalidateRect(Some(c), None, false);
                     }
+                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_BORDER_WIDTH) {
+                        let _ = UpdateWindow(c);
+                    }
+                    return LRESULT(0);
+                }
+                ID_SOUND_STYLE => {
+                    let style = if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            st.draft.sound_style = match st.draft.sound_style {
+                                recframe_core::settings::SoundStyle::Soft => recframe_core::settings::SoundStyle::Chime,
+                                recframe_core::settings::SoundStyle::Chime => recframe_core::settings::SoundStyle::System,
+                                recframe_core::settings::SoundStyle::System => recframe_core::settings::SoundStyle::Soft,
+                            };
+                            st.draft.sound_style
+                        } else {
+                            recframe_core::settings::SoundStyle::Soft
+                        }
+                    } else {
+                        recframe_core::settings::SoundStyle::Soft
+                    };
+                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_SOUND_STYLE) {
+                        let _ = InvalidateRect(Some(c), None, false);
+                        let _ = UpdateWindow(c);
+                    }
+                    // 选中提示音风格后立刻试听，不再单独放“试听”按钮。
+                    sound::play_async_style(Cue::Start, style);
                     return LRESULT(0);
                 }
                 ID_NAV_GENERAL | ID_NAV_HOTKEY | ID_NAV_MEDIA | ID_NAV_OVERLAY => {
@@ -2709,7 +2732,6 @@ mod tests {
                 ui::draw_toggle(hdc, RECT { left: 598, top: 218, right: 644, bottom: 246 }, draft.show_border, false, false, false, ui::CARD, scale, if draft.show_border { 1.0 } else { 0.0 });
                 ui::draw_toggle(hdc, RECT { left: 598, top: 266, right: 644, bottom: 294 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale, if draft.record_border { 1.0 } else { 0.0 });
                 ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale, if draft.record_control_bar { 1.0 } else { 0.0 });
-                ui::draw_button(hdc, RECT { left: 526, top: 362, right: 586, bottom: 390 }, "试听", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale, if draft.sound_effects { 1.0 } else { 0.0 });
                 let border_text = match draft.border_width {
                     recframe_core::settings::BorderWidth::Thin => "细（2 像素）",
@@ -2728,7 +2750,7 @@ mod tests {
 
         {
             let ic = 26i32;
-            let brand = ui::render_brand_pixels(ic, ui::REC_BRAND, false);
+            let brand = ui::render_brand_pixels(ic, ui::BRAND_IDLE, false);
             let ix = 22i32;
             let iy = 21i32;
             for py in 0..ic {
@@ -2759,7 +2781,7 @@ mod tests {
         canvas.read_back_pixels();
         {
             let ic = 26i32;
-            let brand = ui::render_brand_pixels(ic, ui::REC_BRAND, false);
+            let brand = ui::render_brand_pixels(ic, ui::BRAND_IDLE, false);
             let ix = 22i32;
             let iy = 21i32;
             for py in 0..ic {

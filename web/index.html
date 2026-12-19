@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RECFrame QY · 轻量、清晰的 Windows 录屏</title>
-  <meta name="description" content="RECFrame QY：开源 Windows 录屏工具。Rust 原生单文件，解压即用；PrtSc 启停，四边红框和计时，最高 4K 60 帧，硬编优先，GPL-3.0 开源。">
-  <meta name="keywords" content="RECFrame, 录屏, 开源录屏, Rust, H.264, HEVC, 红框录屏, screen recorder">
+  <title>RECFrame QY · 轻快好的录屏软件</title>
+  <meta name="description" content="RECFrame QY 是一款轻、快、好的开源录屏软件。开录有红框，结束就是 MP4；自动选硬件编码，停录就释放内存。免费，无广告。">
+  <meta name="keywords" content="RECFrame, 录屏软件, 开源录屏, Rust, H.264, HEVC, 红框录屏, screen recorder">
   <meta name="author" content="SYSYQY">
   <meta name="robots" content="index,follow">
   <meta name="theme-color" content="#f4f2ec">
@@ -13,13 +13,13 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="RECFrame QY">
   <meta property="og:locale" content="zh_CN">
-  <meta property="og:title" content="RECFrame QY · 轻量、清晰的 Windows 录屏">
-  <meta property="og:description" content="Rust 原生单文件，解压即用。PrtSc 启停，四边红框提示，最高 4K 60 帧，GPL-3.0 开源。">
+  <meta property="og:title" content="RECFrame QY · 轻快好的录屏软件">
+  <meta property="og:description" content="轻快好的开源录屏软件。开录有红框，结束就是 MP4；停录释放内存，GPL-3.0 开源。">
   <meta property="og:url" content="https://sysyqy.github.io/recframe/">
   <meta property="og:image" content="https://sysyqy.github.io/recframe/assets/hero-day.webp">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="RECFrame QY · Lightweight Windows screen recorder">
-  <meta name="twitter:description" content="Single-file Rust screen recorder for Windows. PrtSc to start and stop, red frame cue, up to 4K 60 fps, GPL-3.0.">
+  <meta name="twitter:title" content="RECFrame QY · Light, fast, good screen recorder">
+  <meta name="twitter:description" content="A light, fast screen recorder. Red frame cue, MP4 output, hardware encoding first, GPL-3.0.">
   <meta name="twitter:image" content="https://sysyqy.github.io/recframe/assets/hero-day.webp">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <script>
@@ -40,11 +40,11 @@
     "@type": "SoftwareApplication",
     "name": "RECFrame QY",
     "url": "https://sysyqy.github.io/recframe/",
-    "description": "开源 Windows 录屏工具，Rust 原生单文件，PrtSc 启停，四边红框提示，最高 4K 60 帧。",
+    "description": "轻快好的开源录屏软件。开录有红框，结束就是 MP4；自动选硬件编码，停录释放内存。",
     "applicationCategory": "UtilitiesApplication",
-    "operatingSystem": "Windows 10 (2004 or later), Windows 11, x64",
-    "softwareVersion": "0.5.5",
-    "downloadUrl": "https://github.com/sysyqy/recframe/releases/download/v0.5.5/RECFrame-QY-v0.5.5-windows-x64.zip",
+    "operatingSystem": "Windows 10 (2004 or later), Windows 11, x64; macOS and Linux in development",
+    "softwareVersion": "0.5.6",
+    "downloadUrl": "https://github.com/sysyqy/recframe/releases/download/v0.5.6/RECFrame-QY-v0.5.6-windows-x64.zip",
     "screenshot": "https://sysyqy.github.io/recframe/assets/hero-day.webp",
     "license": "https://github.com/sysyqy/recframe/blob/main/LICENSE",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -66,19 +66,20 @@
       </a>
 
       <nav class="nav-links" aria-label="主导航">
-        <a href="#features">特性</a>
-        <a href="#compare">对比</a>
-        <a href="#download">下载</a>
-        <a href="#changelog">更新</a>
-        <a href="#faq">问答</a>
-        <a href="#about">关于</a>
+        <a href="#features" data-i18n="navFeat">特性</a>
+        <a href="#compare" data-i18n="navCmp">对比</a>
+        <a href="#download" data-i18n="navDl">下载</a>
+        <a href="#changelog" data-i18n="navLog">更新</a>
+        <a href="#faq" data-i18n="navFaq">问答</a>
+        <a href="#about" data-i18n="navAbout">关于</a>
       </nav>
 
       <div class="nav-actions">
+        <button type="button" class="icon-btn lang-btn" id="lang-toggle" aria-label="Switch language" title="切换到英文">EN</button>
         <button type="button" class="icon-btn theme-btn" id="theme-toggle" aria-label="切换主题" title="跟随系统">
           <span id="theme-label">自动</span>
         </button>
-        <a class="nav-dl js-download" href="https://github.com/sysyqy/recframe/releases/download/v0.5.5/RECFrame-QY-v0.5.5-windows-x64.zip">
+        <a class="nav-dl js-download" href="https://github.com/sysyqy/recframe/releases/download/v0.5.6/RECFrame-QY-v0.5.6-windows-x64.zip">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16"/>
           </svg>
@@ -94,29 +95,29 @@
         <div class="pitch">
           <a class="release-chip" href="#changelog">
             <span class="release-dot" aria-hidden="true"></span>
-            <span class="num">v0.5.5</span>
+            <span class="num">v0.5.6</span>
             <span class="release-sep" aria-hidden="true"></span>
             <span>这一版改了什么 ›</span>
           </a>
 
-          <h1>
-            轻量、清晰的<br>
-            Windows 录屏<span class="h1-accent-dot" aria-hidden="true"></span>
+          <h1 data-i18n-html="heroTitle">
+            轻快好<br>
+            <span class="h1-soft">录屏软件</span><span class="h1-accent-dot" aria-hidden="true"></span>
           </h1>
 
-          <p class="pitch-lead">
-            单个 exe，解压就能用。<br>
-            按 <kbd>PrtSc</kbd> 开录，屏幕四边亮起红框；回到游戏或文档里，不容易误触，录完自动保存并释放内存。
+          <p class="pitch-lead" data-i18n-html="heroLead">
+            开录有红框，结束就是 MP4。<br>
+            没有场景和轨道，打开就能录。
           </p>
 
           <div class="pitch-actions">
-            <a class="btn btn-primary js-download" href="https://github.com/sysyqy/recframe/releases/download/v0.5.5/RECFrame-QY-v0.5.5-windows-x64.zip">
+            <a class="btn btn-primary js-download" href="https://github.com/sysyqy/recframe/releases/download/v0.5.6/RECFrame-QY-v0.5.6-windows-x64.zip">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16"/>
               </svg>
-              <span>免费下载</span>
+              <span data-i18n="downloadFree">免费下载</span>
             </a>
-            <a class="btn" href="https://github.com/sysyqy/recframe" target="_blank" rel="noopener">看源码</a>
+            <a class="btn" href="https://github.com/sysyqy/recframe" target="_blank" rel="noopener" data-i18n="viewSource">看源码</a>
           </div>
 
           <div class="platform-row" aria-label="支持与规划中的平台">
@@ -145,15 +146,15 @@
 
         <div class="hero-demo">
           <div class="demo-toolbar" role="group" aria-label="取景演示控制">
-            <button type="button" class="tool-pill is-primary" id="demo-rec-btn">结束演示</button>
-            <button type="button" class="tool-pill" id="demo-pause-btn">暂停</button>
+            <button type="button" class="tool-pill is-primary" id="demo-rec-btn" data-i18n="demoStop">结束演示</button>
+            <button type="button" class="tool-pill" id="demo-pause-btn" data-i18n="demoPause">暂停</button>
             <button type="button" class="tool-pill" id="demo-scene-btn">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-              <span>换个画面</span>
+              <span data-i18n="demoScene">换个画面</span>
             </button>
             <button type="button" class="tool-pill tool-sound" id="demo-sound-btn" aria-pressed="true" title="演示提示音开关">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-              <span>提示音 开</span>
+              <span id="demo-sound-label" data-i18n="soundOn">提示音 开</span>
             </button>
           </div>
 
@@ -171,24 +172,24 @@
 <span class="kw">let</span> mode = RateControl::Quality(<span class="str">80</span>);
 encoder.color(Color::Bt709);
 overlay.red_edges(<span class="str">true</span>);
-hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
+hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </div>
 
               <div class="scene-view" data-scene="article">
                 <div class="scene-article-h">录一句话的事，别做成一道工序</div>
-                <p class="scene-article-p">常驻托盘。按 PrtSc 开始，再按一次存成 MP4 并复制路径。文件名自带日期和时分秒，不用回头改名。</p>
+                <p class="scene-article-p">常驻托盘。按热键开始，再按一次存成 MP4 并复制路径。文件名自带日期和时分秒，不用回头改名。</p>
                 <div class="scene-article-bars">
-                  <span class="scene-pill-stat">单文件运行</span>
-                  <span class="scene-pill-stat">最高 4K 60 帧</span>
-                  <span class="scene-pill-stat">硬编优先</span>
+                  <span class="scene-pill-stat">红框不进成片</span>
+                  <span class="scene-pill-stat">智能画质</span>
+                  <span class="scene-pill-stat">随时暂停</span>
                 </div>
               </div>
 
               <div class="scene-view" data-scene="design">
                 <div class="scene-canvas-grid">
                   <div class="scene-poster">
-                    <span class="scene-poster-tag">1080p60 · BT.709</span>
-                    <strong>小体积<br>字还清楚</strong>
+                    <span class="scene-poster-tag">RECFrame QY</span>
+                    <strong>轻快好<br>录屏软件</strong>
                   </div>
                   <div class="scene-spec-stack">
                     <div class="scene-spec-card">
@@ -200,8 +201,8 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
                       <span>红框粗细三档</span>
                     </div>
                     <div class="scene-spec-card">
-                      <strong>PrtSc</strong>
-                      <span>启停热键，可改任意组合</span>
+                      <strong>任意组合</strong>
+                      <span>开始、暂停、停止都能改</span>
                     </div>
                   </div>
                 </div>
@@ -219,68 +220,40 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
               <span id="tally-time">00:08</span>
             </div>
           </div>
-          <p class="demo-hint">上面这一块可以直接点：开始、暂停、结束都会带提示音，红框和计时跟着变。</p>
+          <p class="demo-hint" data-i18n="demoHint">这里可以直接点：开始、暂停、结束都会响提示音，红框和计时跟着变。</p>
         </div>
       </div>
     </section>
 
-    <section class="spec-strip" aria-label="核心规格">
-      <div class="wrap spec-row">
-        <span class="spec-item">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 8v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="m3 8 9 5 9-5-9-5-9 5Z"/></svg>
-          <span>单文件，解压即用</span>
-        </span>
-        <span class="spec-item">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15v-4m5 4V9m5 6v-3"/></svg>
-          <span>录完自动释放内存</span>
-        </span>
-        <span class="spec-item">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-          <span>最高 4K 60 帧</span>
-        </span>
-        <span class="spec-item">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
-          <span>四边红框，不进成片</span>
-        </span>
-        <span class="spec-item">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z"/></svg>
-          <span>硬编优先，软编兜底</span>
-        </span>
-        <span class="spec-item">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
-          <span>核显 / 独显都能用</span>
-        </span>
-      </div>
-    </section>
 
     <section class="band" id="features">
       <div class="wrap">
         <header class="sec-head sec-head-center">
-          <p class="sec-kicker">功能演示</p>
-          <h2>点一下，直接看它怎么工作</h2>
-          <p class="sec-lead">不是截图。切换下面五项，右边的界面都能点，提示音也能直接听。</p>
+          <p class="sec-kicker" data-i18n="kickFeat">功能演示</p>
+          <h2 data-i18n="featTitle">点一下，直接看它怎么工作</h2>
+          <p class="sec-lead" data-i18n="featLead">上面说清一件事，下面就能动手试；提示音也在这一页里。</p>
         </header>
 
         <div class="feature-tabs" role="tablist" aria-label="功能分类">
           <button type="button" class="ftab is-active" data-tab="frame" role="tab" aria-selected="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="1"/></svg>
-            <span>录制提示</span>
+            <span data-i18n="tabFrame">录制提示</span>
           </button>
           <button type="button" class="ftab" data-tab="quality" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-            <span>画质编码</span>
+            <span data-i18n="tabQuality">画质编码</span>
           </button>
           <button type="button" class="ftab" data-tab="memory" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14a8 8 0 0 1 16 0"/><path d="m12 14 4-4"/></svg>
-            <span>内存占用</span>
+            <span data-i18n="tabMemory">内存占用</span>
           </button>
           <button type="button" class="ftab" data-tab="ui" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/></svg>
-            <span>热键与防误触</span>
+            <span data-i18n="tabKeys">热键与防误触</span>
           </button>
           <button type="button" class="ftab" data-tab="quiet" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
-            <span>更新与隐私</span>
+            <span data-i18n="tabPrivacy">更新与隐私</span>
           </button>
         </div>
 
@@ -290,7 +263,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             <h3 id="feature-title">四边红框，告诉你正在录哪一块</h3>
             <p id="feature-desc">录制时屏幕四边亮起红框，右上角显示计时；暂停变琥珀色，停止时向中间收拢消失。红框和计时是独立的置顶窗口，默认不进入成片。</p>
             <div class="feature-actions" id="feature-actions"></div>
-            <a class="feature-link" href="https://github.com/sysyqy/recframe#readme" target="_blank" rel="noopener">看实现说明 →</a>
+            <a class="feature-link" href="https://github.com/sysyqy/recframe#readme" target="_blank" rel="noopener" data-i18n="featLink">看实现说明 →</a>
           </div>
           <div class="feature-visual">
             <div class="mock-stage" id="feature-mock" aria-live="polite"></div>
@@ -302,9 +275,9 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
     <section class="band band-paper" id="compare">
       <div class="wrap">
         <header class="sec-head sec-head-center">
-          <p class="sec-kicker">对比</p>
-          <h2>为什么是 RECFrame QY</h2>
-          <p class="sec-lead">只列和日常录屏有关的几项，蓝底高亮这一列是我们做得更直接的地方。</p>
+          <p class="sec-kicker" data-i18n="kickCmp">对比</p>
+          <h2 data-i18n="cmpTitle">放在一起看</h2>
+          <p class="sec-lead" data-i18n="cmpLead">只列和日常录屏有关的几项，省得来回切窗口查。</p>
         </header>
 
         <div class="table-wrap">
@@ -312,7 +285,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             <thead>
               <tr>
                 <th>项目</th>
-                <th class="hl"><span class="cmp-tag">本机实测</span>RECFrame QY</th>
+                <th class="hl">RECFrame QY</th>
                 <th>Windows 录制（Win+G）</th>
                 <th>WCap</th>
                 <th>OBS Studio</th>
@@ -322,8 +295,8 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             <tbody>
               <tr>
                 <td>安装方式</td>
-                <td class="hl"><span class="yes">单文件 exe</span>，解压即用</td>
-                <td>系统组件</td>
+                <td class="hl"><span class="yes">Rust 原生单文件</span></td>
+                <td>系统自带</td>
                 <td>单文件 exe</td>
                 <td>安装包，首次要配场景和来源</td>
                 <td>装在 QQ 里，登录后使用</td>
@@ -338,7 +311,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
               </tr>
               <tr>
                 <td>启停方式</td>
-                <td class="hl"><span class="yes">PrtSc 直接启停</span>，可改任意单键组合</td>
+                <td class="hl"><span class="yes">任意单键或组合键启停</span>，保存前查冲突</td>
                 <td>Win+G 打开面板再点录制</td>
                 <td>启动程序后点按钮</td>
                 <td>先建场景、选源、调编码</td>
@@ -362,7 +335,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
               </tr>
               <tr>
                 <td>画质细节</td>
-                <td class="hl"><span class="yes">补全 BT.709，关闭驱动柔化</span>，H.264 / HEVC</td>
+                <td class="hl"><span class="yes">H.264 / HEVC</span>，BT.709 色彩</td>
                 <td>档位少</td>
                 <td>默认硬件编码</td>
                 <td>要手动设码率、色彩</td>
@@ -395,7 +368,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             </tbody>
           </table>
         </div>
-        <p class="cmp-note">数据日期 2026-12-19。RECFrame QY 一列为本机实测；“—”表示没有查到可靠资料，不代表对方一定做不到。WCap 同样是免费开源的小工具，单文件比 RECFrame 还小一点，这点我们认；它没有红框和热键启停，功能更少。</p>
+        <p class="cmp-note" data-i18n="cmpNote">数据日期 2026-12-19。“—”表示没有查到可靠资料，不代表对方一定做不到。WCap 免费开源，单文件比 RECFrame 更小；它没有红框和热键启停，功能更少。</p>
       </div>
     </section>
 
@@ -403,17 +376,17 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       <div class="wrap">
         <div class="download-panel">
           <div class="download-copy">
-            <p class="sec-kicker">下载</p>
-            <h2>RECFrame QY <span class="num" id="release-version">v0.5.5</span></h2>
-            <p class="download-lead">Windows 10（2004+）/ Windows 11 · x64。解压后双击 <code>RECFrame.exe</code>，按 <kbd>PrtSc</kbd> 开始，再按一次结束。</p>
+            <p class="sec-kicker" data-i18n="kickDl">下载</p>
+            <h2>RECFrame QY <span class="num" id="release-version">v0.5.6</span></h2>
+            <p class="download-lead">当前提供 Windows 10（2004+）/ Windows 11 · x64；macOS 与 Linux 正在开发中。下载后双击 <code>RECFrame.exe</code> 就能用。</p>
             <div class="download-actions">
-              <a class="btn btn-primary js-download" id="download-zip" href="https://github.com/sysyqy/recframe/releases/download/v0.5.5/RECFrame-QY-v0.5.5-windows-x64.zip">
+              <a class="btn btn-primary js-download" id="download-zip" href="https://github.com/sysyqy/recframe/releases/download/v0.5.6/RECFrame-QY-v0.5.6-windows-x64.zip">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16"/>
                 </svg>
-                <span>下载 Windows 版</span>
+                <span data-i18n="dlBtn">下载</span>
               </a>
-              <a class="btn js-download" id="download-exe" href="https://github.com/sysyqy/recframe/releases/download/v0.5.5/RECFrame-QY-v0.5.5.exe">仅下载 exe</a>
+              <a class="btn js-download" id="download-exe" href="https://github.com/sysyqy/recframe/releases/download/v0.5.6/RECFrame-QY-v0.5.6.exe" data-i18n="dlExe">只要 exe</a>
             </div>
             <p class="download-note">免费，无广告，没有账号。赞赏码在页面底部，自愿支持，不影响任何功能。</p>
             <div class="soon-row" aria-label="其他平台">
@@ -440,11 +413,27 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       <div class="wrap">
         <div class="faq-grid">
           <div class="faq-intro">
-            <p class="sec-kicker">更新</p>
-            <h2>最近更新</h2>
+            <p class="sec-kicker" data-i18n="kickLog">更新</p>
+            <h2 data-i18n="hLog">最近更新</h2>
           </div>
           <div class="log-list">
             <details class="log-item" open>
+              <summary>
+                <span class="log-ver">v0.5.6</span>
+                <span class="log-date">2026-12-19</span>
+                <span class="log-title">官网重写，设置页和启停逻辑继续修</span>
+                <svg class="log-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </summary>
+              <ul class="log-body">
+                <li>首屏改成“轻快好 · 录屏软件”，新增中英文切换；去掉写死的体积、内存、分辨率和帧率数字。</li>
+                <li>内存演示改成开始、暂停、停止；感谢区改成一两行的小清单，不再自动滚动或出现横向滚动条。</li>
+                <li>设置页后台不再刷新闪烁；空闲状态不再使用红色品牌图标，避免误以为正在录制。</li>
+                <li>选提示音风格就自动响，不再单独放按钮；下拉列表与标题栏样式统一。</li>
+                <li>启停热键加连按防抖，长按 0.5 / 0.8 / 1.2 秒可正常停止；不足一帧的录像直接丢弃，不留 0 秒文件。</li>
+              </ul>
+            </details>
+
+            <details class="log-item">
               <summary>
                 <span class="log-ver">v0.5.5</span>
                 <span class="log-date">2026-12-19</span>
@@ -479,10 +468,10 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
                 <svg class="log-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </summary>
               <ul class="log-body">
-                <li>录屏改用固定帧时间网格，补帧不再越补越偏，高刷屏录 60 帧更稳。</li>
+                <li>录屏改用固定帧时间网格，补帧不再越补越偏，高刷屏更稳。</li>
                 <li>空闲时定时回收内存；空闲常驻更小，停录和关设置后照旧释放。</li>
                 <li>协议换成 GPL-3.0-only，保留署名和商标说明。</li>
-                <li>Windows 通知默认关闭；提示音切换即可试听；红框三档加粗到 2 / 3.5 / 6 像素。</li>
+                <li>Windows 通知默认关闭；换提示音当场响；红框三档加粗到 2 / 3.5 / 6 像素。</li>
                 <li>托盘图标统一：空闲红底，录制时白底红框。</li>
                 <li>设置页字体渲染去掉文字彩边。</li>
                 <li>日志补上暂停、继续和空闲回收，出问题可以直接把日志发给作者。</li>
@@ -566,38 +555,12 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       <div class="wrap">
         <header class="sec-head sec-head-center">
           <p class="sec-kicker">感谢</p>
-          <h2>感谢提出问题和建议的人</h2>
+          <h2 data-i18n="thanksTitle">谢谢提意见的人</h2>
         </header>
-        <div class="thanks-strip" id="thanks-strip" aria-label="感谢用户，可左右拖动，自动缓慢滑动">
-          <article class="thanks-card" tabindex="0">
-            <div class="thanks-ava">S</div>
-            <div class="thanks-body">
-              <h3>SYSYQY <span class="thanks-tag">作者</span></h3>
-              <p class="thanks-meta">v0.5.5 · 开发与维护 · 来源：作者本人</p>
-              <p class="thanks-say">写代码、做设置界面、修 bug，在 GitHub 和微信收反馈。</p>
-              <p class="thanks-more">有问题直接带日志来问；日志在 %LOCALAPPDATA%\RECFrame\logs 下。</p>
-            </div>
-          </article>
-          <article class="thanks-card" tabindex="0">
-            <div class="thanks-ava">储</div>
-            <div class="thanks-body">
-              <h3>储总 <span class="thanks-tag">微信</span></h3>
-              <p class="thanks-meta">v0.4.0 · 功能建议 · 来源：微信</p>
-              <p class="thanks-say">设置页改了保存路径，没点保存就关掉窗口，录完找不到文件。</p>
-              <p class="thanks-more">还提了三条：打游戏时容易误触停止，希望有长按确认；录完加 Windows 通知；录完把路径写入剪贴板。都已加上，通知默认关闭。点开卡片看详情。</p>
-            </div>
-          </article>
-          <article class="thanks-card" tabindex="0">
-            <div class="thanks-ava">你</div>
-            <div class="thanks-body">
-              <h3>下一条建议 <span class="thanks-tag">GitHub</span></h3>
-              <p class="thanks-meta">任意版本 · 功能或问题反馈</p>
-              <p class="thanks-say">在 GitHub Issues 提交，或发微信给作者。采纳后会记在这里，并写明版本和来源。</p>
-              <p class="thanks-more">反馈时带上版本号、复现步骤和日志，定位会快很多。</p>
-            </div>
-          </article>
-        </div>
-        <p class="thanks-hint">自动缓慢滑动，鼠标移上去或按住拖动会停下。</p>
+        <ul class="thanks-list">
+          <li><strong>SYSYQY</strong><span>作者 · 开发与维护</span><em>写代码、修 bug、一条条看反馈</em></li>
+          <li><strong>储总</strong><span>微信 · v0.4.0 建议</span><em>未保存提示、长按停止、通知、复制路径</em></li>
+        </ul>
       </div>
     </section>
 
@@ -605,13 +568,13 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       <div class="wrap">
         <div class="faq-grid">
           <div class="faq-intro">
-            <p class="sec-kicker">路线图</p>
-            <h2>接下来做什么</h2>
+            <p class="sec-kicker" data-i18n="kickRoad">路线图</p>
+            <h2 data-i18n="hRoad">接下来做什么</h2>
           </div>
           <ol class="road-list">
             <li><strong>v0.5.x</strong> 继续修卡顿和兼容问题，打磨设置页、托盘和提示音细节。</li>
-            <li><strong>画中画</strong> 摄像头画中画：可选角落、无级缩放，直接烧进成片。</li>
-            <li><strong>之后</strong> 先把 Windows 版稳定下来，再移植 macOS 和 Linux。</li>
+            <li><strong>界面</strong> 继续统一设置页和托盘细节，减少多余开关和多余按钮。</li>
+            <li><strong>之后</strong> 继续打磨现有版本，再移植 macOS 和 Linux。</li>
             <li><strong>持续</strong> 问题请提到 <a href="https://github.com/sysyqy/recframe/issues" target="_blank" rel="noopener">GitHub Issues</a>，或微信发给作者。</li>
           </ol>
         </div>
@@ -622,8 +585,8 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       <div class="wrap">
         <div class="faq-grid">
           <div class="faq-intro">
-            <p class="sec-kicker">问答</p>
-            <h2>你可能想问</h2>
+            <p class="sec-kicker" data-i18n="kickFaq">问答</p>
+            <h2 data-i18n="hFaq">你可能想问</h2>
           </div>
 
           <div class="faq-list">
@@ -632,7 +595,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
                 <span>支持哪些系统？怎么用？</span>
                 <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </summary>
-              <div class="faq-body">Windows 10 2004 及以上和 Windows 11 的 64 位系统。下载 zip 解压后双击 RECFrame.exe，常驻托盘；按 PrtSc 开始，再按一次结束，文件保存到设置的目录。macOS 和 Linux 正在开发中。</div>
+              <div class="faq-body">Windows 10 2004 及以上和 Windows 11 的 64 位系统。下载后运行 RECFrame.exe，常驻托盘；按快捷键开始，再按一次结束，文件保存到设置的目录。macOS 和 Linux 正在开发中。</div>
             </details>
 
             <details class="faq-item">
@@ -656,7 +619,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
                 <span>录着录着误触停止键怎么办？</span>
                 <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </summary>
-              <div class="faq-body">设置里把“停止键”改成“长按确认”，可选 0.5、0.8、1.2 秒，按一下不会中断。默认是按一下结束。</div>
+              <div class="faq-body">设置里把“停止键”改成“长按确认”，可选 0.5、0.8、1.2 秒；长按期间不会重复触发，按一下不会中断。默认是按一下结束，连按也有防抖。</div>
             </details>
 
             <details class="faq-item">
@@ -691,8 +654,8 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       <div class="wrap">
         <div class="about-grid">
           <div class="about-text">
-            <p class="sec-kicker">关于</p>
-            <h2>谁做的，怎么联系</h2>
+            <p class="sec-kicker" data-i18n="kickAbout">关于</p>
+            <h2 data-i18n="hAbout">谁做的，怎么联系</h2>
             <p>RECFrame QY 由 SYSYQY 开发和维护，以 GPL-3.0-only 开源，没有付费版。软件全部功能免费，赞赏码只是自愿支持，付不付费都不影响下载、更新和使用。</p>
             <ul class="about-links">
               <li>反馈：<a href="https://github.com/sysyqy/recframe/issues" target="_blank" rel="noopener">GitHub Issues</a> 或微信发给作者；提交模板和日志位置写在反馈说明里。</li>
@@ -702,7 +665,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             </ul>
           </div>
           <figure class="about-qr">
-            <img src="assets/sponsor.webp" width="260" height="260" alt="SYSYQY 的微信赞赏码" loading="lazy">
+            <img src="assets/sponsor-qr.webp" width="260" height="260" alt="SYSYQY 的微信赞赏码" loading="lazy">
             <figcaption>赞赏码 · 自愿支持，不影响功能</figcaption>
           </figure>
         </div>
@@ -723,13 +686,13 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             </span>
             <span>RECFrame <em>QY</em></span>
           </a>
-          <p>轻量的开源 Windows 录屏工具。</p>
+          <p data-i18n="footerTag">轻快好的开源录屏软件。</p>
         </div>
 
         <div class="footer-col">
           <h4>下载</h4>
           <ul>
-            <li><a class="js-download" href="https://github.com/sysyqy/recframe/releases/download/v0.5.5/RECFrame-QY-v0.5.5-windows-x64.zip">最新版本</a></li>
+            <li><a class="js-download" href="https://github.com/sysyqy/recframe/releases/download/v0.5.6/RECFrame-QY-v0.5.6-windows-x64.zip">最新版本</a></li>
             <li><a href="https://github.com/sysyqy/recframe/releases" target="_blank" rel="noopener">历史版本与校验码</a></li>
             <li><a href="#compare">对比</a></li>
           </ul>
@@ -757,7 +720,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
 
       <div class="footer-bottom">
         <span>© 2026 RECFrame QY · SYSYQY</span>
-        <span>GPL-3.0-only · Windows 10 / 11 x64</span>
+        <span>GPL-3.0-only · Windows 10 / 11 x64 · macOS / Linux 开发中</span>
       </div>
     </div>
   </footer>
@@ -772,6 +735,6 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       </div>
     </form>
   </dialog>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=0.5.6" defer></script>
 </body>
 </html>

@@ -52,6 +52,8 @@ pub const PRIMARY_TEXT: (u8, u8, u8) = (255, 255, 255);
 pub const TOGGLE_OFF: (u8, u8, u8) = (209, 215, 224);
 pub const REC: (u8, u8, u8) = (242, 53, 60);
 pub const REC_BRAND: (u8, u8, u8) = (229, 57, 53);
+/// 空闲状态的中性品牌色：不再用红色，避免被误认为正在录制。
+pub const BRAND_IDLE: (u8, u8, u8) = (96, 108, 128);
 pub const PAUSE: (u8, u8, u8) = (217, 142, 43);
 pub const COUNT: (u8, u8, u8) = (37, 99, 235);
 
@@ -884,7 +886,7 @@ pub struct TrayIcons {
 impl TrayIcons {
     pub fn new(size: i32) -> Self {
         Self {
-            idle: create_brand_icon(size, REC_BRAND, false),
+            idle: create_brand_icon(size, BRAND_IDLE, false),
             countdown: create_brand_icon(size, COUNT, false),
             recording: create_brand_icon(size, REC, true),
             paused: create_brand_icon(size, PAUSE, false),

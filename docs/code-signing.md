@@ -1,34 +1,53 @@
-# 免费代码签名（SignPath Foundation）申请说明
+# SignPath 免费代码签名申请教程（中文）
 
-状态：材料已备好，等 SYSYQY 本人登录 SignPath 提交。外部网站注册要用本人 GitHub 或邮箱登录并勾选协议，别人代点有安全风险，这一步只能自己来。
+状态：材料已准备好，等 SYSYQY 本人填表提交。不要用别人的 GitHub 或邮箱代填，证书会挂在 SignPath Foundation 名下，后面要绑定你自己的账号和仓库权限。
 
-## 申请前确认
+## 一、先打开申请页
 
-- 仓库公开：https://github.com/sysyqy/recframe
-- 协议：GPL-3.0-only（OSI 认可的开源协议）
-- 项目类型：Windows 桌面录屏工具，无广告、无捆绑、无遥测，免费无付费版
-- 已有公开的 GitHub Actions 构建：`.github/workflows/release-windows.yml`
+申请页：https://signpath.org/apply
 
-## 申请步骤
+SignPath Foundation 首页：https://signpath.org/
 
-1. 打开 https://signpath.org/foundation/ ，点申请入口，用 GitHub 账号登录。
-2. 填写项目信息：
-   - Project name: RECFrame QY
-   - Repository: https://github.com/sysyqy/recframe
-   - License: GPL-3.0-only
-   - Website: https://sysyqy.github.io/recframe/
-   - Download page: https://github.com/sysyqy/recframe/releases
-   - Maintainer: SYSYQY
-3. 项目说明参考（可直接粘贴）：
+现在这个页面是直接填表，不是先登录：先在表单里填邮箱、姓和名，提交后 SignPath 会按这个邮箱建账号、发审核邮件。想先看账号登录入口，可以打开 https://app.signpath.io/ 。
 
-   > RECFrame QY is a lightweight, open-source screen recorder for Windows written in Rust. It is a single portable executable with no installer, no telemetry, no account, and no paid tier. The source code is licensed under GPL-3.0-only and is built reproducibly in public GitHub Actions. We request free code signing for our release binaries so Windows SmartScreen does not warn users about an unknown publisher.
+## 二、逐项怎么填
 
-4. 提交后等邮件；通过后安装 SignPath GitHub App 到 `sysyqy/recframe` 仓库。
-5. 在 SignPath 后台创建 artifact configuration（选择 `RECFrame.exe`）和 signing policy（仅 tag `v*` 触发）。
-6. 把后台给的 organization id、project slug、policy slug、artifact config id 填进 GitHub 仓库的 Variables，把 API token 放进 Secrets，再在 `release-windows.yml` 的构建步骤后、打包 zip 前调用 `signpath/github-action-submit-signing-request`。
+| 表单字段 | 填什么 |
+| --- | --- |
+| Project Name | RECFrame |
+| Repository URL | https://github.com/sysyqy/recframe |
+| Homepage URL | https://sysyqy.github.io/recframe/ |
+| Download URL | https://github.com/sysyqy/recframe/releases |
+| Privacy Policy URL | 不采集用户数据，这一项可不填；但下载页要写明软件不会向外传输数据（审核通过后把代码签名声明也补到下载页） |
+| Wikipedia URL | 不填 |
+| Tagline | A small, fast, open-source screen recorder for Windows. |
+| Category | Graphics |
+| Description | RECFrame 是 Rust 写的开源 Windows 录屏工具，无广告、无捆绑、无遥测、无账号系统、没有付费版；开录显示四边红框，按下热键到停止就是 MP4，代码在 GitHub 公开，由 GitHub Actions 公开构建。 |
+| Reputation | 填 GitHub 仓库 Insights / 发布页下载量，或你手上能证明有人使用的材料 |
+| Maintainer Type | Individual maintainer(s) |
+| Build System | GitHub Actions |
+| First Name | 你的名字拼音（按邮箱/账号能对得上就行） |
+| Last Name | 你的姓拼音 |
+| Email | 你能长期收信的邮箱 |
+| Company Name | 不填 |
+| Primary Discovery Channel | AI / LLM tools |
 
-## 注意
+勾选第一项：已阅读并同意 SignPath Foundation Code of Conduct，知道证书以 SignPath Foundation 名义签发、违反条款会被吊销。
 
-- 免费签名使用 SignPath Foundation 的证书，SmartScreen 信誉会随签名版本的下载量逐步积累；刚换上签名版本时仍可能提示，只是发布者会显示正确名称。
-- 通过之前，发布页继续提供 `SHA256SUMS.txt` 供用户自行校验。
-- 不要把 SignPath API token 写进仓库，只放 GitHub Secrets。
+下面“同意接收其他通讯”可以不勾；最后一项“同意存储和处理个人数据”必须勾，否则表单提交不了。
+
+## 三、提交之后
+
+1. 提交完看邮箱，SignPath 审核通常要一到两周；缺材料会发邮件让你补。
+2. 通过后按邮件提示激活账号、登录 https://app.signpath.io/ 。
+3. 在 GitHub 给 `sysyqy/recframe` 安装 SignPath GitHub App。
+4. 在 SignPath 后台创建 artifact configuration（选 `RECFrame.exe`）和 signing policy（只在 tag `v*` 时签）。
+5. 把后台给的 organization id、project slug、policy slug、artifact configuration id 填进 GitHub 仓库的 Variables，API token 放进 Secrets。
+6. 在 `release-windows.yml` 构建完、打 zip 前加 `signpath/github-action-submit-signing-request`。
+
+## 四、通过前要补的东西
+
+- 下载页和仓库首页要出现 “Code signing policy” 字样，并写明：Free code signing provided by SignPath.io, certificate by SignPath Foundation；维护者角色（Committers and reviewers、Approvers）写你本人；隐私说明写清楚本程序不会在未请求时把数据传到其他联网系统。
+- 通过前继续在发布页提供 `SHA256SUMS.txt`。
+- SignPath API token 只放 GitHub Secrets，不要写进仓库。
+- 证书是 SignPath Foundation 的 OV 证书，刚换签名版本时 SmartScreen 信誉仍要随下载量积累。

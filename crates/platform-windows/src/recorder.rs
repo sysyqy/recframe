@@ -273,6 +273,18 @@ impl Recorder {
             }
             Err(_) => return Err(Error::message("停止录制", "写入线程异常退出")),
         };
+        // 起停太快只采到 0 或 1 帧：文件时长是 0，直接删掉，不把空 MP4 留在输出目录。
+        if summary.frame_written < 2 || summary.seconds <= 0.0 {
+            let _ = fs::remove_file(&summary.path);
+            log::info(format!(
+                "录像太短（{} 帧，{:.3} 秒），已删除空文件：{}",
+                summary.frame_written,
+                summary.seconds,
+                summary.path.display()
+            ));
+            clear_recovery_marker(&self.cache_dir);
+            return Err(Error::message("录制", "录像不足一帧，已忽略"));
+        }
         let mut warnings = self.start_warnings.clone();
         warnings.extend(summary.warnings.clone());
         let requested = self.requested_fps.max(1);

@@ -1,10 +1,11 @@
 //! 托盘常驻：隐藏窗口、托盘图标和菜单、全局热键、倒计时、录制状态机，以及与设置窗口、覆盖层的联动。
 
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::Local;
 use recframe_core::error::{Error, Result};
@@ -26,12 +27,12 @@ use windows::Win32::UI::Shell::{
     NIM_MODIFY, NOTIFY_ICON_DATA_FLAGS, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
+    AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
     GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage,
-    HICON, HWND_MESSAGE, IDCANCEL, IDNO, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNOCANCEL, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
+    RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowsHookExW, TrackPopupMenu, TranslateMessage,
+    UnhookWindowsHookEx, HHOOK, HICON, HWND_MESSAGE, IDCANCEL, IDNO, IDYES, KBDLLHOOKSTRUCT, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNOCANCEL, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+    WM_DESTROY, WM_HOTKEY, WM_KEYUP, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -81,6 +82,43 @@ static UPDATE_RESULT: Mutex<Option<std::result::Result<Option<updater::Manifest>
 static UPDATE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 /// 长按停止的截止时间与主键码；None 表示当前没有等待确认的长按。
 static HOLD_STOP: Mutex<Option<(Instant, i32)>> = Mutex::new(None);
+/// 低级键盘钩子：PrintScreen 这类键用 GetAsyncKeyState 读不到松开，改由钩子记录 keyup。
+static HOLD_KEYBOARD_HOOK: AtomicIsize = AtomicIsize::new(0);
+static HOLD_STOP_RELEASED: AtomicBool = AtomicBool::new(false);
+/// 连按防抖：310ms 内重复触发开始/结束热键只认第一次，避免按两下立刻开始又结束。
+static LAST_START_HOTKEY: Mutex<Option<Instant>> = Mutex::new(None);
+static LAST_PAUSE_HOTKEY: Mutex<Option<Instant>> = Mutex::new(None);
+const HOTKEY_DEBOUNCE_MS: u64 = 310;
+
+unsafe extern "system" fn hold_keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && (wparam.0 as u32 == WM_KEYUP || wparam.0 as u32 == WM_SYSKEYUP) {
+        let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+        let target = HOLD_STOP
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|(_, key)| *key))
+            .unwrap_or(0);
+        if target != 0 && kb.vkCode as i32 == target {
+            HOLD_STOP_RELEASED.store(true, Ordering::Relaxed);
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
+fn hotkey_debounced(slot: &'static Mutex<Option<Instant>>, what: &str) -> bool {
+    let now = Instant::now();
+    if let Ok(mut last) = slot.lock() {
+        if let Some(prev) = *last {
+            if now.duration_since(prev) < Duration::from_millis(HOTKEY_DEBOUNCE_MS) {
+                log::info(format!("忽略{what}连按：距上次不足 {HOTKEY_DEBOUNCE_MS} 毫秒"));
+                return false;
+            }
+        }
+        *last = Some(now);
+    }
+    true
+}
+
 
 struct HandOff {
     recorder: Option<Recorder>,
@@ -239,6 +277,14 @@ pub fn run(settings: Settings) -> Result<()> {
             notify(hwnd, "快捷键未注册", error);
         }
 
+        if let Ok(module_handle) = GetModuleHandleW(None) {
+            match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hold_keyboard_hook), Some(HINSTANCE(module_handle.0)), 0) {
+                Ok(hook) => {
+                    HOLD_KEYBOARD_HOOK.store(hook.0 as isize, Ordering::Relaxed);
+                }
+                Err(err) => log::error(format!("安装长按松开检测钩子失败：{err}")),
+            }
+        }
         let mut message = MSG::default();
         loop {
             let code = GetMessageW(&mut message, None, 0, 0);
@@ -256,6 +302,10 @@ pub fn run(settings: Settings) -> Result<()> {
         let _ = KillTimer(Some(hwnd), TIMER_IDLE_DIAG);
         let _ = KillTimer(Some(hwnd), TIMER_RECORD_DIAG);
         let _ = KillTimer(Some(hwnd), TIMER_UPDATE);
+        let raw_hook = HOLD_KEYBOARD_HOOK.swap(0, Ordering::Relaxed);
+        if raw_hook != 0 {
+            let _ = UnhookWindowsHookEx(HHOOK(raw_hook as *mut c_void));
+        }
     }
     Ok(())
 }
@@ -663,8 +713,16 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
     match message {
         WM_HOTKEY => {
             match wparam.0 as i32 {
-                HOTKEY_START => on_start_hotkey(hwnd),
-                HOTKEY_PAUSE => on_pause_resume(hwnd),
+                HOTKEY_START => {
+                    if hotkey_debounced(&LAST_START_HOTKEY, "开始/结束热键") {
+                        on_start_hotkey(hwnd);
+                    }
+                }
+                HOTKEY_PAUSE => {
+                    if hotkey_debounced(&LAST_PAUSE_HOTKEY, "暂停热键") {
+                        on_pause_resume(hwnd);
+                    }
+                }
                 _ => {}
             }
             LRESULT(0)
@@ -802,7 +860,8 @@ fn on_start_hotkey(hwnd: HWND) {
         })
         .unwrap_or((RecordingState::Idle, 0, 0));
     if matches!(state, RecordingState::Recording | RecordingState::Paused) && hold_ms > 0 {
-        let deadline = Instant::now() + std::time::Duration::from_millis(u64::from(hold_ms));
+        let deadline = Instant::now() + Duration::from_millis(u64::from(hold_ms));
+        HOLD_STOP_RELEASED.store(false, Ordering::Relaxed);
         if let Ok(mut slot) = HOLD_STOP.lock() {
             *slot = Some((deadline, key));
         }
@@ -821,7 +880,13 @@ fn hold_stop_tick(hwnd: HWND) {
     if let Ok(mut slot) = HOLD_STOP.lock() {
         match *slot {
             Some((deadline, key)) => {
-                let is_down = (unsafe { GetAsyncKeyState(key) } as u16 & 0x8000) != 0;
+                // 装了低级键盘钩子就信钩子的 keyup；否则退回 GetAsyncKeyState（F9 等普通键可用）。
+                let hook_active = HOLD_KEYBOARD_HOOK.load(Ordering::Relaxed) != 0;
+                let is_down = if hook_active {
+                    !HOLD_STOP_RELEASED.load(Ordering::Relaxed)
+                } else {
+                    (unsafe { GetAsyncKeyState(key) } as u16 & 0x8000) != 0
+                };
                 if !is_down {
                     *slot = None;
                     cancelled = true;
@@ -1360,8 +1425,12 @@ fn stopped(hwnd: HWND, ok: bool) {
             }
         }
         Some(Err(message)) => {
-            log::error(format!("保存录制失败：{message}"));
-            notify(hwnd, "保存失败", &message);
+            if message.contains("已忽略") {
+                log::info(format!("录像太短，已忽略：{message}"));
+            } else {
+                log::error(format!("保存录制失败：{message}"));
+                notify(hwnd, "保存失败", &message);
+            }
         }
         None => {
             let _ = ok;

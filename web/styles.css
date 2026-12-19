@@ -2852,3 +2852,129 @@ html, body {
     flex: 0 0 auto;
   }
 }
+
+/* ============================================================
+   v0.5.6 官网：轻快好首屏、语言切换、紧凑感谢区、可暂停内存演示
+   ============================================================ */
+.hero::before { background-position: center, center 92%; }
+.hero::after { background-position: center, center 58%; }
+.h1-soft { font-weight: 640; letter-spacing: -0.02em; }
+
+.nav-actions { gap: 8px; }
+.lang-btn {
+  width: auto;
+  min-width: 46px;
+  padding: 0 11px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+.theme-btn {
+  height: 38px;
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+.lang-btn:hover, .theme-btn:hover { background: var(--surface-soft); border-color: var(--ink); }
+.nav-dl { border-radius: 11px; }
+
+/* 主按钮与胶囊统一裁切，避免圆角外侧露出方角背景 */
+.btn, .btn-primary, .tool-pill, .action-chip, .mock-btn, .opt-chip, .icon-btn, .nav-dl {
+  background-clip: padding-box;
+  overflow: hidden;
+  isolation: isolate;
+}
+.btn-primary { border-radius: 13px; }
+.tool-pill { border-radius: 999px; }
+
+/* 特性左栏：字号、行数、按钮位置锁定，切换标签不跳 */
+.feature-card { min-height: 452px; }
+.feature-copy {
+  height: 384px;
+  min-height: 384px;
+  overflow: hidden;
+}
+.feature-copy h3 {
+  height: 2.76em;
+  min-height: 2.76em;
+  overflow: hidden;
+  font-size: 23px !important;
+  line-height: 1.38 !important;
+}
+.feature-copy p {
+  height: 5.4em;
+  min-height: 5.4em;
+  overflow: hidden;
+  font-size: 14.5px !important;
+  line-height: 1.8 !important;
+}
+.feature-actions { align-items: center; min-height: 38px; }
+.action-chip { min-width: 92px; justify-content: center; }
+.feature-link { margin-top: auto; }
+
+/* 质量演示：选项多一个时横向换行，不挤出去 */
+.q-row .seg { flex-wrap: wrap; justify-content: flex-end; }
+.seg button { white-space: nowrap; }
+
+/* 内存演示：开始 / 暂停 / 停止 */
+.m-state {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.m-state strong { font-size: 19px; line-height: 1.35; color: var(--ink); font-weight: 650; }
+.m-state span { font-size: 13px; line-height: 1.55; color: var(--muted); }
+.m-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+.m-controls .mock-btn { width: 100%; justify-content: center; height: 38px; }
+.m-controls .mock-btn:disabled { opacity: 0.42; cursor: default; }
+
+/* 感谢区：一行一条，不滚动、不卡片化 */
+.thanks-list {
+  list-style: none;
+  max-width: 760px;
+  margin: 18px auto 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.thanks-list li {
+  display: grid;
+  grid-template-columns: 110px 190px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 16px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+}
+.thanks-list strong { color: var(--ink); font-weight: 650; }
+.thanks-list span { color: var(--muted); font-size: 13px; }
+.thanks-list em { font-style: normal; color: var(--text); }
+
+/* 浅色 / 深色都用白底 QR 方块，不再整块黑底 */
+.about-qr img {
+  width: 196px;
+  height: 196px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px -14px rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 860px) {
+  .feature-card { min-height: 0; }
+  .feature-copy { height: auto; min-height: 0; overflow: visible; }
+  .feature-copy h3, .feature-copy p { height: auto; min-height: 0; overflow: visible; }
+  .thanks-list li { grid-template-columns: 1fr; gap: 2px; padding: 12px 2px; }
+}

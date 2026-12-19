@@ -119,10 +119,33 @@
   const heroScenes = $$(".scene-view");
   const SCENE_ORDER = ["code", "article", "design"];
   const SCENE_TITLES = { code: "代码录屏", article: "文档录屏", design: "设计稿录屏" };
+  const SCENE_TITLES_EN = { code: "Code capture", article: "Document capture", design: "Design capture" };
   let sceneIdx = 0;
   let demoState = "recording";
   let demoSecs = 8;
   const pad = (n) => String(n).padStart(2, "0");
+  let lang = "zh";
+  const L = (zh, en) => (lang === "en" ? en : zh);
+  const saveLang = (next) => {
+    lang = next;
+    root.lang = next === "en" ? "en" : "zh-CN";
+    const langBtn = $("#lang-toggle");
+    if (langBtn) {
+      langBtn.textContent = next === "en" ? "中文" : "EN";
+      langBtn.title = next === "en" ? "切换到中文" : "切换到英文";
+      langBtn.setAttribute("aria-label", next === "en" ? "切换到中文" : "Switch language");
+    }
+    const dict = I18N[next] || I18N.zh;
+    $$("[data-i18n]").forEach((el) => {
+      const v = dict[el.dataset.i18n];
+      if (typeof v === "string") el.textContent = v;
+    });
+    $$("[data-i18n-html]").forEach((el) => {
+      const v = dict[el.dataset.i18nHtml];
+      if (typeof v === "string") el.innerHTML = v;
+    });
+    try { localStorage.setItem("recframe-lang", next); } catch (e) {}
+  };
 
   function paintHero() {
     if (!win) return;
@@ -130,14 +153,16 @@
     win.classList.toggle("is-recording", demoState === "recording");
     win.classList.toggle("is-paused", demoState === "paused");
     win.classList.toggle("is-idle", demoState === "idle");
-    if (recBtn) recBtn.textContent = busy ? "结束演示" : "开始演示";
+    if (recBtn) recBtn.textContent = busy ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
     if (pauseBtn) {
-      pauseBtn.textContent = demoState === "paused" ? "继续" : "暂停";
+      pauseBtn.textContent = demoState === "paused" ? L("继续", "Resume") : L("暂停", "Pause");
       pauseBtn.disabled = !busy;
     }
     if (tallyLabel) tallyLabel.textContent = demoState === "idle" ? "STBY" : demoState === "paused" ? "PAUSED" : "REC";
     if (tallyTime) tallyTime.textContent = demoState === "idle" ? "--:--" : `${pad(Math.floor(demoSecs / 60))}:${pad(demoSecs % 60)}`;
-    if (winTitle) winTitle.textContent = SCENE_TITLES[SCENE_ORDER[sceneIdx]] || "代码录屏";
+    if (winTitle) winTitle.textContent = L(SCENE_TITLES[SCENE_ORDER[sceneIdx]] || "代码录屏", SCENE_TITLES_EN[SCENE_ORDER[sceneIdx]] || "Code");
+    const soundLabel = $("#demo-sound-label");
+    if (soundLabel) soundLabel.textContent = soundOn ? L("提示音 开", "Sound on") : L("提示音 关", "Sound off");
   }
   function showHeroScene(idx) {
     sceneIdx = (idx + SCENE_ORDER.length) % SCENE_ORDER.length;
@@ -176,7 +201,8 @@
     soundOn = !soundOn;
     soundBtn.classList.toggle("is-off", !soundOn);
     soundBtn.setAttribute("aria-pressed", soundOn ? "true" : "false");
-    soundBtn.querySelector("span").textContent = soundOn ? "提示音 开" : "提示音 关";
+    const soundLabel = $("#demo-sound-label") || soundBtn.querySelector("span");
+    if (soundLabel) soundLabel.textContent = soundOn ? L("提示音 开", "Sound on") : L("提示音 关", "Sound off");
     if (soundOn) playCue("start", "soft");
   });
   showHeroScene(0);
@@ -196,21 +222,21 @@
     quality: {
       index: "02 / 05",
       title: "默认组合已经够用，想改也能细调",
-      desc: "默认 1080p、60 帧、H.264、智能画质。可以切到 HEVC、更高帧率或固定码率；关闭驱动自动柔化并补全 BT.709 色彩标记，文字边缘保持清楚。",
+      desc: "默认 1080p、H.264、智能画质。也能换 HEVC、4K、8K、更高帧率或固定码率；上限跟显示器刷新率和编码器能力走。",
       link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
       actions: [{ label: "恢复默认组合", act: "qualityReset" }],
     },
     memory: {
       index: "03 / 05",
       title: "停录就回收，空闲也不留着",
-      desc: "固定纹理池加 GPU 直出 NV12，录制时内存不按时长上涨。停止录制、关闭设置后释放编码器并回收工作集，空闲时也会定时回收。",
+      desc: "固定纹理池，录制时内存不随时间长上去；停录就释放编码器并回收内存，设置窗口关掉也不留着。",
       link: "https://github.com/sysyqy/recframe#readme",
-      actions: [{ label: "跑一遍占用变化", act: "memoryRun" }],
+      actions: [{ label: "开始演示", act: "memoryRun" }],
     },
     ui: {
       index: "04 / 05",
       title: "误触停止这件事，可以按住再确认",
-      desc: "启停和暂停默认是 PrtSc 与 Shift+PrtSc，也能改成任意单键组合，保存前检查冲突。怕打游戏误触，就把停止改成按住 0.5 到 1.2 秒。",
+      desc: "启停和暂停能改成任意单键或组合键，保存前检查冲突。怕打游戏误触，就把停止改成按住 0.5 到 1.2 秒。",
       link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
       actions: [{ label: "换一组快捷键", act: "hotkeyCycle" }],
     },
@@ -253,16 +279,16 @@
     quality: `
       <div class="q-panel">
         <div class="q-row"><span>帧率</span><div class="seg" data-seg="fps">
-          <button type="button" data-v="30">30</button><button type="button" class="on" data-v="60">60</button><button type="button" data-v="120">120</button><button type="button" data-v="240">240</button>
+          <button type="button" data-v="30">30</button><button type="button" class="on" data-v="60">60</button><button type="button" data-v="120">120</button><button type="button" data-v="240">240</button><button type="button" data-v="跟随屏幕">跟随屏幕</button>
         </div></div>
         <div class="q-row"><span>分辨率</span><div class="seg" data-seg="res">
-          <button type="button" data-v="原生">原生</button><button type="button" class="on" data-v="1080p">1080p</button><button type="button" data-v="1440p">1440p</button><button type="button" data-v="4K">4K</button>
+          <button type="button" data-v="原生">原生</button><button type="button" class="on" data-v="1080p">1080p</button><button type="button" data-v="1440p">1440p</button><button type="button" data-v="4K">4K</button><button type="button" data-v="8K">8K</button>
         </div></div>
         <div class="q-row"><span>编码</span><div class="seg" data-seg="codec">
           <button type="button" class="on" data-v="H.264">H.264</button><button type="button" data-v="HEVC">HEVC</button>
         </div></div>
         <div class="q-row"><span>码率</span><div class="seg" data-seg="rate">
-          <button type="button" class="on" data-v="智能画质">智能画质</button><button type="button" data-v="20 Mbps">固定 20 Mbps</button>
+          <button type="button" class="on" data-v="智能画质">智能画质</button><button type="button" data-v="固定码率">固定码率</button>
         </div></div>
       </div>
       <div class="q-summary">
@@ -273,22 +299,21 @@
 
     memory: `
       <div class="m-card">
-        <div class="m-head"><span>工作集内存</span><em id="m-phase">空闲</em></div>
-        <div class="m-value"><strong id="m-value">10.7</strong><span>MB</span></div>
+        <div class="m-head"><span>内存状态</span><em id="m-phase">空闲</em></div>
+        <div class="m-state"><strong id="m-title">停在托盘，不占着内存</strong><span id="m-sub">点开始，模拟一次录制</span></div>
         <div class="m-meter"><i id="m-bar"></i></div>
-        <div class="m-steps">
-          <button type="button" data-step="0" class="on">空闲<em>10.7 MB</em></button>
-          <button type="button" data-step="1">录制中<em>峰值约 40 MB</em></button>
-          <button type="button" data-step="2">已停止<em>0.8 MB</em></button>
+        <div class="m-controls">
+          <button type="button" class="mock-btn is-red" id="m-start">开始</button>
+          <button type="button" class="mock-btn" id="m-pause" disabled>暂停</button>
+          <button type="button" class="mock-btn" id="m-stop" disabled>停止</button>
         </div>
-        <button type="button" class="mock-btn is-red m-run" id="m-run">模拟一次录制</button>
       </div>
-      <p class="f-note">数据来自本机实测：v0.5.3 日志空闲 10.7 MB、停录后 0.8 MB；录制峰值 39.69 MB 为 v0.4.5 实测。</p>`,
+      <p class="f-note" id="m-note">点开始进入录制，点暂停保持当前占用，点停止释放编码器并回收内存。</p>`,
 
     ui: `
       <div class="k-card">
-        <div class="k-line"><span>开始 / 结束</span><div class="k-keys" id="k-start"><kbd>PrtSc</kbd></div></div>
-        <div class="k-line"><span>暂停 / 继续</span><div class="k-keys"><kbd>Shift</kbd><i>+</i><kbd>PrtSc</kbd></div></div>
+        <div class="k-line"><span>开始 / 结束</span><div class="k-keys" id="k-start"><kbd>F9</kbd></div></div>
+        <div class="k-line"><span>暂停 / 继续</span><div class="k-keys"><kbd>Shift</kbd><i>+</i><kbd>F9</kbd></div></div>
         <div class="k-row"><span>停止键</span><div class="seg" data-seg="hold">
           <button type="button" class="on" data-v="0">按一下</button><button type="button" data-v="500">0.5 秒</button><button type="button" data-v="800">0.8 秒</button><button type="button" data-v="1200">1.2 秒</button>
         </div></div>
@@ -317,6 +342,115 @@
       </div>`,
   };
 
+  const FEATURES_EN = {
+    frame: {
+      index: "01 / 05",
+      title: "A red frame tells you it is recording",
+      desc: "When recording starts, the screen edges turn red and a timer sits top-right. Pause turns amber; stopping collapses the frame inward. The frame and timer stay out of the final video by default.",
+      link: "https://github.com/sysyqy/recframe#readme",
+      actions: [{ label: "Play start · soft", act: "cue", arg: ["start", "soft"] }, { label: "Play stop · chime", act: "cue", arg: ["stop", "chime"] }],
+    },
+    quality: {
+      index: "02 / 05",
+      title: "Sensible defaults, still yours to tune",
+      desc: "1080p, 60 fps, H.264 and smart quality by default. Switch to HEVC, 4K, 8K, higher frame rates or a fixed bitrate; the limit follows your display and encoder.",
+      link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
+      actions: [{ label: "Reset defaults", act: "qualityReset" }],
+    },
+    memory: {
+      index: "03 / 05",
+      title: "Memory goes back when recording ends",
+      desc: "A fixed texture pool keeps memory flat while recording. Stopping releases the encoder and working set; closing settings releases UI resources too.",
+      link: "https://github.com/sysyqy/recframe#readme",
+      actions: [{ label: "Start demo", act: "memoryRun" }],
+    },
+    ui: {
+      index: "04 / 05",
+      title: "Hold to stop, so a stray press does not",
+      desc: "Start, pause and stop accept any key combination. Hold 0.5 to 1.2 seconds to stop; repeat presses are debounced so holding or mashing the key fires once.",
+      link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
+      actions: [{ label: "Try another hotkey", act: "hotkeyCycle" }],
+    },
+    quiet: {
+      index: "05 / 05",
+      title: "Updates optional, recordings stay local",
+      desc: "Automatic install can be turned off. Urgent updates ask first and never interrupt a recording. No account, no analytics; the only outbound request is the GitHub release feed.",
+      link: "https://github.com/sysyqy/recframe/blob/main/PRIVACY.md",
+      actions: [{ label: "Check for updates", act: "updateCheck" }],
+    },
+  };
+
+  // 英文模式下，把演示控件里写死的中文短语按文本节点替换成英文。
+  const MOCK_EN = {
+    "点「开始」看红框展开；红框和时间码只显示，不写进成片。": "Press Start to unfold the red frame. Frame and timer are display-only unless burned in.",
+    "开始": "Start", "暂停": "Pause", "结束": "Stop", "红框": "Frame", "时间码": "Timer", "录入成片": "Burn in",
+    "红框和时间码都关了，只剩计时在后台走。": "Frame and timer are both off; the timer still runs in the background.",
+    "红框和时间码会写进视频；采集就绪的一刻重播展开动画，开头录得到。": "Frame and timer are burned into the video; the unfold animation replays once capture is ready.",
+    "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生": "Native",
+    "智能画质": "Smart", "固定码率": "Fixed", "当前组合": "Current setup",
+    "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
+    "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
+    "内存状态": "Memory state", "空闲": "Idle", "录制中": "Recording", "已暂停": "Paused", "已释放": "Released",
+    "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume", "停止键": "Stop key",
+    "按一下": "Tap", "按住试一下": "Hold to test",
+    "选「按一下」时点一下就会停止；选了长按，要按住到进度走满才算。": "Tap mode stops on one press. Hold mode stops only after the bar fills.",
+    "普通更新": "Regular updates", "自动安装，也可以关掉": "Auto-install, can be turned off", "只提示，不自动装": "Notify only, no auto-install",
+    "紧急更新": "Urgent updates", "立即更新或稍后，录制中不弹窗": "Update now or later; never pops up while recording",
+    "强制提示": "Always prompt", "点左边或下面按钮，试一次检查更新": "Press here to run a demo update check",
+    "正在检查更新…（演示，不联网）": "Checking… (demo, offline)",
+    "已是最新版本": "Up to date",
+    "个账号与统计 SDK": " accounts or analytics SDKs", "个联网地址：GitHub 更新清单": " outbound URL: GitHub release feed", "下载后校验再替换": "SHA-256 verified before replacing",
+    "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
+    "进度走满，触发停止并播放结束提示音。再按一次可以重试。": "Threshold reached, stop fires and plays the stop cue. Press again to retry.",
+  };
+  function localizeMock(stage) {
+    if (lang !== "en" || !stage) return;
+    const walker = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((node) => {
+      const raw = node.nodeValue;
+      const key = raw.trim();
+      if (MOCK_EN[key]) {
+        const lead = raw.match(/^\s*/)[0];
+        const tail = raw.match(/\s*$/)[0];
+        node.nodeValue = lead + MOCK_EN[key] + tail;
+      }
+    });
+  }
+  const I18N = {
+    zh: {
+      heroTitle: '轻快好<br><span class="h1-soft">录屏软件</span><span class="h1-accent-dot" aria-hidden="true"></span>',
+      heroLead: "开录有红框，结束就是 MP4。<br>没有场景和轨道，打开就能录。",
+      downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoScene: "换个画面",
+      soundOn: "提示音 开", soundOff: "提示音 关",
+      demoHint: "这里可以直接点：开始、暂停、结束都会响提示音，红框和计时跟着变。",
+      featTitle: "点一下，直接看它怎么工作", featLead: "上面说清一件事，下面就能动手试；提示音也在这一页里。",
+      tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabKeys: "热键与防误触", tabPrivacy: "更新与隐私",
+      featLink: "看实现说明 →", cmpTitle: "放在一起看", cmpLead: "只列和日常录屏有关的几项，省得来回切窗口查。",
+      cmpNote: "数据日期 2026-12-19。“—”表示没有查到可靠资料，不代表对方一定做不到。WCap 免费开源，单文件比 RECFrame 更小；它没有红框和热键启停，功能更少。",
+      dlBtn: "下载", dlExe: "只要 exe", thanksTitle: "谢谢提意见的人", footerTag: "轻快好的开源录屏软件。",
+      navFeat: "特性", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答", navAbout: "关于",
+      kickFeat: "功能演示", kickCmp: "对比", kickDl: "下载", kickLog: "更新", hLog: "最近更新", kickRoad: "路线图", hRoad: "接下来做什么",
+      kickFaq: "问答", hFaq: "你可能想问", kickAbout: "关于", hAbout: "谁做的，怎么联系",
+    },
+    en: {
+      heroTitle: 'Light. Fast. Good.<br><span class="h1-soft">Screen recorder</span><span class="h1-accent-dot" aria-hidden="true"></span>',
+      heroLead: "Red frame when it starts, MP4 when it stops.<br>No scenes, no timelines. Open and record.",
+      downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoScene: "Switch scene",
+      soundOn: "Sound on", soundOff: "Sound off",
+      demoHint: "This block is live: start, pause and stop all play a cue and move the frame and timer.",
+      featTitle: "Tap a tab and try it", featLead: "One idea on the left, a working demo on the right. Cues play right here.",
+      tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabKeys: "Hotkeys", tabPrivacy: "Updates",
+      featLink: "How it works →", cmpTitle: "Side by side", cmpLead: "Only the few things that matter for everyday capture.",
+      cmpNote: "Data checked 2026-12-19. A dash means no reliable public data was found, not that it is impossible. WCap is free, open source and smaller; it has no red frame or hotkey start/stop.",
+      dlBtn: "Download", dlExe: "EXE only", thanksTitle: "Thanks to everyone who spoke up", footerTag: "A light, fast, good open-source screen recorder.",
+      navFeat: "Features", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ", navAbout: "About",
+      kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
+      kickFaq: "FAQ", hFaq: "Questions you may have", kickAbout: "About", hAbout: "Who made this",
+    },
+  };
+
   let activeTab = "frame";
   let cleanups = [];
   let mockHooks = {};
@@ -338,7 +472,7 @@
   function renderFeature(tab) {
     cleanupFeature();
     activeTab = tab;
-    const f = FEATURES[tab];
+    const f = (lang === "en" ? FEATURES_EN : FEATURES)[tab] || FEATURES[tab];
     if (!f) return;
     if (featureCard) featureCard.dataset.mode = tab;
     if (featureIndex) featureIndex.textContent = f.index;
@@ -362,6 +496,7 @@
     if (featureMock) {
       featureMock.innerHTML = MOCK_HTML[tab] || "";
       initFeatureMock(tab);
+      localizeMock(featureMock);
     }
   }
 
@@ -417,9 +552,16 @@
       const summary = $("#q-summary-text", stage);
       const note = $("#q-summary-note", stage);
       const paint = () => {
-        summary.textContent = `${state.res} · ${state.fps} FPS · ${state.codec} · ${state.rate}`;
-        if (state.rate === "智能画质") note.textContent = "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。";
-        else note.textContent = "固定 20 Mbps 适合直播或后期二次剪辑；普通录屏用智能画质更省空间。";
+        summary.textContent = `${state.res} · ${state.fps === "跟随屏幕" ? L("跟随屏幕", "Display rate") : state.fps + " FPS"} · ${state.codec} · ${state.rate === "智能画质" ? L("智能画质", "Smart") : L("固定码率", "Fixed")}`;
+        if (lang === "en") {
+          note.textContent = state.rate === "智能画质"
+            ? "Smart quality spends bits where the picture needs them and protects text edges."
+            : "Fixed bitrate is yours to enter; higher values make larger files.";
+        } else {
+          note.textContent = state.rate === "智能画质"
+            ? "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。"
+            : "固定码率可手动填，数值越高文件越大。";
+        }
       };
       $$(".seg", stage).forEach((seg) => {
         const key = seg.dataset.seg;
@@ -445,46 +587,67 @@
     }
 
     if (tab === "memory") {
-      const steps = [
-        { phase: "空闲", value: 10.7, width: 22 },
-        { phase: "录制中", value: 39.7, width: 83 },
-        { phase: "已停止", value: 0.8, width: 2 },
-      ];
-      const valEl = $("#m-value", stage);
+      const valEl = $("#m-title", stage);
+      const subEl = $("#m-sub", stage);
       const barEl = $("#m-bar", stage);
       const phaseEl = $("#m-phase", stage);
-      const stepBtns = $$(".m-steps button", stage);
-      let runToken = 0;
-      const timers = [];
-      const paintStep = (i) => {
-        const s = steps[i];
-        valEl.textContent = s.value.toFixed(1);
-        barEl.style.width = s.width + "%";
-        phaseEl.textContent = s.phase;
-        stepBtns.forEach((b, idx) => b.classList.toggle("on", idx === i));
+      const startBtn = $("#m-start", stage);
+      const pauseBtn = $("#m-pause", stage);
+      const stopBtn = $("#m-stop", stage);
+      let state = "idle";         // idle | recording | paused | stopped
+      let width = 12;
+      let target = 12;
+      let raf = 0;
+      let last = 0;
+      const COPY = {
+        idle: ["空闲", "停在托盘，不占着内存", "点开始，模拟一次录制", "Idle", "Parked in the tray", "Press Start to simulate a recording"],
+        recording: ["录制中", "固定纹理池在跑", "占用不随录制时长越堆越高", "Recording", "Fixed texture pool at work", "Usage does not grow with duration"],
+        paused: ["已暂停", "暂停中，保持当前占用", "继续或停止都行", "Paused", "Holding current usage", "Resume or stop"],
+        stopped: ["已释放", "已停止，内存还回去了", "编码器关闭，工作集回收", "Released", "Stopped, memory handed back", "Encoder closed, working set released"],
       };
-      stepBtns.forEach((b) => b.addEventListener("click", () => {
-        runToken += 1;
-        timers.forEach(clearTimeout);
-        paintStep(Number(b.dataset.step));
-      }));
-      mockHooks.memoryRun = () => {
-        runToken += 1;
-        const token = runToken;
-        timers.forEach(clearTimeout);
-        paintStep(0);
-        playCue("start", "soft");
-        timers.push(setTimeout(() => { if (token === runToken) paintStep(1); }, 420));
-        timers.push(setTimeout(() => { if (token === runToken) { paintStep(2); playCue("stop", "soft"); } }, 2300));
+      const paint = () => {
+        const c = COPY[state];
+        phaseEl.textContent = L(c[0], c[3]);
+        valEl.textContent = L(c[1], c[4]);
+        subEl.textContent = L(c[2], c[5]);
+        barEl.style.width = width.toFixed(1) + "%";
+        startBtn.disabled = state === "recording" || state === "paused";
+        pauseBtn.disabled = !(state === "recording" || state === "paused");
+        pauseBtn.textContent = state === "paused" ? L("继续", "Resume") : L("暂停", "Pause");
+        stopBtn.disabled = !(state === "recording" || state === "paused");
       };
-      $("#m-run", stage).addEventListener("click", () => mockHooks.memoryRun());
-      cleanups.push(() => { runToken += 1; timers.forEach(clearTimeout); });
-      paintStep(0);
+      const step = (now) => {
+        if (state !== "recording" && state !== "stopped") { raf = 0; return; }
+        const dt = Math.min(0.05, (now - (last || now)) / 1000);
+        last = now;
+        if (state === "recording") target = Math.min(74, target + dt * 9.5);
+        else target = 14;
+        width += (target - width) * Math.min(1, dt * 4.2);
+        if (state === "stopped" && Math.abs(width - 14) < 0.2) { width = 14; paint(); raf = 0; return; }
+        paint();
+        raf = requestAnimationFrame(step);
+      };
+      const ensureAnim = () => { if (!raf) { last = 0; raf = requestAnimationFrame(step); } };
+      startBtn.addEventListener("click", () => {
+        if (state === "recording" || state === "paused") return;
+        state = "recording"; target = 62; playCue("start", "soft"); paint(); ensureAnim();
+      });
+      pauseBtn.addEventListener("click", () => {
+        if (state === "recording") { state = "paused"; playCue("pause", "soft"); paint(); }
+        else if (state === "paused") { state = "recording"; playCue("resume", "soft"); paint(); ensureAnim(); }
+      });
+      stopBtn.addEventListener("click", () => {
+        if (state !== "recording" && state !== "paused") return;
+        state = "stopped"; target = 14; playCue("stop", "soft"); paint(); ensureAnim();
+      });
+      mockHooks.memoryRun = () => startBtn.click();
+      cleanups.push(() => cancelAnimationFrame(raf));
+      paint();
     }
 
     if (tab === "ui") {
-      const combos = [["PrtSc"], ["F9"], ["Ctrl", "F9"], ["Alt", "R"]];
-      const pauseCombos = [["Shift", "PrtSc"], ["Shift", "F9"], ["Ctrl", "F9"], ["Alt", "P"]];
+      const combos = [["F9"], ["PrtSc"], ["Ctrl", "F9"], ["Alt", "R"]];
+      const pauseCombos = [["Shift", "F9"], ["Shift", "PrtSc"], ["Ctrl", "F9"], ["Alt", "P"]];
       let comboTab = 0;
       const startKeys = $("#k-start", stage);
       const paintCombo = () => {
@@ -508,22 +671,22 @@
         cancelAnimationFrame(raf);
         pressing = false;
         holdFill.style.width = "0%";
-        holdLabel.textContent = text || (holdMs === 0 ? "点一下试停止" : `按住 ${holdMs / 1000} 秒`);
+        holdLabel.textContent = text || (holdMs === 0 ? L("点一下试停止", "Tap to test stop") : L(`按住 ${holdMs / 1000} 秒`, `Hold ${holdMs / 1000}s`));
       };
       $$('.seg[data-seg="hold"] button', stage).forEach((b) => b.addEventListener("click", () => {
         $$('.seg[data-seg="hold"] button', stage).forEach((x) => x.classList.toggle("on", x === b));
         holdMs = Number(b.dataset.v);
         done = false;
         resetHold();
-        holdNote.textContent = holdMs === 0 ? "现在是按一下停止：点一下按钮就会触发。" : `现在要按住 ${holdMs / 1000} 秒才停止；提前松手不会中断录制。`;
+        holdNote.textContent = holdMs === 0 ? L("现在是按一下停止：点一下按钮就会触发。", "Tap mode: one press stops recording.") : L(`现在要按住 ${holdMs / 1000} 秒才停止；提前松手不会中断录制。`, `Hold for ${holdMs / 1000}s to stop; releasing early does nothing.`);
       }));
       const succeed = () => {
         if (done) return;
         done = true;
         pressing = false;
         holdFill.style.width = "100%";
-        holdLabel.textContent = "已停止录制";
-        holdNote.textContent = "进度走满，触发停止并播放结束提示音。再按一次可以重试。";
+        holdLabel.textContent = L("已停止录制", "Recording stopped");
+        holdNote.textContent = L("进度走满，触发停止并播放结束提示音。再按一次可以重试。", "Threshold reached, stop fires and plays the stop cue. Press again to retry.");
         playCue("stop", "soft");
         setTimeout(() => { if (holdBtn.isConnected) { done = false; resetHold(); } }, 1400);
       };
@@ -549,8 +712,8 @@
         pressing = false;
         cancelAnimationFrame(raf);
         holdFill.style.width = "0%";
-        holdLabel.textContent = "松早了，再按住";
-        holdNote.textContent = `还没到 ${holdMs / 1000} 秒就松手了，不会停止录制。再试一次。`;
+        holdLabel.textContent = L("松早了，再按住", "Released early, hold again");
+        holdNote.textContent = L(`还没到 ${holdMs / 1000} 秒就松手了，不会停止录制。再试一次。`, `Released before ${holdMs / 1000}s, nothing stopped. Try again.`);
         setTimeout(() => { if (!pressing && !done) resetHold(); }, 900);
       };
       holdBtn.addEventListener("pointerup", release);
@@ -575,11 +738,11 @@
       mockHooks.updateCheck = () => {
         clearTimeout(checkTimer);
         checkBox.classList.add("is-busy");
-        checkText.textContent = "正在检查更新…（演示，不联网）";
+        checkText.textContent = L("正在检查更新…（演示，不联网）", "Checking… (demo, offline)");
         checkTimer = setTimeout(() => {
           checkBox.classList.remove("is-busy");
           checkBox.classList.add("is-ok");
-          checkText.textContent = "已是最新版本 v0.5.5（演示，不联网）";
+          checkText.textContent = L("已是最新版本 v0.5.5（演示，不联网）", "Up to date — v0.5.6 (demo, offline)");
         }, 750);
       };
       cleanups.push(() => clearTimeout(checkTimer));
@@ -596,7 +759,19 @@
     });
     renderFeature(next);
   }));
+  // ---------- 语言：默认中文，可切英文；静态文案 + 特性内容同步切换 ----------
+  try {
+    const savedLang = localStorage.getItem("recframe-lang");
+    if (savedLang === "en") lang = "en";
+  } catch (e) {}
+  saveLang(lang);
   renderFeature("frame");
+  const langBtn = $("#lang-toggle");
+  if (langBtn) langBtn.addEventListener("click", () => {
+    saveLang(lang === "en" ? "zh" : "en");
+    paintHero();
+    renderFeature(activeTab);
+  });
 
   // ---------- 最新版本：只同步版本号和下载地址，不在按钮上写包体大小 ----------
   const REPO = "sysyqy/recframe";
@@ -618,45 +793,6 @@
       if (exeBtn && exe) exeBtn.href = exe.browser_download_url;
     })
     .catch(() => {});
-
-  // ---------- 感谢墙：拖动 + 点击展开 + 缓慢自动滑动 ----------
-  const strip = $("#thanks-strip");
-  if (strip) {
-    let down = false, startX = 0, startLeft = 0, moved = 0, hold = 0;
-    strip.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "touch") return;
-      down = true; moved = 0; startX = e.clientX; startLeft = strip.scrollLeft;
-      hold = Date.now() + 6000;
-      strip.classList.add("is-dragging");
-      try { strip.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    strip.addEventListener("pointermove", (e) => {
-      if (!down) return;
-      const dx = e.clientX - startX;
-      moved = Math.max(moved, Math.abs(dx));
-      strip.scrollLeft = startLeft - dx;
-    });
-    const up = () => { down = false; strip.classList.remove("is-dragging"); };
-    strip.addEventListener("pointerup", up);
-    strip.addEventListener("pointercancel", up);
-    strip.addEventListener("click", (e) => { if (moved > 6) e.preventDefault(); }, true);
-    strip.addEventListener("touchstart", () => { hold = Date.now() + 6000; }, { passive: true });
-    strip.querySelectorAll(".thanks-card").forEach((card) => {
-      card.addEventListener("click", () => card.classList.toggle("is-open"));
-      card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); card.classList.toggle("is-open"); } });
-    });
-    let dir = 1;
-    const tick = () => {
-      const max = strip.scrollWidth - strip.clientWidth;
-      if (max > 4 && !strip.matches(":hover") && !strip.classList.contains("is-dragging") && hold <= Date.now()) {
-        strip.scrollLeft += dir * 0.4;
-        if (strip.scrollLeft >= max - 0.5) dir = -1;
-        else if (strip.scrollLeft <= 0.5) dir = 1;
-      }
-      requestAnimationFrame(tick);
-    };
-    if (!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) requestAnimationFrame(tick);
-  }
 
   // ---------- 下载前提示 ----------
   const dlg = $("#dl-dialog");
