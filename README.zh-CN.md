@@ -2,8 +2,8 @@
 
 # RecFrame
 
-**按一下 `PrtSc`，干净开录。**  
-567.5 KB 单文件 Windows 录屏。文件小、文字不糊、录制约 39 MB 内存、全程零弹窗。
+**轻量、清晰的 Windows 录屏工具。**  
+单文件 567.5 KB，解压即用。录出来文件小、字不糊，录制约 39 MB 内存，全程零弹窗。
 
 [官网](https://sysyqy.github.io/recframe/) · [直接下载 v0.4.0（316 KB）](https://github.com/sysyqy/recframe/releases/download/v0.4.0/recframe-v0.4.0-windows-x64.zip) · [English](README.md)
 

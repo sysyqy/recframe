@@ -176,6 +176,7 @@ html {
   color: var(--ink);
   font-family: var(--font-sans);
   scroll-behavior: smooth;
+  scroll-padding-top: 82px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -376,13 +377,13 @@ kbd {
 
 .hero-inner {
   position: relative;
-  min-height: clamp(540px, 45vw, 680px);
+  min-height: clamp(440px, calc(100vh - 148px), 680px);
   display: grid;
   grid-template-columns: minmax(0, 44%) minmax(0, 52%);
   align-items: center;
   justify-content: space-between;
   gap: 4%;
-  padding-block: clamp(46px, 5vw, 72px);
+  padding-block: clamp(28px, 5vh, 72px);
 }
 
 .release-chip {
@@ -422,7 +423,7 @@ kbd {
 }
 
 .pitch h1 {
-  font-size: clamp(44px, 5vw, 74px);
+  font-size: clamp(38px, min(5vw, 7.6vh), 74px);
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: -0.04em;
@@ -519,16 +520,17 @@ kbd {
 .hero-demo {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 12px;
-  padding-top: 24px;
+  width: min(100%, 500px);
+  margin-left: auto;
 }
 
 .demo-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
 }
 
@@ -579,7 +581,6 @@ kbd {
 .capture-window {
   position: relative;
   width: 100%;
-  max-width: 470px;
   aspect-ratio: 16 / 10.2;
   border-radius: 10px;
   background: var(--win-bg);
@@ -1321,8 +1322,9 @@ details.faq-item[open] .faq-plus {
     padding-block: 48px 56px;
   }
   .hero-demo {
-    align-items: center;
-    padding-top: 0;
+    width: 100%;
+    max-width: 520px;
+    margin-left: 0;
   }
   .feature-card {
     grid-template-columns: 1fr;

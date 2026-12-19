@@ -2,8 +2,8 @@
 
 # RecFrame
 
-**Press `PrtSc`. Crisp, tiny Windows screen recordings.**  
-567.5 KB single-file recorder. Small MP4s, sharp code text, ~39 MB RAM, zero popups.
+**A lightweight, crisp Windows screen recorder.**  
+567.5 KB single file, unzip and run. Small MP4s, sharp text, ~39 MB RAM while recording, zero popups.
 
 [Live Site](https://sysyqy.github.io/recframe/) · [Download v0.4.0 (316 KB ZIP)](https://github.com/sysyqy/recframe/releases/download/v0.4.0/recframe-v0.4.0-windows-x64.zip) · [简体中文](README.zh-CN.md)
 

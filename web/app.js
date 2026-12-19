@@ -71,7 +71,7 @@
     if (tallyLabel) tallyLabel.textContent = mode === "paused" ? "PAUSED" : "REC";
     if (tallyTime) tallyTime.textContent = fmt(elapsed);
     if (btnRec) {
-      btnRec.textContent = mode === "idle" ? "按 PrtSc 试录" : "停止试录";
+      btnRec.textContent = mode === "idle" ? "开始试录" : "停止试录";
     }
     if (btnPause) {
       btnPause.disabled = mode === "idle";
