@@ -15,8 +15,9 @@ RECFrame QY 不收集、不上传任何个人数据，没有账号系统，没�
 
 ## 官网（sysyqy.github.io/recframe）
 
-- 不加载外部字体、统计脚本、广告脚本，不写 Cookie。
-- 页面会请求 GitHub API（`api.github.com`）读取最新版本号和下载地址，GitHub 会收到你的 IP 和浏览器信息；这是页面唯一的外部请求。下载由浏览器直接向 GitHub Releases 发起。
+- 不加载外部字体、广告脚本，不写 Cookie。
+- 页面会请求 GitHub API（`api.github.com`）读取最新版本号，并汇总 GitHub Releases 里安装包（.exe / .zip）的公开下载次数；GitHub 会收到你的 IP 和浏览器信息。下载由浏览器直接向 GitHub Releases 发起。
+- 页面加载第三方访问统计脚本 Busuanzi（`busuanzi.ibruce.info`），只用于显示本站访问次数（PV / UV）。该脚本由第三方提供，可能收到你的 IP、浏览器信息和访问的页面地址；本站不把统计结果与任何个人信息关联，也不用它识别你的身份。脚本加载失败时页面只保留占位符，不影响其他功能。
 - 主题选择（自动/浅色/深色）保存在浏览器 localStorage，不上传。
 - 浅色/深色主题的壁纸随主题切换，选择只存在本地，不采集位置信息。
 

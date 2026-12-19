@@ -22,15 +22,14 @@ Platforms: Windows is the current target. macOS and Linux are planned, not shipp
 
 ## Settings
 
-Four tabs: General, Hotkeys, Recording, Viewfinder and Sounds.
+The settings window uses a grouped-card layout with four tabs: General, Hotkeys & Target, Picture & Sound, Viewfinder & Cues.
 
-- Output folder, autostart, memory trim after recording, cache cleanup, clipboard copy, save notification, automatic updates, manual update check.
-- Start/stop and pause hotkeys with modifier keys, countdown.
-- FPS, resolution, codec, bitrate, cursor, system audio, microphone.
-- Recording target: full screen, choose window/region, or reuse last choice.
-- Stop key behavior: press once to toggle, or hold to confirm (off by default).
-- Border thickness, sound style, sound test.
-- Changing the output folder or closing with unsaved edits asks for confirmation.
+- General: output folder, autostart, release idle memory after recording, clear temporary cache, copy the video path to the clipboard, save notification, install normal updates automatically, check for updates.
+- Hotkeys & Target: global hotkeys for start/stop and pause/resume with modifier keys, recording target (full screen, choose window or region, reuse last choice), countdown before start, hold-to-confirm stop key (off by default).
+- Picture & Sound: FPS, resolution, custom limit, video codec, cursor, bitrate, system audio, microphone, microphone device, sound style.
+- Viewfinder & Cues: show border and timecode, burn border/timecode into the video, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, preview follows the choice).
+- Every single-choice setting uses one dropdown that applies immediately. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview.
+- Changing the output folder or closing with unsaved edits opens a confirmation dialog.
 
 ## Numbers
 
