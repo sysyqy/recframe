@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Privacy policy — RECFrame QY</title>
+<title>Privacy policy — RECFrame</title>
 <link rel="stylesheet" href="./site-policy.css">
 </head>
 <body>
 <main>
-<a class="back" href="./">← RECFrame QY</a>
+<a class="back" href="./">← RECFrame</a>
 <h1>Privacy policy</h1>
-<p class="muted">RECFrame QY · Last updated 2026-12-19</p>
+<p class="muted">RECFrame · Last updated 2026-12-20</p>
 
 <h2>Application</h2>
-<p>RECFrame QY does not collect or upload personal data. It has no account system, telemetry, or usage analytics.</p>
+<p>RECFrame does not collect or upload personal data. It has no account system, telemetry, or usage analytics.</p>
 <ul>
-<li>Recorded videos are written only to the output folder selected by the user, with names of the form <code>RECFrame QY_YYYYMMDD_HHMMSS.mp4</code>.</li>
+<li>RECFrame is released under the Apache-2.0 license.</li>
+<li>Recorded videos are written only to the output folder selected by the user, as MP4 files named with the recording date and time.</li>
 <li>Settings are stored locally at <code>%LOCALAPPDATA%\RECFrame\settings.ini</code>.</li>
 <li>Logs are stored locally at <code>%LOCALAPPDATA%\RECFrame\logs</code>. They record startup, hotkeys, recording parameters, frame statistics, and errors; they do not record screen content, key contents, or clipboard history.</li>
 <li>The only network request is the update check: on startup and every 6 hours the app requests <code>https://github.com/sysyqy/recframe/releases/latest/download/update.json</code>. The request carries no local data. A new version is downloaded only after the user confirms, and is verified against the SHA-256 value in the manifest.</li>
@@ -24,8 +25,8 @@
 
 <h2>Website</h2>
 <ul>
-<li>The website loads no external fonts, analytics scripts, or advertising scripts, and sets no cookies.</li>
-<li>The page requests the GitHub API (<code>api.github.com</code>) to read the latest version and download links; GitHub receives the visitor's IP address and browser information as part of that request. Downloads are served directly by GitHub Releases.</li>
+<li>The website loads no external fonts or advertising scripts. It loads the Busuanzi visit-counter script (<code>busuanzi.ibruce.info</code>) to count site visits (UV / PV); that request exposes standard HTTP fields such as IP address and user-agent to Busuanzi's servers. No account or other personal information is collected by the website.</li>
+<li>The page requests the public GitHub Releases API (<code>api.github.com</code>) to sum the public <code>download_count</code> of <code>.exe</code> and <code>.zip</code> release assets; GitHub receives the visitor's IP address and browser information as part of that request. Downloads are served directly by GitHub Releases.</li>
 <li>Theme and language choices are stored in the browser's <code>localStorage</code> and are not uploaded.</li>
 </ul>
 
