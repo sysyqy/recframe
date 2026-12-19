@@ -4,8 +4,8 @@
 //! 完成裁剪/缩放并直接输出 NV12，再交给写入线程。静止补帧直接复用上一张已转换的纹理。
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::SyncSender;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use recframe_core::error::{Error, Result};
@@ -27,10 +27,11 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_COLOR_SPACE,
     D3D11_VIDEO_PROCESSOR_CONTENT_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_STREAM,
     D3D11_VPIV_DIMENSION_TEXTURE2D, D3D11_VPOV_DIMENSION_TEXTURE2D, ID3D11Device, ID3D11DeviceContext,
-    ID3D11Resource, ID3D11Texture2D, ID3D11VideoContext, ID3D11VideoDevice, ID3D11VideoProcessor,
-    ID3D11VideoProcessorEnumerator, ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView,
+    D3D11_VIDEO_USAGE_OPTIMAL_QUALITY, ID3D11Multithread, ID3D11Resource, ID3D11Texture2D, ID3D11VideoContext,
+    ID3D11VideoDevice, ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator, ID3D11VideoProcessorInputView,
+    ID3D11VideoProcessorOutputView,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
@@ -88,6 +89,9 @@ impl GraphicsDevice {
         .map_err(fail("创建 D3D11 设备"))?;
         let d3d = d3d.ok_or_else(|| Error::message("创建 D3D11 设备", "返回空设备"))?;
         let context = context.ok_or_else(|| Error::message("创建 D3D11 设备", "返回空上下文"))?;
+        if let Ok(mt) = d3d.cast::<ID3D11Multithread>() {
+            let _ = unsafe { mt.SetMultithreadProtected(true) };
+        }
         let dxgi: IDXGIDevice = d3d.cast().map_err(fail("查询 DXGI 设备"))?;
         let inspectable =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }.map_err(fail("创建 WinRT 图形设备"))?;
@@ -146,6 +150,19 @@ pub struct ItemInfo {
     pub source_rect: RECT,
 }
 
+pub(crate) fn clamp_source_rect(rect: RECT, src_w: u32, src_h: u32) -> Option<RECT> {
+    if src_w < 2 || src_h < 2 {
+        return None;
+    }
+    let max_w = src_w as i32;
+    let max_h = src_h as i32;
+    let left = rect.left.clamp(0, max_w - 1);
+    let top = rect.top.clamp(0, max_h - 1);
+    let right = rect.right.clamp(left + 1, max_w);
+    let bottom = rect.bottom.clamp(top + 1, max_h);
+    Some(RECT { left, top, right, bottom })
+}
+
 pub fn create_item(target: &ResolvedTarget) -> Result<ItemInfo> {
     let item = match target.kind {
         TargetKind::Window => {
@@ -163,16 +180,11 @@ pub fn create_item(target: &ResolvedTarget) -> Result<ItemInfo> {
     }
     let (frame_width, frame_height) = (size.Width as u32, size.Height as u32);
     let source_rect = match target.kind {
-        TargetKind::Monitor => RECT { left: 0, top: 0, right: size.Width, bottom: size.Height },
-        TargetKind::Window => RECT { left: 0, top: 0, right: size.Width, bottom: size.Height },
-        TargetKind::Region => {
-            let r = target.source_rect;
-            let left = r.left.clamp(0, size.Width);
-            let top = r.top.clamp(0, size.Height);
-            let right = r.right.clamp(left + 1, size.Width);
-            let bottom = r.bottom.clamp(top + 1, size.Height);
-            RECT { left, top, right, bottom }
+        TargetKind::Monitor | TargetKind::Window => {
+            RECT { left: 0, top: 0, right: size.Width, bottom: size.Height }
         }
+        TargetKind::Region => clamp_source_rect(target.source_rect, frame_width, frame_height)
+            .ok_or_else(|| Error::message("解析录制区域", "区域尺寸异常"))?,
     };
     Ok(ItemInfo { item, frame_width, frame_height, source_rect })
 }
@@ -185,16 +197,42 @@ pub struct FrameCounters {
     pub duplicated: u64,
 }
 
-/// 一帧画面的样本：带 D3D11 纹理、MF 媒体样本与可选视频处理器输出视图。
+unsafe fn com_ref_count<T: Interface>(obj: &T) -> u32 {
+    let raw = obj.as_raw();
+    let vtbl = *(raw as *const *const windows::core::IUnknown_Vtbl);
+    ((*vtbl).AddRef)(raw);
+    ((*vtbl).Release)(raw)
+}
+
+/// 一帧画面的样本：带 D3D11 纹理、MF 媒体缓冲与可选视频处理器输出视图。
 pub struct SampleTarget {
-    pub sample: IMFSample,
+    pub buffer: IMFMediaBuffer,
     pub texture: ID3D11Texture2D,
     pub output_view: Option<ID3D11VideoProcessorOutputView>,
+    base_buf_refs: u32,
+    base_tex_refs: u32,
 }
 
 // 同一时刻仅在一个线程（采集帧回调或写入线程）中访问，且 D3D11/MF 对象为 MTA 线程安全。
 unsafe impl Send for SampleTarget {}
 unsafe impl Sync for SampleTarget {}
+
+impl SampleTarget {
+    fn is_free(&self) -> bool {
+        unsafe {
+            com_ref_count(&self.buffer) <= self.base_buf_refs
+                && com_ref_count(&self.texture) <= self.base_tex_refs
+        }
+    }
+
+    pub fn make_sample(&self) -> Result<IMFSample> {
+        unsafe {
+            let sample = MFCreateSample().map_err(fail("创建画面样本"))?;
+            sample.AddBuffer(&self.buffer).map_err(fail("装填画面样本"))?;
+            Ok(sample)
+        }
+    }
+}
 
 /// 持有池中槽位的 RAII 句柄，销毁时自动归还纹理池。
 pub struct SampleSlot {
@@ -203,8 +241,8 @@ pub struct SampleSlot {
 }
 
 impl SampleSlot {
-    pub fn sample(&self) -> &IMFSample {
-        &self.target.as_ref().expect("slot target present").sample
+    pub fn make_sample(&self) -> Result<IMFSample> {
+        self.target.as_ref().expect("slot target present").make_sample()
     }
 
     pub fn target(&self) -> &SampleTarget {
@@ -239,6 +277,7 @@ pub struct SampleSource {
     pool: Arc<Mutex<VecDeque<SampleTarget>>>,
     allocated: usize,
     cached_output: Option<Threaded<ID3D11Texture2D>>,
+    last_processor_rect: Option<RECT>,
     pub nv12: bool,
     pub width: u32,
     pub height: u32,
@@ -295,6 +334,7 @@ impl SampleSource {
             pool: Arc::new(Mutex::new(VecDeque::with_capacity(POOL_SLOTS))),
             allocated: 0,
             cached_output: None,
+            last_processor_rect: None,
             nv12: false,
             width: output_width,
             height: output_height,
@@ -305,6 +345,7 @@ impl SampleSource {
             match source.init_processor(frame_width, frame_height, fps, true) {
                 Ok(proc_obj) => {
                     source.processor = Some(Threaded(proc_obj));
+                    source.last_processor_rect = Some(source_rect);
                     source.nv12 = true;
                     match source.allocate_one() {
                         Ok(probe) => {
@@ -321,6 +362,7 @@ impl SampleSource {
                         Err(err) => {
                             log::info(format!("NV12 样本探测不可用，回退 BGRA：{err}"));
                             source.processor = None;
+                            source.last_processor_rect = None;
                             source.nv12 = false;
                         }
                     }
@@ -334,6 +376,7 @@ impl SampleSource {
         if needs_scaling {
             let proc_obj = source.init_processor(frame_width, frame_height, fps, false)?;
             source.processor = Some(Threaded(proc_obj));
+            source.last_processor_rect = Some(source_rect);
             log::info(format!(
                 "画面缩放：{}×{} → {}×{}（裁剪 {}×{}）",
                 frame_width, frame_height, output_width, output_height, rect_width, rect_height
@@ -359,7 +402,7 @@ impl SampleSource {
                 OutputFrameRate: DXGI_RATIONAL { Numerator: fps.max(1), Denominator: 1 },
                 OutputWidth: self.width,
                 OutputHeight: self.height,
-                Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+                Usage: D3D11_VIDEO_USAGE_OPTIMAL_QUALITY,
             };
             let enumerator = self
                 .video_device
@@ -396,15 +439,22 @@ impl SampleSource {
                     self.nv12,
                 );
             }
+            self.last_processor_rect = Some(rect);
         }
         Ok(())
     }
 
-    /// 从固定池获取一个样本槽位；不足且未达上限时按需分配。
+    /// 从固定池获取一个空闲样本槽位；仍在被异步编码器持有时跳过或按需分配。
     pub fn acquire(&mut self) -> Result<SampleSlot> {
         if let Ok(mut queue) = self.pool.lock() {
-            if let Some(target) = queue.pop_front() {
-                return Ok(SampleSlot { target: Some(target), pool: self.pool.clone() });
+            let len = queue.len();
+            for _ in 0..len {
+                if let Some(target) = queue.pop_front() {
+                    if target.is_free() {
+                        return Ok(SampleSlot { target: Some(target), pool: self.pool.clone() });
+                    }
+                    queue.push_back(target);
+                }
             }
         }
         if self.allocated >= POOL_SLOTS {
@@ -463,9 +513,9 @@ impl SampleSource {
             let buffer_2d: IMF2DBuffer = buffer.cast().map_err(fail("查询二维缓冲"))?;
             let length = buffer_2d.GetContiguousLength().map_err(fail("读取缓冲长度"))?;
             buffer.SetCurrentLength(length).map_err(fail("设置画面缓冲长度"))?;
-            let sample = MFCreateSample().map_err(fail("创建画面样本"))?;
-            sample.AddBuffer(&buffer).map_err(fail("装填画面样本"))?;
-            Ok(SampleTarget { sample, texture, output_view })
+            let base_buf_refs = com_ref_count(&buffer);
+            let base_tex_refs = com_ref_count(&texture);
+            Ok(SampleTarget { buffer, texture, output_view, base_buf_refs, base_tex_refs })
         }
     }
 
@@ -474,12 +524,12 @@ impl SampleSource {
         unsafe {
             let mut src_desc: D3D11_TEXTURE2D_DESC = std::mem::zeroed();
             source.GetDesc(&mut src_desc);
-            let src_w = src_desc.Width;
-            let src_h = src_desc.Height;
-            let left = self.source_rect.left.clamp(0, src_w as i32);
-            let top = self.source_rect.top.clamp(0, src_h as i32);
-            let right = self.source_rect.right.clamp(left + 1, src_w as i32);
-            let bottom = self.source_rect.bottom.clamp(top + 1, src_h as i32);
+            let clamped = clamp_source_rect(self.source_rect, src_desc.Width, src_desc.Height)
+                .ok_or_else(|| Error::message("拷贝画面", "源纹理尺寸异常"))?;
+            let left = clamped.left;
+            let top = clamped.top;
+            let right = clamped.right;
+            let bottom = clamped.bottom;
             let rect_w = (right - left) as u32;
             let rect_h = (bottom - top) as u32;
             let src_resource: ID3D11Resource = source.cast().map_err(fail("转换源纹理"))?;
@@ -527,15 +577,17 @@ impl SampleSource {
                 let Some(input_view) = input_view else {
                     return Err(Error::message("创建视频输入视图", "返回空视图"));
                 };
-                let clamped = RECT { left, top, right, bottom };
-                processor_ctx(
-                    &self.video_context.0,
-                    &processor.0.processor,
-                    Some(clamped),
-                    self.width,
-                    self.height,
-                    self.nv12,
-                );
+                if self.last_processor_rect != Some(clamped) {
+                    processor_ctx(
+                        &self.video_context.0,
+                        &processor.0.processor,
+                        Some(clamped),
+                        self.width,
+                        self.height,
+                        self.nv12,
+                    );
+                    self.last_processor_rect = Some(clamped);
+                }
                 let mut stream = D3D11_VIDEO_PROCESSOR_STREAM::default();
                 stream.Enable = BOOL(1);
                 stream.OutputIndex = 0;
@@ -597,6 +649,8 @@ unsafe fn processor_ctx(
         context.VideoProcessorSetStreamColorSpace(processor, 0, &stream_cs);
         context.VideoProcessorSetOutputColorSpace(processor, &output_cs);
     }
+    // 禁用 GPU 驱动针对影视内容自动开启的降噪、边缘平滑与动态对比度处理，保持桌面文字锐利。
+    context.VideoProcessorSetStreamAutoProcessingMode(processor, 0, false);
 }
 
 pub fn create_item_for_monitor_compat(monitor: HMONITOR) -> Result<GraphicsCaptureItem> {
@@ -663,17 +717,21 @@ impl CaptureSession {
 pub struct FrameSink {
     inner: Mutex<FrameSinkInner>,
     closed: Arc<AtomicBool>,
+    ticker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 struct FrameSinkInner {
     source: SampleSource,
-    sender: SyncSender<Msg>,
+    sender: Sender<Msg>,
+    in_flight: Arc<AtomicUsize>,
+    max_in_flight: usize,
     paused: Arc<AtomicBool>,
     use_arrival_time: bool,
     checked_clock: bool,
     counters: FrameCounters,
     min_interval: i64,
     last_time: Option<i64>,
+    last_real_frame: Option<i64>,
     last_texture: Option<ID3D11Texture2D>,
 }
 
@@ -681,7 +739,9 @@ impl FrameSink {
     pub fn new(
         _context: ID3D11DeviceContext,
         source: SampleSource,
-        sender: SyncSender<Msg>,
+        sender: Sender<Msg>,
+        in_flight: Arc<AtomicUsize>,
+        max_in_flight: usize,
         paused: Arc<AtomicBool>,
         fps: u32,
     ) -> Arc<Self> {
@@ -692,18 +752,22 @@ impl FrameSink {
             inner: Mutex::new(FrameSinkInner {
                 source,
                 sender,
+                in_flight,
+                max_in_flight,
                 paused,
                 use_arrival_time: false,
                 checked_clock: false,
                 counters: FrameCounters::default(),
                 min_interval,
                 last_time: None,
+                last_real_frame: None,
                 last_texture: None,
             }),
             closed: closed.clone(),
+            ticker: Mutex::new(None),
         });
         let weak = Arc::downgrade(&sink);
-        let _ = std::thread::Builder::new().name("recframe-ticker".to_string()).spawn(move || {
+        if let Ok(handle) = std::thread::Builder::new().name("recframe-ticker".to_string()).spawn(move || {
             while !closed.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
                 if closed.load(Ordering::Relaxed) {
@@ -720,12 +784,21 @@ impl FrameSink {
                     }
                 }
             }
-        });
+        }) {
+            if let Ok(mut guard) = sink.ticker.lock() {
+                *guard = Some(handle);
+            }
+        }
         sink
     }
 
     pub fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
+        if let Ok(mut guard) = self.ticker.lock() {
+            if let Some(handle) = guard.take() {
+                let _ = handle.join();
+            }
+        }
     }
 
     pub fn counters(&self) -> FrameCounters {
@@ -781,6 +854,10 @@ impl FrameSinkInner {
             Some(last) if time <= last => last + self.min_interval / 2,
             _ => time,
         };
+        if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
+            self.counters.dropped += 1;
+            return Ok(());
+        }
         let slot = match self.source.acquire() {
             Ok(slot) => slot,
             Err(_) => {
@@ -789,12 +866,15 @@ impl FrameSinkInner {
             }
         };
         self.source.copy_frame(slot.target(), &texture)?;
-        if self.sender.try_send(Msg::Video(Threaded(slot), time)).is_err() {
+        self.in_flight.fetch_add(1, Ordering::Relaxed);
+        if self.sender.send(Msg::Video(Threaded(slot), time)).is_err() {
+            self.in_flight.fetch_sub(1, Ordering::Relaxed);
             self.counters.dropped += 1;
             return Ok(());
         }
         self.counters.frames += 1;
         self.last_time = Some(time);
+        self.last_real_frame = Some(time);
         Ok(())
     }
 
@@ -805,10 +885,26 @@ impl FrameSinkInner {
         let Some(last) = self.last_time else { return Ok(()) };
         let Some(texture) = self.last_texture.clone() else { return Ok(()) };
         let wall = qpc_to_100ns(qpc_now());
-        if wall - last < self.min_interval {
+        // 智能 VFR 节拍：画面超过 250ms 无真实变化时降为 5 FPS 保活心跳，大幅减少重复帧体积与编码负载。
+        const STATIC_AFTER: i64 = 2_500_000;
+        const STATIC_INTERVAL: i64 = 2_000_000;
+        let is_static = self
+            .last_real_frame
+            .map(|real| wall - real >= STATIC_AFTER)
+            .unwrap_or(false);
+        let interval = if is_static {
+            self.min_interval.max(STATIC_INTERVAL)
+        } else {
+            self.min_interval
+        };
+        if wall - last < interval {
             return Ok(());
         }
-        let time = if wall - last > self.min_interval * 2 { wall } else { last + self.min_interval };
+        let time = if wall - last > interval * 2 { wall } else { last + interval };
+        if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
+            self.counters.dropped += 1;
+            return Ok(());
+        }
         let slot = match self.source.acquire() {
             Ok(slot) => slot,
             Err(_) => {
@@ -819,12 +915,27 @@ impl FrameSinkInner {
         if !self.source.copy_cached(slot.target())? {
             self.source.copy_frame(slot.target(), &texture)?;
         }
-        if self.sender.try_send(Msg::Video(Threaded(slot), time)).is_err() {
+        self.in_flight.fetch_add(1, Ordering::Relaxed);
+        if self.sender.send(Msg::Video(Threaded(slot), time)).is_err() {
+            self.in_flight.fetch_sub(1, Ordering::Relaxed);
             self.counters.dropped += 1;
             return Ok(());
         }
         self.counters.duplicated += 1;
         self.last_time = Some(time);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_source_rect_handles_shrink_and_bounds() {
+        assert_eq!(clamp_source_rect(RECT { left: 10, top: 20, right: 200, bottom: 120 }, 1920, 1080), Some(RECT { left: 10, top: 20, right: 200, bottom: 120 }));
+        assert_eq!(clamp_source_rect(RECT { left: 500, top: 500, right: 800, bottom: 700 }, 200, 100), Some(RECT { left: 199, top: 99, right: 200, bottom: 100 }));
+        assert_eq!(clamp_source_rect(RECT { left: -10, top: -5, right: 0, bottom: 0 }, 100, 100), Some(RECT { left: 0, top: 0, right: 1, bottom: 1 }));
+        assert_eq!(clamp_source_rect(RECT { left: 0, top: 0, right: 1, bottom: 1 }, 1, 100), None);
     }
 }

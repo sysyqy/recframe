@@ -21,9 +21,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetSystemMetrics, PeekMessageW, RegisterClassExW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, PeekMessageW, RegisterClassExW,
     SetWindowDisplayAffinity, ShowWindow, SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, MSG,
-    PM_REMOVE, SM_YVIRTUALSCREEN, SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
+    PM_REMOVE, SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
     WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
@@ -32,7 +32,7 @@ use crate::ui;
 
 const OVERLAY_CLASS: &str = "RecFrameOverlay";
 
-const REC_COLOR: (u8, u8, u8) = (232, 54, 62);
+const REC_COLOR: (u8, u8, u8) = (242, 53, 60);
 const PAUSE_COLOR: (u8, u8, u8) = ui::PAUSE;
 const COUNT_COLOR: (u8, u8, u8) = ui::COUNT;
 
@@ -118,8 +118,8 @@ impl Gdi {
     pub(crate) unsafe fn new(scale: f32) -> Option<Self> {
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
-        let width = (1200.0 * scale).round() as i32;
-        let height = (96.0 * scale).round() as i32;
+        let width = (280.0 * scale).round() as i32;
+        let height = (48.0 * scale).round() as i32;
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -433,54 +433,113 @@ fn draw_text(
     }
 }
 
-fn present(hwnd: HWND, dst_x: i32, dst_y: i32, canvas: &Canvas) {
-    if canvas.width <= 0 || canvas.height <= 0 {
-        return;
-    }
-    unsafe {
-        let screen = GetDC(None);
-        let dc = CreateCompatibleDC(Some(screen));
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: canvas.width,
-                biHeight: -canvas.height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let Ok(bitmap) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
-            let _ = DeleteDC(dc);
-            ReleaseDC(None, screen);
-            return;
-        };
-        if !bits.is_null() {
-            std::ptr::copy_nonoverlapping(canvas.pixels.as_ptr(), bits as *mut u32, canvas.pixels.len());
+struct LayeredSurface {
+    dc: HDC,
+    bitmap: HGDIOBJ,
+    old: HGDIOBJ,
+    bits: *mut u32,
+    width: i32,
+    height: i32,
+}
+
+impl LayeredSurface {
+    fn new() -> Self {
+        Self {
+            dc: HDC::default(),
+            bitmap: HGDIOBJ::default(),
+            old: HGDIOBJ::default(),
+            bits: std::ptr::null_mut(),
+            width: 0,
+            height: 0,
         }
-        let old = SelectObject(dc, HGDIOBJ(bitmap.0));
-        let dst = POINT { x: dst_x, y: dst_y };
-        let size = SIZE { cx: canvas.width, cy: canvas.height };
-        let src = POINT { x: 0, y: 0 };
-        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
-        let _ = UpdateLayeredWindow(
-            hwnd,
-            Some(screen),
-            Some(&dst),
-            Some(&size),
-            Some(dc),
-            Some(&src),
-            COLORREF(0),
-            Some(&blend),
-            ULW_ALPHA,
-        );
-        SelectObject(dc, old);
-        let _ = DeleteObject(HGDIOBJ(bitmap.0));
-        let _ = DeleteDC(dc);
-        ReleaseDC(None, screen);
+    }
+
+    unsafe fn release_bitmap(&mut self) {
+        if !self.dc.0.is_null() && !self.bitmap.0.is_null() {
+            SelectObject(self.dc, self.old);
+            let _ = DeleteObject(self.bitmap);
+            self.bitmap = HGDIOBJ::default();
+            self.old = HGDIOBJ::default();
+            self.bits = std::ptr::null_mut();
+        }
+    }
+
+    unsafe fn ensure(&mut self, screen: HDC, width: i32, height: i32) -> bool {
+        if self.dc.0.is_null() {
+            self.dc = CreateCompatibleDC(Some(screen));
+            if self.dc.0.is_null() {
+                return false;
+            }
+        }
+        if self.width != width || self.height != height || self.bits.is_null() {
+            self.release_bitmap();
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width,
+                    biHeight: -height,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let Ok(bitmap) = CreateDIBSection(Some(self.dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                return false;
+            };
+            if bits.is_null() {
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+                return false;
+            }
+            self.old = SelectObject(self.dc, HGDIOBJ(bitmap.0));
+            self.bitmap = HGDIOBJ(bitmap.0);
+            self.bits = bits as *mut u32;
+            self.width = width;
+            self.height = height;
+        }
+        true
+    }
+
+    fn present(&mut self, hwnd: HWND, dst_x: i32, dst_y: i32, canvas: &Canvas) {
+        if canvas.width <= 0 || canvas.height <= 0 {
+            return;
+        }
+        unsafe {
+            let screen = GetDC(None);
+            if self.ensure(screen, canvas.width, canvas.height) {
+                std::ptr::copy_nonoverlapping(canvas.pixels.as_ptr(), self.bits, canvas.pixels.len());
+                let dst = POINT { x: dst_x, y: dst_y };
+                let size = SIZE { cx: canvas.width, cy: canvas.height };
+                let src = POINT { x: 0, y: 0 };
+                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
+                let _ = UpdateLayeredWindow(
+                    hwnd,
+                    Some(screen),
+                    Some(&dst),
+                    Some(&size),
+                    Some(self.dc),
+                    Some(&src),
+                    COLORREF(0),
+                    Some(&blend),
+                    ULW_ALPHA,
+                );
+            }
+            ReleaseDC(None, screen);
+        }
+    }
+}
+
+impl Drop for LayeredSurface {
+    fn drop(&mut self) {
+        unsafe {
+            self.release_bitmap();
+            if !self.dc.0.is_null() {
+                let _ = DeleteDC(self.dc);
+                self.dc = HDC::default();
+            }
+        }
     }
 }
 
@@ -602,6 +661,8 @@ fn run(rx: Receiver<OverlayCommand>) {
     let mut visual: Option<Visual> = None;
     let mut border_canvas = Canvas::new(1, 1);
     let mut bar_canvas = Canvas::new(1, 1);
+    let mut border_surface = LayeredSurface::new();
+    let mut bar_surface = LayeredSurface::new();
     let mut gdi: Option<Gdi> = None;
     let mut last_border_alpha = f32::NAN;
     let mut last_border_color = (0u8, 0u8, 0u8);
@@ -621,6 +682,7 @@ fn run(rx: Receiver<OverlayCommand>) {
         ) {
             break;
         }
+        let mut wait_ms = 16u64;
         loop {
             if visual.is_none() {
                 break;
@@ -632,7 +694,7 @@ fn run(rx: Receiver<OverlayCommand>) {
                     DispatchMessageW(&pump);
                 }
             }
-            match rx.recv_timeout(Duration::from_millis(16)) {
+            match rx.recv_timeout(Duration::from_millis(wait_ms)) {
                 Ok(command) => {
                     if !handle_command(
                         command,
@@ -653,7 +715,7 @@ fn run(rx: Receiver<OverlayCommand>) {
             }
             let Some(state) = visual.as_mut() else { break };
             let now = Instant::now();
-            let dt = now.saturating_duration_since(state.last_tick).min(Duration::from_millis(100));
+            let dt = now.saturating_duration_since(state.last_tick).min(Duration::from_millis(200));
             state.last_tick = now;
             state.tick(dt);
 
@@ -686,7 +748,7 @@ fn run(rx: Receiver<OverlayCommand>) {
             if state.border_ok && state.spec.rect.right > state.spec.rect.left {
                 if changed || border_canvas.width <= 1 {
                     render_border(&mut border_canvas, &state.spec.rect, color, alpha, scale);
-                    present(w.border, state.spec.rect.left, state.spec.rect.top, &border_canvas);
+                    border_surface.present(w.border, state.spec.rect.left, state.spec.rect.top, &border_canvas);
                     last_border_alpha = alpha;
                     last_border_color = color;
                 }
@@ -699,10 +761,18 @@ fn run(rx: Receiver<OverlayCommand>) {
                 if need_redraw {
                     render_bar(&mut bar_canvas, gdi_ref, state, scale, alpha, color);
                     let (bar_x, bar_y) = bar_position(&state.spec, bar_canvas.width, bar_canvas.height, scale);
-                    present(w.bar, bar_x, bar_y, &bar_canvas);
+                    bar_surface.present(w.bar, bar_x, bar_y, &bar_canvas);
                     state.last_second = second;
                 }
             }
+
+            wait_ms = if changed || state.exiting {
+                16
+            } else if matches!(state.mode, OverlayMode::Recording) && state.animated {
+                75
+            } else {
+                150
+            };
         }
     }
 }
@@ -835,16 +905,15 @@ fn render_border(canvas: &mut Canvas, rect: &RECT, color: (u8, u8, u8), alpha: f
     canvas.resize(w, h);
     canvas.clear();
     let s = scale.max(1.0);
-    let inset = 1.5 * s;
-    let radius = 10.0 * s;
+    let inset = 1.2 * s;
+    let radius = 4.0 * s;
     let bw = (w as f32 - 2.0 * inset).max(4.0);
     let bh = (h as f32 - 2.0 * inset).max(4.0);
 
-    // 柔和暗色外衬 + 克制细红框 + 索尼监看风格圆角加粗取景角标
-    stroke_round_rect(canvas, inset - 0.8 * s, inset - 0.8 * s, bw + 1.6 * s, bh + 1.6 * s, radius + 0.8 * s, 1.0 * s, (18, 20, 24), 0.36 * alpha);
-    stroke_round_rect(canvas, inset, inset, bw, bh, radius, 1.6 * s, color, 0.44 * alpha);
-    let arm = (26.0 * s).min(bw * 0.28).min(bh * 0.28);
-    stroke_corner_brackets(canvas, inset, inset, bw, bh, radius, 3.6 * s, arm, color, 0.98 * alpha);
+    // 极简电影机取景框：锐利贴边细红框 + 精致四角 L 形取景角标，去除杂乱外衬。
+    stroke_round_rect(canvas, inset, inset, bw, bh, radius, 1.6 * s, color, 0.72 * alpha);
+    let arm = (22.0 * s).min(bw * 0.25).min(bh * 0.25);
+    stroke_corner_brackets(canvas, inset, inset, bw, bh, radius, 3.0 * s, arm, color, 0.98 * alpha);
 }
 
 pub(crate) fn render_bar(
@@ -856,67 +925,26 @@ pub(crate) fn render_bar(
     color: (u8, u8, u8),
 ) {
     let s = scale.max(1.0);
-    let (status, key1, action1, key2, action2) = match state.mode {
-        OverlayMode::Recording => (
-            "REC".to_string(),
-            state.spec.start_stop.clone(),
-            "结束".to_string(),
-            state.spec.pause_resume.clone(),
-            "暂停".to_string(),
-        ),
-        OverlayMode::Paused => (
-            "已暂停".to_string(),
-            state.spec.pause_resume.clone(),
-            "继续".to_string(),
-            state.spec.start_stop.clone(),
-            "结束".to_string(),
-        ),
-        OverlayMode::Countdown(seconds) => (
-            "倒计时".to_string(),
-            format!("{seconds}s"),
-            "后开始".to_string(),
-            state.spec.start_stop.clone(),
-            "取消".to_string(),
-        ),
+    let (label, value) = match state.mode {
+        OverlayMode::Recording => ("REC", format_clock(state.elapsed)),
+        OverlayMode::Paused => ("PAUSED", format_clock(state.elapsed)),
+        OverlayMode::Countdown(seconds) => ("REC IN", format!("{seconds}")),
     };
-    let clock = format_clock(state.elapsed);
-    let show_clock = !matches!(state.mode, OverlayMode::Countdown(_));
 
-    let pad = (14.0 * s).round() as i32;
-    let gap = (9.0 * s).round() as i32;
-    let dot = (8.0 * s).round() as i32;
-    let cap_px = (7.0 * s).round() as i32;
-    let cap_gap = (5.0 * s).round() as i32;
+    let pad = (10.0 * s).round() as i32;
+    let gap = (6.0 * s).round() as i32;
+    let dot = (7.0 * s).round() as i32;
 
-    let (status_w, status_h) = gdi.measure(gdi.font_bold, &status);
-    let (clock_w, clock_h) = if show_clock { gdi.measure(gdi.font_mono, &clock) } else { (0, 0) };
-    let (k1_w, k1_h) = gdi.measure(gdi.font_hint, &key1);
-    let (a1_w, a1_h) = gdi.measure(gdi.font_hint, &action1);
-    let (k2_w, k2_h) = gdi.measure(gdi.font_hint, &key2);
-    let (a2_w, a2_h) = gdi.measure(gdi.font_hint, &action2);
-
-    let div_gap = (10.0 * s).round() as i32;
-    let div_w = 1 + div_gap * 2;
-    let height = (36.0 * s).round() as i32;
-    let width = pad
-        + dot
-        + gap
-        + status_w
-        + if show_clock { div_w + clock_w } else { 0 }
-        + div_w
-        + (k1_w + cap_px * 2)
-        + cap_gap
-        + a1_w
-        + (10.0 * s).round() as i32
-        + (k2_w + cap_px * 2)
-        + cap_gap
-        + a2_w
-        + pad;
+    let (label_w, label_h) = gdi.measure(gdi.font_bold, label);
+    let (val_w, val_h) = gdi.measure(gdi.font_mono, &value);
+    let div_gap = (7.0 * s).round() as i32;
+    let height = (24.0 * s).round() as i32;
+    let width = pad + dot + gap + label_w + div_gap + 1 + div_gap + val_w + pad;
 
     canvas.resize(width, height);
     canvas.clear();
 
-    fill_round_rect(canvas, 0.0, 0.0, width as f32, height as f32, height as f32 * 0.5, (22, 24, 28), 0.90 * alpha);
+    fill_round_rect(canvas, 0.0, 0.0, width as f32, height as f32, height as f32 * 0.5, (14, 16, 20), 0.88 * alpha);
     stroke_round_rect(
         canvas,
         0.5,
@@ -926,26 +954,16 @@ pub(crate) fn render_bar(
         height as f32 * 0.5 - 0.5,
         1.0 * s,
         (255, 255, 255),
-        0.14 * alpha,
+        0.16 * alpha,
     );
 
     let cy = height as f32 * 0.5;
     let dot_alpha = if matches!(state.mode, OverlayMode::Recording) && state.animated {
-        let t = (state.elapsed.as_secs_f32() * 1.4).sin() * 0.5 + 0.5;
-        0.58 + 0.42 * t
+        let t = (state.elapsed.as_secs_f32() * 1.6).sin() * 0.5 + 0.5;
+        0.48 + 0.52 * t
     } else {
         1.0
     };
-    fill_round_rect(
-        canvas,
-        pad as f32 - 2.5 * s,
-        cy - dot as f32 * 0.5 - 2.5 * s,
-        dot as f32 + 5.0 * s,
-        dot as f32 + 5.0 * s,
-        (dot as f32 + 5.0 * s) * 0.5,
-        color,
-        0.24 * alpha * dot_alpha,
-    );
     fill_round_rect(
         canvas,
         pad as f32,
@@ -958,52 +976,23 @@ pub(crate) fn render_bar(
     );
 
     let mut x = pad + dot + gap;
-    draw_text(canvas, gdi, gdi.font_bold, &status, x, (height - status_h) / 2, (247, 244, 238), alpha);
-    x += status_w;
-
-    let div_h = (14.0 * s).round() as i32;
-    let div_y = (height - div_h) / 2;
-
-    if show_clock {
-        x += div_gap;
-        fill_rect(canvas, x, div_y, 1, div_h, (255, 255, 255), 0.16 * alpha);
-        x += 1 + div_gap;
-        draw_text(canvas, gdi, gdi.font_mono, &clock, x, (height - clock_h) / 2, (247, 244, 238), alpha);
-        x += clock_w;
-    }
-
-    x += div_gap;
-    fill_rect(canvas, x, div_y, 1, div_h, (255, 255, 255), 0.16 * alpha);
+    draw_text(canvas, gdi, gdi.font_bold, label, x, (height - label_h) / 2, (250, 250, 252), alpha);
+    x += label_w + div_gap;
+    let div_h = (11.0 * s).round() as i32;
+    fill_rect(canvas, x, (height - div_h) / 2, 1, div_h, (255, 255, 255), 0.18 * alpha);
     x += 1 + div_gap;
-
-    let cap_h = (20.0 * s).round() as i32;
-    let cap_y = (height - cap_h) / 2;
-
-    let k1_box = k1_w + cap_px * 2;
-    fill_round_rect(canvas, x as f32, cap_y as f32, k1_box as f32, cap_h as f32, 5.0 * s, (255, 255, 255), 0.12 * alpha);
-    draw_text(canvas, gdi, gdi.font_hint, &key1, x + cap_px, (height - k1_h) / 2, (245, 243, 239), 0.94 * alpha);
-    x += k1_box + cap_gap;
-    draw_text(canvas, gdi, gdi.font_hint, &action1, x, (height - a1_h) / 2, (206, 203, 196), 0.88 * alpha);
-    x += a1_w + (10.0 * s).round() as i32;
-
-    let k2_box = k2_w + cap_px * 2;
-    fill_round_rect(canvas, x as f32, cap_y as f32, k2_box as f32, cap_h as f32, 5.0 * s, (255, 255, 255), 0.12 * alpha);
-    draw_text(canvas, gdi, gdi.font_hint, &key2, x + cap_px, (height - k2_h) / 2, (245, 243, 239), 0.94 * alpha);
-    x += k2_box + cap_gap;
-    draw_text(canvas, gdi, gdi.font_hint, &action2, x, (height - a2_h) / 2, (206, 203, 196), 0.88 * alpha);
+    draw_text(canvas, gdi, gdi.font_mono, &value, x, (height - val_h) / 2, (250, 250, 252), 0.96 * alpha);
 }
 
 fn bar_position(spec: &ShowSpec, bar_w: i32, bar_h: i32, scale: f32) -> (i32, i32) {
-    let margin = (14.0 * scale).round() as i32;
+    let inset = (14.0 * scale).round() as i32;
     let rect_w = spec.rect.right - spec.rect.left;
-    let vs_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
-    let x = spec.rect.left + ((rect_w - bar_w) / 2).max(4);
-    let above_y = spec.rect.top - bar_h - (8.0 * scale).round() as i32;
-    let y = if above_y >= vs_top + 4 {
-        above_y
+    let x = if rect_w > bar_w + inset * 2 {
+        spec.rect.right - bar_w - inset
     } else {
-        (spec.rect.top + margin).min((spec.rect.bottom - bar_h - 4).max(spec.rect.top + 4))
+        spec.rect.left + ((rect_w - bar_w) / 2).max(4)
     };
+    let y = (spec.rect.top + inset).min((spec.rect.bottom - bar_h - 4).max(spec.rect.top + 4));
     (x, y)
 }
 

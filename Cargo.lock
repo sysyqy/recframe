@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "recframe"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "recframe-core",
  "recframe-platform-windows",
@@ -176,14 +176,14 @@ dependencies = [
 
 [[package]]
 name = "recframe-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "recframe-platform-windows"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "recframe-core",

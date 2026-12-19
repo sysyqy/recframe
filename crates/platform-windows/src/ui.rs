@@ -25,35 +25,35 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::win::wide;
 
 // ---------------------------------------------------------------------------
-// 色彩令牌（与 web/styles.css 暖纸阅读色阶保持一致）
+// 色彩令牌（中性现代工业冷白/浅灰阶，高对比利落无冗余）
 // ---------------------------------------------------------------------------
 
-pub const CANVAS: (u8, u8, u8) = (243, 240, 234);
-pub const SIDEBAR: (u8, u8, u8) = (236, 232, 223);
-pub const CARD: (u8, u8, u8) = (251, 249, 245);
-pub const CARD_ALT: (u8, u8, u8) = (247, 244, 238);
+pub const CANVAS: (u8, u8, u8) = (245, 246, 248);
+pub const SIDEBAR: (u8, u8, u8) = (237, 239, 243);
+pub const CARD: (u8, u8, u8) = (255, 255, 255);
+pub const CARD_ALT: (u8, u8, u8) = (248, 249, 251);
 pub const INPUT: (u8, u8, u8) = (255, 255, 255);
-pub const INPUT_DISABLED: (u8, u8, u8) = (241, 238, 231);
-pub const BORDER: (u8, u8, u8) = (221, 216, 206);
-pub const BORDER_STRONG: (u8, u8, u8) = (196, 190, 179);
-pub const DIVIDER: (u8, u8, u8) = (233, 229, 221);
-pub const HOVER: (u8, u8, u8) = (228, 223, 214);
-pub const SELECTED_BG: (u8, u8, u8) = (228, 236, 243);
-pub const INK: (u8, u8, u8) = (29, 29, 31);
-pub const INK_MUTED: (u8, u8, u8) = (74, 74, 79);
-pub const INK_SUB: (u8, u8, u8) = (115, 112, 106);
-pub const INK_DISABLED: (u8, u8, u8) = (158, 154, 146);
-pub const ACCENT: (u8, u8, u8) = (49, 95, 140);
-pub const ACCENT_DEEP: (u8, u8, u8) = (35, 76, 117);
-pub const PRIMARY_BG: (u8, u8, u8) = (29, 29, 31);
-pub const PRIMARY_HOVER: (u8, u8, u8) = (50, 50, 54);
-pub const PRIMARY_PRESSED: (u8, u8, u8) = (16, 16, 18);
-pub const PRIMARY_TEXT: (u8, u8, u8) = (251, 249, 245);
-pub const TOGGLE_OFF: (u8, u8, u8) = (211, 205, 194);
-pub const REC: (u8, u8, u8) = (229, 72, 77);
-pub const REC_BRAND: (u8, u8, u8) = (196, 85, 63);
+pub const INPUT_DISABLED: (u8, u8, u8) = (242, 244, 247);
+pub const BORDER: (u8, u8, u8) = (226, 230, 237);
+pub const BORDER_STRONG: (u8, u8, u8) = (203, 210, 221);
+pub const DIVIDER: (u8, u8, u8) = (234, 237, 242);
+pub const HOVER: (u8, u8, u8) = (229, 233, 240);
+pub const SELECTED_BG: (u8, u8, u8) = (235, 242, 255);
+pub const INK: (u8, u8, u8) = (17, 19, 24);
+pub const INK_MUTED: (u8, u8, u8) = (55, 65, 81);
+pub const INK_SUB: (u8, u8, u8) = (100, 110, 126);
+pub const INK_DISABLED: (u8, u8, u8) = (156, 163, 175);
+pub const ACCENT: (u8, u8, u8) = (37, 99, 235);
+pub const ACCENT_DEEP: (u8, u8, u8) = (29, 78, 216);
+pub const PRIMARY_BG: (u8, u8, u8) = (17, 19, 24);
+pub const PRIMARY_HOVER: (u8, u8, u8) = (38, 42, 52);
+pub const PRIMARY_PRESSED: (u8, u8, u8) = (9, 10, 13);
+pub const PRIMARY_TEXT: (u8, u8, u8) = (255, 255, 255);
+pub const TOGGLE_OFF: (u8, u8, u8) = (209, 215, 224);
+pub const REC: (u8, u8, u8) = (242, 53, 60);
+pub const REC_BRAND: (u8, u8, u8) = (229, 57, 53);
 pub const PAUSE: (u8, u8, u8) = (217, 142, 43);
-pub const COUNT: (u8, u8, u8) = (63, 125, 190);
+pub const COUNT: (u8, u8, u8) = (37, 99, 235);
 
 pub const fn colorref(c: (u8, u8, u8)) -> COLORREF {
     COLORREF(((c.2 as u32) << 16) | ((c.1 as u32) << 8) | (c.0 as u32))
@@ -150,7 +150,7 @@ pub fn apply_window_chrome(hwnd: HWND) {
             &text as *const COLORREF as *const c_void,
             std::mem::size_of::<COLORREF>() as u32,
         );
-        let border = colorref((210, 204, 194));
+        let border = colorref((215, 220, 228));
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR,
@@ -997,7 +997,7 @@ pub fn draw_button(
             let bg = if active {
                 CARD
             } else if pressed {
-                (219, 214, 204)
+                (218, 223, 232)
             } else if hovered {
                 HOVER
             } else {
@@ -1052,11 +1052,11 @@ pub fn draw_toggle(
     let tr = track_h * 0.5;
 
     let track_color = if disabled {
-        if checked { (173, 191, 209) } else { (225, 221, 213) }
+        if checked { (167, 194, 245) } else { (226, 230, 237) }
     } else if checked {
         if hovered { ACCENT_DEEP } else { ACCENT }
     } else if hovered {
-        (194, 188, 177)
+        (190, 198, 210)
     } else {
         TOGGLE_OFF
     };
@@ -1069,8 +1069,8 @@ pub fn draw_toggle(
     let knob_r = 8.0 * s;
     let knob_cx = if checked { tx + track_w - 3.0 * s - knob_r } else { tx + 3.0 * s + knob_r };
     let knob_cy = ty + track_h * 0.5;
-    let knob_color = if disabled { (246, 244, 240) } else { INPUT };
-    canvas.surface.fill_circle(knob_cx, knob_cy + 0.6 * s, knob_r + 0.4 * s, (120, 115, 108), 0.14);
+    let knob_color = if disabled { (248, 250, 252) } else { INPUT };
+    canvas.surface.fill_circle(knob_cx, knob_cy + 0.6 * s, knob_r + 0.4 * s, (100, 110, 126), 0.16);
     canvas.surface.fill_circle(knob_cx, knob_cy, knob_r, knob_color, 1.0);
 
     canvas.flush_pixels();

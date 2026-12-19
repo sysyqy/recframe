@@ -6,10 +6,11 @@ use std::sync::{Mutex, Once};
 
 use recframe_core::error::{Error, Result};
 use recframe_core::log;
+use recframe_core::settings::VideoCodec;
 use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Variant::{VARIANT, VT_UI4};
+use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_UI4};
 
 use crate::win::{fail, wide_path, win_error, Threaded};
 
@@ -49,6 +50,7 @@ impl AacBitrate {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct WriterConfig {
+    codec: VideoCodec,
     hardware: bool,
     high_profile: bool,
     audio: Option<AacBitrate>,
@@ -56,20 +58,40 @@ struct WriterConfig {
 
 static PREFERRED: Mutex<Option<WriterConfig>> = Mutex::new(None);
 
-fn candidate_configs(with_audio: bool) -> Vec<WriterConfig> {
+fn candidate_configs(codec: VideoCodec, with_audio: bool) -> Vec<WriterConfig> {
     let mut list = Vec::new();
+    let codecs: &[VideoCodec] = match codec {
+        VideoCodec::Hevc => &[VideoCodec::Hevc, VideoCodec::H264],
+        VideoCodec::H264 => &[VideoCodec::H264],
+    };
     if with_audio {
-        for hardware in [true, false] {
-            for high_profile in [true, false] {
-                for audio in [Some(AacBitrate::High), Some(AacBitrate::Standard), Some(AacBitrate::Low)] {
-                    list.push(WriterConfig { hardware, high_profile, audio });
+        for &c in codecs {
+            for hardware in [true, false] {
+                if c == VideoCodec::Hevc && !hardware {
+                    continue;
+                }
+                for high_profile in [true, false] {
+                    if c == VideoCodec::Hevc && !high_profile {
+                        continue;
+                    }
+                    for audio in [Some(AacBitrate::High), Some(AacBitrate::Standard), Some(AacBitrate::Low)] {
+                        list.push(WriterConfig { codec: c, hardware, high_profile, audio });
+                    }
                 }
             }
         }
     }
-    for hardware in [true, false] {
-        for high_profile in [true, false] {
-            list.push(WriterConfig { hardware, high_profile, audio: None });
+    for &c in codecs {
+        for hardware in [true, false] {
+            if c == VideoCodec::Hevc && !hardware {
+                continue;
+            }
+            for high_profile in [true, false] {
+                if c == VideoCodec::Hevc && !high_profile {
+                    continue;
+                }
+                list.push(WriterConfig { codec: c, hardware, high_profile, audio: None });
+            }
         }
     }
     list
@@ -81,6 +103,8 @@ pub struct EncoderRequest {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    pub codec: VideoCodec,
+    pub quality_vbr: bool,
     pub bitrate_bps: u32,
     pub input_nv12: bool,
     pub audio: bool,
@@ -91,6 +115,11 @@ pub struct Encoder {
     video_stream: u32,
     audio_stream: Option<u32>,
     frame_duration: i64,
+}
+
+/// 后台预热 Media Foundation，降低首次按下录屏热键时的 DLL 加载延迟。
+pub fn warmup_mf() {
+    let _ = mf_startup();
 }
 
 fn mf_startup() -> Result<()> {
@@ -110,9 +139,9 @@ fn mf_startup() -> Result<()> {
 impl Encoder {
     pub fn create(request: EncoderRequest) -> Result<Self> {
         mf_startup()?;
-        let mut candidates = candidate_configs(request.audio);
+        let mut candidates = candidate_configs(request.codec, request.audio);
         let preferred = PREFERRED.lock().ok().and_then(|guard| *guard);
-        if let Some(config) = preferred.filter(|config| request.audio || config.audio.is_none()) {
+        if let Some(config) = preferred.filter(|config| config.codec == request.codec && (request.audio || config.audio.is_none())) {
             candidates.retain(|item| *item != config);
             candidates.insert(0, config);
         }
@@ -124,22 +153,31 @@ impl Encoder {
                     if let Ok(mut guard) = PREFERRED.lock() {
                         *guard = Some(config);
                     }
+                    let codec_label = match config.codec {
+                        VideoCodec::Hevc => "H.265/HEVC",
+                        VideoCodec::H264 => if config.high_profile { "H.264 High" } else { "H.264 Main" },
+                    };
+                    let rate_label = if request.quality_vbr {
+                        "智能画质 VBR (Q80)".to_string()
+                    } else {
+                        format!("固定码率 {:.1} Mbps", request.bitrate_bps as f64 / 1_000_000.0)
+                    };
                     log::info(format!(
-                        "写入器就绪：硬件编码{}，{}，H.264 {} 档，码率 {:.1} Mbps，声音{}",
+                        "写入器就绪：硬件编码{}，{}，{}，{}，声音{}",
                         if config.hardware { "开" } else { "关" },
                         if request.input_nv12 { "NV12" } else { "RGB32" },
-                        if config.high_profile { "High" } else { "Main" },
-                        request.bitrate_bps as f64 / 1_000_000.0,
+                        codec_label,
+                        rate_label,
                         config.audio.map(AacBitrate::describe).unwrap_or("关")
                     ));
                     return Ok(built);
                 }
                 Err(err) => {
                     log::info(format!(
-                        "写入器配置不可用（硬件编码{}，{}，H.264 {} 档，声音{}）：{err}",
+                        "写入器配置不可用（{:?}，硬件编码{}，{}，声音{}）：{err}",
+                        config.codec,
                         if config.hardware { "开" } else { "关" },
                         if request.input_nv12 { "NV12" } else { "RGB32" },
-                        if config.high_profile { "High" } else { "Main" },
                         config.audio.map(AacBitrate::describe).unwrap_or("关")
                     ));
                     last = Some(err);
@@ -223,17 +261,26 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
         let bitrate = request.bitrate_bps.clamp(1_000_000, 200_000_000);
         let video_output = MFCreateMediaType().map_err(fail("创建画面输出类型"))?;
         video_output.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(fail("设置画面类型"))?;
-        video_output.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(fail("设置画面编码"))?;
+        let output_subtype = match config.codec {
+            VideoCodec::Hevc => MFVideoFormat_HEVC,
+            VideoCodec::H264 => MFVideoFormat_H264,
+        };
+        video_output.SetGUID(&MF_MT_SUBTYPE, &output_subtype).map_err(fail("设置画面编码"))?;
         set_video_format(&video_output, request)?;
         video_output.SetUINT32(&MF_MT_AVG_BITRATE, bitrate).map_err(fail("设置画面码率"))?;
-        video_output
-            .SetUINT32(&MF_MT_MPEG2_PROFILE, if config.high_profile { H264_PROFILE_HIGH } else { H264_PROFILE_MAIN })
-            .map_err(fail("设置 H.264 档位"))?;
-        let keyframe_spacing = request.fps.max(1) * 2;
+        if config.codec == VideoCodec::H264 {
+            video_output
+                .SetUINT32(&MF_MT_MPEG2_PROFILE, if config.high_profile { H264_PROFILE_HIGH } else { H264_PROFILE_MAIN })
+                .map_err(fail("设置 H.264 档位"))?;
+        }
+        // 4 秒关键帧间隔：静止桌面显著降低 I 帧体积，同时保持拖拽定位顺滑。
+        let keyframe_spacing = request.fps.max(1) * 4;
         video_output
             .SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, keyframe_spacing)
             .map_err(fail("设置关键帧间隔"))?;
         let _ = video_output.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32);
+        let _ = video_output.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32);
+        let _ = video_output.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32);
         let _ = video_output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32);
         let video_stream = writer.AddStream(&video_output).map_err(fail("添加画面流"))?;
 
@@ -248,12 +295,14 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
         set_video_format(&video_input, request)?;
         if request.input_nv12 {
             let _ = video_input.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32);
+            let _ = video_input.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32);
+            let _ = video_input.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32);
             let _ = video_input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32);
         }
         writer
             .SetInputMediaType(video_stream, &video_input, None::<&IMFAttributes>)
             .map_err(fail("设置画面输入类型"))?;
-        configure_encoder(&writer, video_stream, keyframe_spacing, bitrate);
+        configure_encoder(&writer, video_stream, config.codec, keyframe_spacing, request.quality_vbr, bitrate);
         log_pipeline(&writer, video_stream, "画面");
 
         let audio_stream = match config.audio {
@@ -329,7 +378,7 @@ unsafe fn log_pipeline(writer: &IMFSinkWriter, stream: u32, label: &str) {
         let Some(transform) = transform else {
             continue;
         };
-        let (name, clsid) = match transform.GetAttributes() {
+        let (name, clsid, d3d11_aware, is_async) = match transform.GetAttributes() {
             Ok(attrs) => {
                 let mut buffer = [0u16; 256];
                 let mut length = 0u32;
@@ -338,17 +387,25 @@ unsafe fn log_pipeline(writer: &IMFSinkWriter, stream: u32, label: &str) {
                     Err(_) => String::new(),
                 };
                 let guid = attrs.GetGUID(&MFT_TRANSFORM_CLSID_Attribute).ok();
-                (friendly, guid)
+                let d3d11 = attrs.GetUINT32(&MF_SA_D3D11_AWARE).ok().map(|v| v != 0);
+                let async_mft = attrs.GetUINT32(&MF_TRANSFORM_ASYNC).ok().map(|v| v != 0);
+                (friendly, guid, d3d11, async_mft)
             }
-            Err(_) => (String::new(), None),
+            Err(_) => (String::new(), None, None, None),
         };
-        let desc = match (name.is_empty(), clsid) {
+        let base = match (name.is_empty(), clsid) {
             (false, Some(g)) => format!("{name} ({g:?})"),
             (false, None) => name,
             (true, Some(g)) => format!("{g:?}"),
             (true, None) => "（无名称）".to_string(),
         };
-        log::info(format!("{label}转换 {index}：{desc}"));
+        let d3d_tag = match d3d11_aware {
+            Some(true) => "，D3D11硬件=是",
+            Some(false) => "，D3D11硬件=否",
+            None => "",
+        };
+        let async_tag = if is_async == Some(true) { "，异步MFT" } else { "" };
+        log::info(format!("{label}转换 {index}：{base}{d3d_tag}{async_tag}"));
     }
 }
 
@@ -362,8 +419,29 @@ unsafe fn set_u32_prop(api: &ICodecAPI, key: &GUID, val: u32) {
     let _ = api.SetValue(key, &value);
 }
 
-/// 枚举转换链并给支持 ICodecAPI 的视频编码器配置关键帧间隔与目标码率。
-unsafe fn configure_encoder(writer: &IMFSinkWriter, stream: u32, keyframe_frames: u32, bitrate_bps: u32) {
+unsafe fn set_bool_prop(api: &ICodecAPI, key: &GUID, val: bool) {
+    let mut value = VARIANT::default();
+    {
+        let inner = &mut *value.Anonymous.Anonymous;
+        inner.vt = VT_BOOL;
+        inner.Anonymous.boolVal = if val {
+            windows::Win32::Foundation::VARIANT_TRUE
+        } else {
+            windows::Win32::Foundation::VARIANT_FALSE
+        };
+    }
+    let _ = api.SetValue(key, &value);
+}
+
+/// 枚举转换链并给支持 ICodecAPI 的视频编码器配置智能画质 VBR / 固定码率、CABAC 与关键帧间隔。
+unsafe fn configure_encoder(
+    writer: &IMFSinkWriter,
+    stream: u32,
+    codec: VideoCodec,
+    keyframe_frames: u32,
+    quality_vbr: bool,
+    bitrate_bps: u32,
+) {
     let Ok(ex) = writer.cast::<IMFSinkWriterEx>() else {
         return;
     };
@@ -379,12 +457,25 @@ unsafe fn configure_encoder(writer: &IMFSinkWriter, stream: u32, keyframe_frames
             continue;
         };
         set_u32_prop(&api, &CODECAPI_AVEncVideoMaxKeyframeDistance, keyframe_frames);
-        set_u32_prop(
-            &api,
-            &CODECAPI_AVEncCommonRateControlMode,
-            eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32,
-        );
-        set_u32_prop(&api, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps);
-        set_u32_prop(&api, &CODECAPI_AVEncCommonMaxBitRate, bitrate_bps.saturating_mul(3) / 2);
+        set_u32_prop(&api, &CODECAPI_AVEncCommonQualityVsSpeed, 70);
+        if codec == VideoCodec::H264 {
+            set_bool_prop(&api, &CODECAPI_AVEncH264CABACEnable, true);
+        }
+        if quality_vbr {
+            set_u32_prop(
+                &api,
+                &CODECAPI_AVEncCommonRateControlMode,
+                eAVEncCommonRateControlMode_Quality.0 as u32,
+            );
+            set_u32_prop(&api, &CODECAPI_AVEncCommonQuality, 80);
+        } else {
+            set_u32_prop(
+                &api,
+                &CODECAPI_AVEncCommonRateControlMode,
+                eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32,
+            );
+            set_u32_prop(&api, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps);
+            set_u32_prop(&api, &CODECAPI_AVEncCommonMaxBitRate, bitrate_bps.saturating_mul(3) / 2);
+        }
     }
 }

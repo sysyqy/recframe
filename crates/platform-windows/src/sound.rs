@@ -22,11 +22,12 @@ static WAV_RESUME: OnceLock<Vec<u8>> = OnceLock::new();
 static WAV_STOP: OnceLock<Vec<u8>> = OnceLock::new();
 
 fn wav_for(cue: Cue) -> &'static [u8] {
+    // 温和短促的器材微声效：低频温润、柔滑包络，避免刺耳高频或电子嗡鸣。
     match cue {
-        Cue::Start => WAV_START.get_or_init(|| synthesize_two_tone(659.25, 0.055, 987.77, 0.080, 0.050, 0.20)),
-        Cue::Pause => WAV_PAUSE.get_or_init(|| synthesize_two_tone(783.99, 0.050, 587.33, 0.065, 0.045, 0.17)),
-        Cue::Resume => WAV_RESUME.get_or_init(|| synthesize_two_tone(587.33, 0.050, 783.99, 0.065, 0.045, 0.17)),
-        Cue::Stop => WAV_STOP.get_or_init(|| synthesize_two_tone(987.77, 0.050, 659.25, 0.085, 0.048, 0.19)),
+        Cue::Start => WAV_START.get_or_init(|| synthesize_soft_click(440.0, 0.045, 587.33, 0.065, 0.036, 0.14)),
+        Cue::Pause => WAV_PAUSE.get_or_init(|| synthesize_soft_click(523.25, 0.040, 392.00, 0.055, 0.034, 0.11)),
+        Cue::Resume => WAV_RESUME.get_or_init(|| synthesize_soft_click(392.00, 0.040, 523.25, 0.055, 0.034, 0.11)),
+        Cue::Stop => WAV_STOP.get_or_init(|| synthesize_soft_click(587.33, 0.042, 440.00, 0.070, 0.036, 0.12)),
     }
 }
 
@@ -54,8 +55,8 @@ pub fn play_async(cue: Cue) {
     }
 }
 
-fn synthesize_two_tone(f1: f32, d1: f32, f2: f32, d2: f32, second_offset: f32, gain: f32) -> Vec<u8> {
-    let total_sec = (second_offset + d2 + 0.015).max(d1 + 0.015);
+fn synthesize_soft_click(f1: f32, d1: f32, f2: f32, d2: f32, second_offset: f32, gain: f32) -> Vec<u8> {
+    let total_sec = (second_offset + d2 + 0.018).max(d1 + 0.018);
     let total_frames = (total_sec * SAMPLE_RATE as f32).round() as usize;
     let mut pcm = Vec::with_capacity(total_frames * 2);
 
@@ -63,13 +64,14 @@ fn synthesize_two_tone(f1: f32, d1: f32, f2: f32, d2: f32, second_offset: f32, g
         if t < 0.0 || t >= dur {
             return 0.0;
         }
-        let attack = (t / 0.006).min(1.0);
+        let attack = (t / 0.008).min(1.0);
         let env_in = 0.5 - 0.5 * (PI * attack).cos();
-        let decay = (-t * (4.6 / dur.max(0.02))).exp();
-        let tail = ((dur - t) / 0.008).clamp(0.0, 1.0);
+        let decay = (-t * (5.2 / dur.max(0.02))).exp();
+        let tail = ((dur - t) / 0.010).clamp(0.0, 1.0);
+        // 纯净基频加极轻柔泛音，接近机械快门与光学器材提示音质感。
         let fundamental = (2.0 * PI * freq * t).sin();
-        let harmonic = 0.14 * (4.0 * PI * freq * t).sin();
-        (fundamental + harmonic) * env_in * decay * tail
+        let warmth = 0.06 * (4.0 * PI * freq * t).sin();
+        (fundamental + warmth) * env_in * decay * tail
     };
 
     for i in 0..total_frames {

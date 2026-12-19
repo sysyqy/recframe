@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -159,6 +159,7 @@ pub struct StartRequest<'a> {
     pub path: PathBuf,
     pub output_dir: PathBuf,
     pub warnings: Vec<String>,
+    pub pre_audio_wait: Option<JoinHandle<()>>,
 }
 
 pub struct Recorder {
@@ -168,7 +169,7 @@ pub struct Recorder {
     sink: Arc<FrameSink>,
     audio: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<Result<InnerSummary>>>,
-    sender: SyncSender<Msg>,
+    sender: Sender<Msg>,
     path: PathBuf,
     cache_dir: PathBuf,
     output_dir: PathBuf,
@@ -239,9 +240,9 @@ impl Recorder {
     }
 
     pub fn resume(&self) {
-        if self.paused.swap(false, Ordering::SeqCst) {
-            self.paused.store(false, Ordering::SeqCst);
+        if self.paused.load(Ordering::SeqCst) {
             let _ = self.sender.send(Msg::Resume);
+            self.paused.store(false, Ordering::SeqCst);
             log::info("录制继续");
         }
     }
@@ -287,11 +288,6 @@ impl Recorder {
             warnings.push(format!(
                 "请求 {requested} FPS，显示器刷新率是 {} Hz，实际写入约 {:.0} FPS",
                 self.monitor_hz, actual_fps
-            ));
-        } else if summary.seconds > 1.0 && actual_fps < requested as f64 * 0.85 {
-            warnings.push(format!(
-                "请求 {requested} FPS，实际写入约 {:.0} FPS（画面静止时采集帧会变少，成片仍按请求帧率补齐；也可能是机器或编码器跟不上）",
-                actual_fps
             ));
         }
         let bytes = fs::metadata(&summary.path).map(|meta| meta.len()).unwrap_or(0);
@@ -408,23 +404,30 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     let _ = fs::write(cache_dir.join("current.recording"), request.path.to_string_lossy().as_bytes());
 
     let bitrate_bps = settings.bitrate.target_bps(width, height, fps);
+    let quality_vbr = settings.bitrate.is_quality_vbr();
     let mut source = SampleSource::new(&device, item.frame_width, item.frame_height, item.source_rect, width, height, fps)?;
-    let (mut sender, mut receiver) = mpsc::sync_channel::<Msg>(CHANNEL_DEPTH);
+    let (mut sender, mut receiver) = mpsc::channel::<Msg>();
     let (ready_sender, ready_receiver) = mpsc::sync_channel::<Result<()>>(1);
+    let mut in_flight_video = Arc::new(AtomicUsize::new(0));
+    let mut in_flight_audio = Arc::new(AtomicUsize::new(0));
     let encoder_request = EncoderRequest {
         path: request.path.clone(),
         device: Threaded(device.d3d.0.clone()),
         width,
         height,
         fps,
+        codec: settings.codec,
+        quality_vbr,
         bitrate_bps,
         input_nv12: source.nv12,
         audio: settings.record_system_audio || settings.record_microphone,
     };
     let writer_output_dir = request.output_dir.clone();
+    let w_video = in_flight_video.clone();
+    let w_audio = in_flight_audio.clone();
     let mut writer = thread::Builder::new()
         .name("recframe-writer".to_string())
-        .spawn(move || run_writer(receiver, encoder_request, ready_sender, writer_output_dir))
+        .spawn(move || run_writer(receiver, encoder_request, ready_sender, writer_output_dir, w_video, w_audio))
         .map_err(|err| Error::message("创建写入线程", err.to_string()))?;
 
     match ready_receiver.recv() {
@@ -443,9 +446,11 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
                     fps,
                     false,
                 )?;
-                let pair = mpsc::sync_channel::<Msg>(CHANNEL_DEPTH);
+                let pair = mpsc::channel::<Msg>();
                 sender = pair.0;
                 receiver = pair.1;
+                in_flight_video = Arc::new(AtomicUsize::new(0));
+                in_flight_audio = Arc::new(AtomicUsize::new(0));
                 let (rs2, rr2) = mpsc::sync_channel::<Result<()>>(1);
                 let req2 = EncoderRequest {
                     path: request.path.clone(),
@@ -453,14 +458,18 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
                     width,
                     height,
                     fps,
+                    codec: settings.codec,
+                    quality_vbr,
                     bitrate_bps,
                     input_nv12: false,
                     audio: settings.record_system_audio || settings.record_microphone,
                 };
                 let wod2 = request.output_dir.clone();
+                let wv2 = in_flight_video.clone();
+                let wa2 = in_flight_audio.clone();
                 writer = thread::Builder::new()
                     .name("recframe-writer".to_string())
-                    .spawn(move || run_writer(receiver, req2, rs2, wod2))
+                    .spawn(move || run_writer(receiver, req2, rs2, wod2, wv2, wa2))
                     .map_err(|e| Error::message("创建写入线程", e.to_string()))?;
                 match rr2.recv() {
                     Ok(Ok(())) => {}
@@ -487,6 +496,9 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         }
     }
 
+    if let Some(handle) = request.pre_audio_wait {
+        let _ = handle.join();
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
     let with_audio = settings.record_system_audio || settings.record_microphone;
@@ -496,7 +508,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
             microphone: settings.record_microphone,
             mic_device: settings.mic_device.clone(),
         };
-        match audio::spawn(sender.clone(), stop.clone(), paused.clone(), options) {
+        match audio::spawn(sender.clone(), in_flight_audio, stop.clone(), paused.clone(), options) {
             Ok(handle) => Some(handle),
             Err(err) => {
                 log::error(format!("创建音频线程失败：{err}"));
@@ -507,7 +519,15 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         None
     };
     let pixel_fmt = if source.nv12 { "NV12" } else { "RGB32" };
-    let sink = FrameSink::new(device.context.0.clone(), source, sender.clone(), paused.clone(), fps);
+    let sink = FrameSink::new(
+        device.context.0.clone(),
+        source,
+        sender.clone(),
+        in_flight_video,
+        CHANNEL_DEPTH,
+        paused.clone(),
+        fps,
+    );
     let session = match CaptureSession::start(
         &device,
         &item.item,
@@ -528,8 +548,13 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
             return Err(err);
         }
     };
+    let rate_desc = if quality_vbr {
+        "智能画质".to_string()
+    } else {
+        format!("{:.1} Mbps", bitrate_bps as f64 / 1_000_000.0)
+    };
     log::info(format!(
-        "开始录制：{}，采集 {}×{}，输出 {}×{}，请求 {} FPS（显示器 {} Hz），{}，码率 {:.1} Mbps，光标{}，输出 {}",
+        "开始录制：{}，采集 {}×{}，输出 {}×{}，请求 {} FPS（显示器 {} Hz），{}，{}，码率 {}，光标{}，输出 {}",
         target.title,
         item.frame_width,
         item.frame_height,
@@ -538,7 +563,8 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         fps,
         monitor_hz,
         pixel_fmt,
-        bitrate_bps as f64 / 1_000_000.0,
+        settings.codec.describe(),
+        rate_desc,
         if settings.record_cursor { "开" } else { "关" },
         request.path.display()
     ));
@@ -605,6 +631,7 @@ pub fn record_once(settings: &Settings, seconds: u64) -> Result<RecordingSummary
         path,
         output_dir: plan.dir,
         warnings,
+        pre_audio_wait: None,
     })?;
     thread::sleep(Duration::from_secs(seconds));
     recorder.stop()
@@ -613,11 +640,13 @@ pub fn record_once(settings: &Settings, seconds: u64) -> Result<RecordingSummary
 fn run_writer(
     receiver: Receiver<Msg>,
     request: EncoderRequest,
-    ready: SyncSender<Result<()>>,
+    ready: mpsc::SyncSender<Result<()>>,
     output_dir: PathBuf,
+    in_flight_video: Arc<AtomicUsize>,
+    in_flight_audio: Arc<AtomicUsize>,
 ) -> Result<InnerSummary> {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(fail("初始化写入线程 COM"))?;
-    let result = write_session(receiver, request, ready, output_dir);
+    let result = write_session(receiver, request, ready, output_dir, in_flight_video, in_flight_audio);
     unsafe { CoUninitialize() };
     result
 }
@@ -625,8 +654,10 @@ fn run_writer(
 fn write_session(
     receiver: Receiver<Msg>,
     request: EncoderRequest,
-    ready: SyncSender<Result<()>>,
+    ready: mpsc::SyncSender<Result<()>>,
     output_dir: PathBuf,
+    in_flight_video: Arc<AtomicUsize>,
+    in_flight_audio: Arc<AtomicUsize>,
 ) -> Result<InnerSummary> {
     let width = request.width;
     let height = request.height;
@@ -662,6 +693,15 @@ fn write_session(
             Ok(message) => {
                 if matches!(message, Msg::Stop) {
                     stopping = true;
+                }
+                match &message {
+                    Msg::Video(_, _) => {
+                        in_flight_video.fetch_sub(1, Ordering::Relaxed);
+                    }
+                    Msg::Audio(_) => {
+                        in_flight_audio.fetch_sub(1, Ordering::Relaxed);
+                    }
+                    _ => {}
                 }
                 writer.handle(message);
                 // 画面连续到来时 recv_timeout 不会超时，这里也顺便看一眼磁盘。
@@ -768,7 +808,16 @@ impl Writer {
                 if self.encoder.has_audio() {
                     self.advance_audio(relative - AUDIO_GUARD);
                 }
-                if let Err(err) = self.encoder.write_video(slot.0.sample(), relative) {
+                let sample = match slot.0.make_sample() {
+                    Ok(sample) => sample,
+                    Err(err) => {
+                        log::error(format!("构造画面样本失败：{err}"));
+                        self.warnings.push(format!("构造画面样本失败（{err}），已停止录制"));
+                        self.abort = Some(String::new());
+                        return;
+                    }
+                };
+                if let Err(err) = self.encoder.write_video(&sample, relative) {
                     let disk_full = is_disk_full(err.hresult);
                     log::error(format!(
                         "写入第 {} 帧失败（本帧 {}，上一帧 {}）：{err}",
@@ -876,11 +925,19 @@ impl Writer {
         }
         let start = self.audio.cursor();
         let duration = (frames as i64 * 10_000_000) / AUDIO_RATE as i64;
-        let mut bytes = Vec::with_capacity(pcm.len() * 2);
-        for sample in pcm {
-            bytes.extend_from_slice(&sample.to_le_bytes());
+        #[cfg(target_endian = "little")]
+        {
+            let bytes = unsafe { std::slice::from_raw_parts(pcm.as_ptr() as *const u8, pcm.len() * 2) };
+            self.encoder.write_audio(bytes, start, duration)?;
         }
-        self.encoder.write_audio(&bytes, start, duration)?;
+        #[cfg(not(target_endian = "little"))]
+        {
+            let mut bytes = Vec::with_capacity(pcm.len() * 2);
+            for sample in pcm {
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+            self.encoder.write_audio(&bytes, start, duration)?;
+        }
         self.audio.frames += frames as u64;
         Ok(())
     }

@@ -5,8 +5,8 @@ use std::sync::Mutex;
 
 use recframe_core::log;
 use recframe_core::settings::{
-    BitrateMode, FpsMode, KeyCombo, ResolutionMode, Settings, TargetMode, BITRATE_CHOICES, FPS_CHOICES, KEY_CHOICES,
-    MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES,
+    BitrateMode, FpsMode, KeyCombo, ResolutionMode, Settings, TargetMode, VideoCodec, BITRATE_CHOICES, FPS_CHOICES,
+    KEY_CHOICES, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES,
 };
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -46,9 +46,9 @@ use crate::win::wide;
 const SETTINGS_CLASS: &str = "RecFrameSettings";
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-const WIN_W: i32 = 720;
-const WIN_H: i32 = 548;
-const SIDEBAR_W: i32 = 176;
+const WIN_W: i32 = 688;
+const WIN_H: i32 = 472;
+const SIDEBAR_W: i32 = 168;
 
 const ID_NAV_GENERAL: i32 = 2000;
 const ID_NAV_HOTKEY: i32 = 2001;
@@ -77,6 +77,7 @@ const ID_CUSTOM_W: i32 = 1311;
 const ID_CUSTOM_H: i32 = 1312;
 const ID_BITRATE: i32 = 1320;
 const ID_CUSTOM_BITRATE: i32 = 1321;
+const ID_CODEC: i32 = 1325;
 const ID_RECORD_CURSOR: i32 = 1330;
 const ID_SOUND_SYSTEM: i32 = 1401;
 const ID_MIC: i32 = 1402;
@@ -328,69 +329,73 @@ pub fn open(owner: HWND, current: &Settings) {
         };
 
         // 左侧导航
-        for (idx, text) in ["常规", "快捷键与目标", "画面与声音", "边框与提示"].iter().enumerate() {
-            add("BUTTON", text, owner_btn, 12, 72 + idx as i32 * 42, 152, 36, ID_NAV_GENERAL + idx as i32, res.font_btn);
+        for (idx, text) in ["常规", "快捷键与目标", "画面与声音", "取景与提示"].iter().enumerate() {
+            add("BUTTON", text, owner_btn, 12, 70 + idx as i32 * 42, 144, 36, ID_NAV_GENERAL + idx as i32, res.font_btn);
         }
 
         // 页 0：常规
-        add("EDIT", &current.output_dir.to_string_lossy(), edit_style, 224, 151, 364, 18, ID_DIR_EDIT, res.font_body);
-        add("BUTTON", "浏览…", owner_btn, 604, 144, 76, 32, ID_BROWSE, res.font_btn);
-        add("BUTTON", "", owner_btn, 634, 276, 46, 28, ID_AUTOSTART, res.font_btn);
-        add("BUTTON", "", owner_btn, 634, 334, 46, 28, ID_TRIM, res.font_btn);
-        add("BUTTON", "清理缓存", owner_btn, 546, 390, 76, 28, ID_CLEAN_CACHE_NOW, res.font_btn);
-        add("BUTTON", "", owner_btn, 634, 390, 46, 28, ID_AUTO_CLEAN, res.font_btn);
+        add("EDIT", &current.output_dir.to_string_lossy(), edit_style, 218, 121, 328, 18, ID_DIR_EDIT, res.font_body);
+        add("BUTTON", "浏览…", owner_btn, 566, 114, 78, 32, ID_BROWSE, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 196, 46, 28, ID_AUTOSTART, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 248, 46, 28, ID_TRIM, res.font_btn);
+        add("BUTTON", "清理缓存", owner_btn, 510, 300, 76, 28, ID_CLEAN_CACHE_NOW, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 300, 46, 28, ID_AUTO_CLEAN, res.font_btn);
 
         // 页 1：快捷键与目标
-        let key_start = add("COMBOBOX", "", combo_style, 300, 120, 108, 220, ID_KEY_START, res.font_body);
+        let key_start = add("COMBOBOX", "", combo_style, 292, 102, 104, 220, ID_KEY_START, res.font_body);
         for (_, name) in KEY_CHOICES {
             add_combo_item(key_start, name);
         }
         for (i, (id, text)) in [(ID_START_CTRL, "Ctrl"), (ID_START_ALT, "Alt"), (ID_START_SHIFT, "Shift"), (ID_START_WIN, "Win")].iter().enumerate() {
-            add("BUTTON", text, owner_btn, 416 + i as i32 * 66, 120, 60, 28, *id, res.font_btn);
+            add("BUTTON", text, owner_btn, 406 + i as i32 * 61, 102, 55, 28, *id, res.font_btn);
         }
-        let key_pause = add("COMBOBOX", "", combo_style, 300, 158, 108, 220, ID_KEY_PAUSE, res.font_body);
+        let key_pause = add("COMBOBOX", "", combo_style, 292, 140, 104, 220, ID_KEY_PAUSE, res.font_body);
         for (_, name) in KEY_CHOICES {
             add_combo_item(key_pause, name);
         }
         for (i, (id, text)) in [(ID_PAUSE_CTRL, "Ctrl"), (ID_PAUSE_ALT, "Alt"), (ID_PAUSE_SHIFT, "Shift"), (ID_PAUSE_WIN, "Win")].iter().enumerate() {
-            add("BUTTON", text, owner_btn, 416 + i as i32 * 66, 158, 60, 28, *id, res.font_btn);
+            add("BUTTON", text, owner_btn, 406 + i as i32 * 61, 140, 55, 28, *id, res.font_btn);
         }
-        add("BUTTON", "", owner_btn, 216, 288, 148, 84, ID_TARGET_MOUSE, res.font_btn);
-        add("BUTTON", "", owner_btn, 374, 288, 148, 84, ID_TARGET_ASK, res.font_btn);
-        add("BUTTON", "", owner_btn, 532, 288, 148, 84, ID_TARGET_LAST, res.font_btn);
-        let countdown = add("COMBOBOX", "", combo_style, 576, 396, 104, 180, ID_COUNTDOWN, res.font_body);
+        add("BUTTON", "", owner_btn, 210, 244, 138, 78, ID_TARGET_MOUSE, res.font_btn);
+        add("BUTTON", "", owner_btn, 359, 244, 138, 78, ID_TARGET_ASK, res.font_btn);
+        add("BUTTON", "", owner_btn, 508, 244, 138, 78, ID_TARGET_LAST, res.font_btn);
+        let countdown = add("COMBOBOX", "", combo_style, 544, 338, 100, 180, ID_COUNTDOWN, res.font_body);
         for name in ["关闭", "3 秒", "5 秒"] {
             add_combo_item(countdown, name);
         }
 
         // 页 2：画面与声音
-        let fps = add("COMBOBOX", "", combo_style, 266, 118, 174, 220, ID_FPS, res.font_body);
+        let fps = add("COMBOBOX", "", combo_style, 254, 98, 164, 220, ID_FPS, res.font_body);
         for v in FPS_CHOICES {
             add_combo_item(fps, &format!("{v} FPS"));
         }
         add_combo_item(fps, "跟随显示器刷新率");
-        let res_combo = add("COMBOBOX", "", combo_style, 508, 118, 172, 220, ID_RESOLUTION, res.font_body);
+        let res_combo = add("COMBOBOX", "", combo_style, 482, 98, 162, 220, ID_RESOLUTION, res.font_body);
         add_combo_item(res_combo, "原生分辨率");
         for h in RESOLUTION_CHOICES {
             add_combo_item(res_combo, &format!("{h}p"));
         }
         add_combo_item(res_combo, "自定义（上限）");
-        add("EDIT", "", edit_style, 312, 159, 60, 18, ID_CUSTOM_W, res.font_body);
-        add("EDIT", "", edit_style, 408, 159, 60, 18, ID_CUSTOM_H, res.font_body);
+        add("EDIT", "", edit_style, 300, 139, 54, 18, ID_CUSTOM_W, res.font_body);
+        add("EDIT", "", edit_style, 396, 139, 54, 18, ID_CUSTOM_H, res.font_body);
 
-        let bitrate = add("COMBOBOX", "", combo_style, 304, 192, 134, 220, ID_BITRATE, res.font_body);
-        add_combo_item(bitrate, "自动");
+        let codec_combo = add("COMBOBOX", "", combo_style, 292, 170, 186, 160, ID_CODEC, res.font_body);
+        add_combo_item(codec_combo, VideoCodec::H264.describe());
+        add_combo_item(codec_combo, VideoCodec::Hevc.describe());
+        add("BUTTON", "", owner_btn, 598, 170, 46, 28, ID_RECORD_CURSOR, res.font_btn);
+
+        let bitrate = add("COMBOBOX", "", combo_style, 292, 206, 156, 220, ID_BITRATE, res.font_body);
+        add_combo_item(bitrate, "智能画质（推荐）");
         for mbps in BITRATE_CHOICES {
             add_combo_item(bitrate, &format!("{mbps} Mbps"));
         }
         add_combo_item(bitrate, "自定义");
-        add("EDIT", "", edit_style, 456, 197, 54, 18, ID_CUSTOM_BITRATE, res.font_body);
-        add("BUTTON", "", owner_btn, 634, 266, 46, 28, ID_RECORD_CURSOR, res.font_btn);
+        add("EDIT", "", edit_style, 466, 211, 50, 18, ID_CUSTOM_BITRATE, res.font_body);
 
-        add("BUTTON", "", owner_btn, 634, 356, 46, 28, ID_SOUND_SYSTEM, res.font_btn);
-        add("BUTTON", "", owner_btn, 634, 402, 46, 28, ID_MIC, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 280, 46, 28, ID_SOUND_SYSTEM, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 322, 46, 28, ID_MIC, res.font_btn);
         let mics = audio::microphones();
-        let mic_combo = add("COMBOBOX", "", combo_style, 304, 438, 376, 240, ID_MIC_DEVICE, res.font_body);
+        let mic_combo = add("COMBOBOX", "", combo_style, 292, 364, 352, 240, ID_MIC_DEVICE, res.font_body);
         add_combo_item(mic_combo, "系统默认麦克风");
         let mut mic_ids = vec![String::new()];
         for device in &mics {
@@ -398,16 +403,16 @@ pub fn open(owner: HWND, current: &Settings) {
             mic_ids.push(device.id.clone());
         }
 
-        // 页 3：边框与提示
-        add("BUTTON", "", owner_btn, 634, 276, 46, 28, ID_SHOW_BORDER, res.font_btn);
-        add("BUTTON", "", owner_btn, 634, 328, 46, 28, ID_RECORD_BORDER, res.font_btn);
-        add("BUTTON", "", owner_btn, 634, 380, 46, 28, ID_RECORD_BAR, res.font_btn);
-        add("BUTTON", "试听", owner_btn, 562, 434, 60, 28, ID_TEST_SOUND, res.font_btn);
-        add("BUTTON", "", owner_btn, 634, 434, 46, 28, ID_SOUND_EFFECTS, res.font_btn);
+        // 页 3：取景与提示
+        add("BUTTON", "", owner_btn, 598, 218, 46, 28, ID_SHOW_BORDER, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 266, 46, 28, ID_RECORD_BORDER, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 314, 46, 28, ID_RECORD_BAR, res.font_btn);
+        add("BUTTON", "试听", owner_btn, 526, 362, 60, 28, ID_TEST_SOUND, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 362, 46, 28, ID_SOUND_EFFECTS, res.font_btn);
 
         // 底栏按钮
-        add("BUTTON", "取消", owner_btn, 508, 500, 88, 34, 2, res.font_btn);
-        add("BUTTON", "保存", owner_btn, 608, 500, 88, 34, 1, res.font_btn);
+        add("BUTTON", "取消", owner_btn, 476, 428, 88, 32, 2, res.font_btn);
+        add("BUTTON", "保存", owner_btn, 576, 428, 88, 32, 1, res.font_btn);
         let _ = SendMessageW(hwnd, DM_SETDEFID, Some(WPARAM(1)), Some(LPARAM(0)));
 
         let page_controls = [
@@ -418,7 +423,7 @@ pub fn open(owner: HWND, current: &Settings) {
                 ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST, ID_COUNTDOWN,
             ],
             vec![
-                ID_FPS, ID_RESOLUTION, ID_CUSTOM_W, ID_CUSTOM_H, ID_BITRATE, ID_CUSTOM_BITRATE,
+                ID_FPS, ID_RESOLUTION, ID_CUSTOM_W, ID_CUSTOM_H, ID_CODEC, ID_BITRATE, ID_CUSTOM_BITRATE,
                 ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC, ID_MIC_DEVICE,
             ],
             vec![ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND],
@@ -499,6 +504,8 @@ unsafe fn populate(hwnd: HWND, settings: &Settings) {
     set_combo(hwnd, ID_RESOLUTION, res_index);
     set_edit(hwnd, ID_CUSTOM_W, &custom_w.to_string());
     set_edit(hwnd, ID_CUSTOM_H, &custom_h.to_string());
+
+    set_combo(hwnd, ID_CODEC, if settings.codec == VideoCodec::Hevc { 1 } else { 0 });
 
     let (br_index, custom_mbps) = match settings.bitrate {
         BitrateMode::Auto => (0, 20),
@@ -658,122 +665,106 @@ fn draw_overlay_preview_scene(
     let s = scale.max(1.0);
     let si = |v: i32| -> i32 { (v as f32 * s).round() as i32 };
 
-    let sx = 216.0 * s;
-    let sy = 90.0 * s;
-    let sw = 224.0 * s;
-    let sh = 112.0 * s;
-    canvas.surface.fill_round_rect(sx, sy, sw, sh, 8.0 * s, (230, 225, 214), 1.0);
-    canvas.surface.stroke_round_rect(sx, sy, sw, sh, 8.0 * s, 1.0 * s, ui::BORDER_STRONG, 1.0);
+    // 中性现代深色监看器预览窗
+    let sx = 210.0 * s;
+    let sy = 76.0 * s;
+    let sw = 216.0 * s;
+    let sh = 104.0 * s;
+    canvas.surface.fill_round_rect(sx, sy, sw, sh, 8.0 * s, (20, 23, 29), 1.0);
+    canvas.surface.fill_round_rect(sx + 18.0 * s, sy + 20.0 * s, 118.0 * s, 64.0 * s, 5.0 * s, (35, 39, 48), 1.0);
+    canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 30.0 * s, 48.0 * s, 5.0 * s, 2.5 * s, (88, 96, 112), 1.0);
+    canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 42.0 * s, 88.0 * s, 4.0 * s, 2.0 * s, (62, 69, 82), 1.0);
+    canvas.surface.fill_round_rect(sx + 28.0 * s, sy + 52.0 * s, 68.0 * s, 4.0 * s, 2.0 * s, (62, 69, 82), 1.0);
 
-    canvas.surface.fill_round_rect(sx + 20.0 * s, sy + 20.0 * s, 128.0 * s, 70.0 * s, 6.0 * s, ui::CARD, 1.0);
-    canvas.surface.stroke_round_rect(sx + 20.0 * s, sy + 20.0 * s, 128.0 * s, 70.0 * s, 6.0 * s, 1.0 * s, ui::BORDER, 1.0);
-    canvas.surface.fill_round_rect(sx + 30.0 * s, sy + 30.0 * s, 54.0 * s, 6.0 * s, 3.0 * s, ui::BORDER_STRONG, 1.0);
-    canvas.surface.fill_round_rect(sx + 30.0 * s, sy + 42.0 * s, 96.0 * s, 5.0 * s, 2.5 * s, ui::DIVIDER, 1.0);
-    canvas.surface.fill_round_rect(sx + 30.0 * s, sy + 52.0 * s, 76.0 * s, 5.0 * s, 2.5 * s, ui::DIVIDER, 1.0);
-
-    let sony_red = (232, 54, 62);
+    let cine_red = (242, 53, 60);
     if draft.show_border {
-        let bx = sx + 5.0 * s;
-        let by = sy + 5.0 * s;
-        let bw = sw - 10.0 * s;
-        let bh = sh - 10.0 * s;
-        canvas.surface.stroke_round_rect(bx, by, bw, bh, 6.0 * s, 1.4 * s, sony_red, 0.56);
+        let bx = sx + 4.0 * s;
+        let by = sy + 4.0 * s;
+        let bw = sw - 8.0 * s;
+        let bh = sh - 8.0 * s;
+        canvas.surface.stroke_round_rect(bx, by, bw, bh, 4.0 * s, 1.3 * s, cine_red, 0.72);
         let arm = 12.0 * s;
         let t = 2.4 * s;
-        let off = 2.0 * s;
-        canvas.surface.fill_rect(bx + off, by, arm - off, t, sony_red, 0.98);
-        canvas.surface.fill_rect(bx, by + off, t, arm - off, sony_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - arm, by, arm - off, t, sony_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - t, by + off, t, arm - off, sony_red, 0.98);
-        canvas.surface.fill_rect(bx + off, by + bh - t, arm - off, t, sony_red, 0.98);
-        canvas.surface.fill_rect(bx, by + bh - arm, t, arm - off, sony_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - arm, by + bh - t, arm - off, t, sony_red, 0.98);
-        canvas.surface.fill_rect(bx + bw - t, by + bh - arm, t, arm - off, sony_red, 0.98);
+        canvas.surface.fill_rect(bx, by, arm, t, cine_red, 0.98);
+        canvas.surface.fill_rect(bx, by, t, arm, cine_red, 0.98);
+        canvas.surface.fill_rect(bx + bw - arm, by, arm, t, cine_red, 0.98);
+        canvas.surface.fill_rect(bx + bw - t, by, t, arm, cine_red, 0.98);
+        canvas.surface.fill_rect(bx, by + bh - t, arm, t, cine_red, 0.98);
+        canvas.surface.fill_rect(bx, by + bh - arm, t, arm, cine_red, 0.98);
+        canvas.surface.fill_rect(bx + bw - arm, by + bh - t, arm, t, cine_red, 0.98);
+        canvas.surface.fill_rect(bx + bw - t, by + bh - arm, t, arm, cine_red, 0.98);
 
-        let pill_w = 88.0 * s;
-        let pill_h = 18.0 * s;
-        let px = sx + (sw - pill_w) * 0.5;
-        let py = sy + 10.0 * s;
-        canvas.surface.fill_round_rect(px, py, pill_w, pill_h, pill_h * 0.5, (24, 26, 30), 0.92);
-        canvas.surface.fill_circle(px + 9.0 * s, py + pill_h * 0.5, 2.8 * s, sony_red, 1.0);
-        canvas.surface.fill_round_rect(px + 16.0 * s, py + 7.0 * s, 22.0 * s, 4.0 * s, 2.0 * s, ui::CARD, 0.9);
-        canvas.surface.fill_round_rect(px + 44.0 * s, py + 7.0 * s, 32.0 * s, 4.0 * s, 2.0 * s, ui::INK_DISABLED, 0.7);
+        // 右上角 Tally 迷你时间码药丸
+        let pill_w = 56.0 * s;
+        let pill_h = 16.0 * s;
+        let px = bx + bw - pill_w - 6.0 * s;
+        let py = by + 6.0 * s;
+        canvas.surface.fill_round_rect(px, py, pill_w, pill_h, pill_h * 0.5, (14, 16, 20), 0.9);
+        canvas.surface.fill_circle(px + 8.0 * s, py + pill_h * 0.5, 2.5 * s, cine_red, 1.0);
+        canvas.surface.fill_round_rect(px + 14.0 * s, py + 6.0 * s, 14.0 * s, 3.8 * s, 1.9 * s, (245, 246, 248), 0.9);
+        canvas.surface.fill_round_rect(px + 33.0 * s, py + 6.0 * s, 17.0 * s, 3.8 * s, 1.9 * s, (180, 186, 198), 0.85);
     }
 
     let border_dot = if !draft.show_border {
         ui::INK_DISABLED
     } else if draft.record_border {
-        sony_red
+        cine_red
     } else {
         ui::ACCENT
     };
     let bar_dot = if !draft.show_border {
         ui::INK_DISABLED
     } else if draft.record_control_bar {
-        sony_red
+        cine_red
     } else {
         ui::ACCENT
     };
     let sound_dot = if draft.sound_effects { ui::ACCENT } else { ui::INK_DISABLED };
-    canvas.surface.fill_circle(462.0 * s, 128.0 * s, 4.0 * s, border_dot, 1.0);
-    canvas.surface.fill_circle(462.0 * s, 152.0 * s, 4.0 * s, bar_dot, 1.0);
-    canvas.surface.fill_circle(462.0 * s, 176.0 * s, 4.0 * s, sound_dot, 1.0);
+    canvas.surface.fill_circle(452.0 * s, 102.0 * s, 4.0 * s, border_dot, 1.0);
+    canvas.surface.fill_circle(452.0 * s, 128.0 * s, 4.0 * s, bar_dot, 1.0);
+    canvas.surface.fill_circle(452.0 * s, 154.0 * s, 4.0 * s, sound_dot, 1.0);
 
     canvas.flush_pixels();
 
     let border_desc = if !draft.show_border {
-        "取景边框：已关闭"
+        "取景红框：关闭"
     } else if draft.record_border {
-        "取景边框：写入成片"
+        "取景红框：录入视频"
     } else {
-        "取景边框：仅屏幕可见"
+        "取景红框：仅监看"
     };
     let bar_desc = if !draft.show_border {
-        "控制条：已关闭"
+        "时间码：关闭"
     } else if draft.record_control_bar {
-        "控制条：写入成片"
+        "时间码：录入视频"
     } else {
-        "控制条：仅屏幕可见"
+        "时间码：仅监看"
     };
     let sound_desc = if draft.sound_effects {
-        "提示音效：开启（不进成片）"
+        "提示音效：开启"
     } else {
-        "提示音效：已关闭"
+        "提示音效：关闭"
     };
 
     canvas.draw_text(
-        res.font_card_title,
-        "当前生效方式",
-        RECT { left: si(456), top: si(90), right: si(680), bottom: si(112) },
+        res.font_body,
+        border_desc,
+        RECT { left: si(464), top: si(91), right: si(646), bottom: si(113) },
         ui::INK,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
     canvas.draw_text(
         res.font_body,
-        border_desc,
-        RECT { left: si(472), top: si(117), right: si(684), bottom: si(139) },
-        ui::INK_MUTED,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_body,
         bar_desc,
-        RECT { left: si(472), top: si(141), right: si(684), bottom: si(163) },
-        ui::INK_MUTED,
+        RECT { left: si(464), top: si(117), right: si(646), bottom: si(139) },
+        ui::INK,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
     canvas.draw_text(
         res.font_body,
         sound_desc,
-        RECT { left: si(472), top: si(165), right: si(684), bottom: si(187) },
-        ui::INK_MUTED,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_sub,
-        "纯键盘极简控制 · PrtSc 一键录/停",
-        RECT { left: si(456), top: si(190), right: si(684), bottom: si(208) },
-        ui::INK_SUB,
+        RECT { left: si(464), top: si(143), right: si(646), bottom: si(165) },
+        ui::INK,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
 }
@@ -796,12 +787,12 @@ fn paint_settings_surface(
     canvas.surface.fill(ui::CANVAS);
     canvas.surface.fill_rect(0.0, 0.0, SIDEBAR_W as f32 * s, h as f32, ui::SIDEBAR, 1.0);
     canvas.surface.fill_rect(SIDEBAR_W as f32 * s, 0.0, 1.0, h as f32, ui::DIVIDER, 1.0);
-    canvas.surface.fill_rect(SIDEBAR_W as f32 * s + 1.0, (h - si(62)) as f32, (w - si(SIDEBAR_W)) as f32, 1.0, ui::DIVIDER, 1.0);
+    canvas.surface.fill_rect(SIDEBAR_W as f32 * s + 1.0, (h - si(56)) as f32, (w - si(SIDEBAR_W)) as f32, 1.0, ui::DIVIDER, 1.0);
 
-    let icon_sz = si(26).max(18);
+    let icon_sz = si(24).max(18);
     let icon_surf = ui::render_brand_pixels(icon_sz, ui::REC_BRAND);
     let ix0 = si(16);
-    let iy0 = si(18);
+    let iy0 = si(20);
     for py in 0..icon_sz {
         for px in 0..icon_sz {
             let p = icon_surf.pixels[(py * icon_sz + px) as usize];
@@ -815,33 +806,33 @@ fn paint_settings_surface(
 
     match page {
         0 => {
-            draw_card(canvas, 200.0 * s, 76.0 * s, 496.0 * s, 134.0 * s, s);
-            draw_edit_frame(canvas, 216.0 * s, 144.0 * s, 380.0 * s, 32.0 * s, focus_edit == Some(ID_DIR_EDIT), true, s);
-            draw_card(canvas, 200.0 * s, 224.0 * s, 496.0 * s, 214.0 * s, s);
-            canvas.surface.fill_rect(216.0 * s, 320.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(216.0 * s, 376.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
+            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 104.0 * s, s);
+            draw_edit_frame(canvas, 210.0 * s, 114.0 * s, 344.0 * s, 32.0 * s, focus_edit == Some(ID_DIR_EDIT), true, s);
+            draw_card(canvas, 192.0 * s, 184.0 * s, 472.0 * s, 156.0 * s, s);
+            canvas.surface.fill_rect(210.0 * s, 236.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 288.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
         }
         1 => {
-            draw_card(canvas, 200.0 * s, 76.0 * s, 496.0 * s, 156.0 * s, s);
-            draw_card(canvas, 200.0 * s, 246.0 * s, 496.0 * s, 198.0 * s, s);
-            canvas.surface.fill_rect(216.0 * s, 384.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
+            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 124.0 * s, s);
+            draw_card(canvas, 192.0 * s, 204.0 * s, 472.0 * s, 184.0 * s, s);
+            canvas.surface.fill_rect(210.0 * s, 330.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
         }
         2 => {
-            draw_card(canvas, 200.0 * s, 76.0 * s, 496.0 * s, 230.0 * s, s);
-            draw_edit_frame(canvas, 304.0 * s, 154.0 * s, 76.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_W), custom_res_enabled, s);
-            draw_edit_frame(canvas, 400.0 * s, 154.0 * s, 76.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_H), custom_res_enabled, s);
-            draw_edit_frame(canvas, 448.0 * s, 192.0 * s, 70.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_BITRATE), custom_br_enabled, s);
-            canvas.surface.fill_rect(216.0 * s, 250.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
+            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 188.0 * s, s);
+            draw_edit_frame(canvas, 292.0 * s, 134.0 * s, 70.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_W), custom_res_enabled, s);
+            draw_edit_frame(canvas, 388.0 * s, 134.0 * s, 70.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_H), custom_res_enabled, s);
+            draw_edit_frame(canvas, 458.0 * s, 206.0 * s, 66.0 * s, 28.0 * s, focus_edit == Some(ID_CUSTOM_BITRATE), custom_br_enabled, s);
 
-            draw_card(canvas, 200.0 * s, 318.0 * s, 496.0 * s, 160.0 * s, s);
-            canvas.surface.fill_rect(216.0 * s, 392.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
+            draw_card(canvas, 192.0 * s, 268.0 * s, 472.0 * s, 136.0 * s, s);
+            canvas.surface.fill_rect(210.0 * s, 314.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 356.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
         }
         _ => {
-            draw_card(canvas, 200.0 * s, 76.0 * s, 496.0 * s, 140.0 * s, s);
-            draw_card(canvas, 200.0 * s, 228.0 * s, 496.0 * s, 250.0 * s, s);
-            canvas.surface.fill_rect(216.0 * s, 316.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(216.0 * s, 368.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
-            canvas.surface.fill_rect(216.0 * s, 420.0 * s, 464.0 * s, 1.0, ui::DIVIDER, 1.0);
+            draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 128.0 * s, s);
+            draw_card(canvas, 192.0 * s, 208.0 * s, 472.0 * s, 192.0 * s, s);
+            canvas.surface.fill_rect(210.0 * s, 256.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 304.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 352.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
             draw_overlay_preview_scene(canvas, draft, res, s);
         }
     }
@@ -853,50 +844,29 @@ fn paint_settings_surface(
     canvas.draw_text(
         res.font_brand,
         "RecFrame",
-        RECT { left: si(50), top: si(15), right: si(166), bottom: si(35) },
+        RECT { left: si(48), top: si(15), right: si(158), bottom: si(35) },
         ui::INK,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
     canvas.draw_text(
         res.font_sub,
-        "v0.2.0",
-        RECT { left: si(50), top: si(34), right: si(166), bottom: si(50) },
-        ui::INK_SUB,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_sub,
-        "GPL-3.0 · 本地录制",
-        RECT { left: si(16), top: si(506), right: si(164), bottom: si(528) },
-        ui::INK_SUB,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_sub,
-        "设置保存后立即生效",
-        RECT { left: si(200), top: si(506), right: si(496), bottom: si(528) },
+        "v0.3.0",
+        RECT { left: si(48), top: si(34), right: si(158), bottom: si(49) },
         ui::INK_SUB,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
 
-    let (title, subtitle) = match page {
-        0 => ("常规", "录像保存目录、自动优化内存与临时缓存清理"),
-        1 => ("快捷键与目标", "全局热键组合、默认录制目标与开始前倒计时"),
-        2 => ("画面与声音", "帧率、分辨率、视频码率、鼠标光标与音频混音"),
-        _ => ("边框与提示", "电影机取景边框、浮动控制条与防串音微音效"),
+    let title = match page {
+        0 => "常规",
+        1 => "快捷键与目标",
+        2 => "画面与声音",
+        _ => "取景与提示",
     };
     canvas.draw_text(
         res.font_page_title,
         title,
-        RECT { left: si(200), top: si(18), right: si(696), bottom: si(44) },
+        RECT { left: si(192), top: si(20), right: si(664), bottom: si(48) },
         ui::INK,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_sub,
-        subtitle,
-        RECT { left: si(200), top: si(46), right: si(696), bottom: si(66) },
-        ui::INK_SUB,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
 
@@ -904,73 +874,30 @@ fn paint_settings_surface(
         0 => {
             canvas.draw_text(
                 res.font_card_title,
-                "保存位置",
-                RECT { left: si(216), top: si(88), right: si(680), bottom: si(112) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "成片自动保存到所选文件夹，临时标记放在其下的 Cache 目录。",
-                RECT { left: si(216), top: si(114), right: si(680), bottom: si(134) },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "默认路径为 C:\\Recording；若目录不可写将自动回退到应用数据目录。",
-                RECT { left: si(216), top: si(184), right: si(680), bottom: si(202) },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-
-            canvas.draw_text(
-                res.font_card_title,
-                "自动运行与资源优化",
-                RECT { left: si(216), top: si(236), right: si(680), bottom: si(260) },
+                "保存目录",
+                RECT { left: si(210), top: si(78), right: si(644), bottom: si(102) },
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
-                "登录 Windows 后自动启动",
-                RECT { left: si(216), top: si(268), right: si(620), bottom: si(290) },
+                "开机自动启动",
+                RECT { left: si(210), top: si(194), right: si(580), bottom: si(226) },
                 ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "开机后只待在托盘监听快捷键，不会自动开始录制",
-                RECT { left: si(216), top: si(290), right: si(620), bottom: si(310) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
-                "录制后自动优化闲置内存",
-                RECT { left: si(216), top: si(326), right: si(620), bottom: si(348) },
+                "录制后自动释放闲置内存",
+                RECT { left: si(210), top: si(246), right: si(580), bottom: si(278) },
                 ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "默认开启；仅在录制收尾后整理 RecFrame 自身工作集",
-                RECT { left: si(216), top: si(348), right: si(620), bottom: si(368) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "录制后自动清理临时缓存",
-                RECT { left: si(216), top: si(382), right: si(538), bottom: si(404) },
+                RECT { left: si(210), top: si(298), right: si(500), bottom: si(330) },
                 ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "默认开启；只清理 Cache 临时文件，绝不删录像",
-                RECT { left: si(216), top: si(404), right: si(538), bottom: si(424) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
         }
@@ -978,50 +905,42 @@ fn paint_settings_surface(
             canvas.draw_text(
                 res.font_card_title,
                 "全局快捷键",
-                RECT { left: si(216), top: si(88), right: si(680), bottom: si(112) },
+                RECT { left: si(210), top: si(74), right: si(644), bottom: si(96) },
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "开始 / 结束",
-                RECT { left: si(216), top: si(122), right: si(296), bottom: si(146) },
+                RECT { left: si(210), top: si(102), right: si(288), bottom: si(130) },
                 ui::INK_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "暂停 / 继续",
-                RECT { left: si(216), top: si(160), right: si(296), bottom: si(184) },
+                RECT { left: si(210), top: si(140), right: si(288), bottom: si(168) },
                 ui::INK_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
-                res.font_sub,
-                "两组热键不能相同；若被系统或其他程序占用，保存时会立刻提示更换。",
-                RECT { left: si(216), top: si(200), right: si(680), bottom: si(220) },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-
-            canvas.draw_text(
                 res.font_card_title,
-                "录制目标与倒计时",
-                RECT { left: si(216), top: si(258), right: si(680), bottom: si(282) },
+                "录制目标",
+                RECT { left: si(210), top: si(214), right: si(644), bottom: si(236) },
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_sub,
                 &draft.last_target_text,
-                RECT { left: si(216), top: si(398), right: si(476), bottom: si(422) },
+                RECT { left: si(210), top: si(338), right: si(472), bottom: si(366) },
                 ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
             canvas.draw_text(
                 res.font_body,
-                "开始前倒计时",
-                RECT { left: si(484), top: si(398), right: si(572), bottom: si(422) },
+                "倒计时",
+                RECT { left: si(486), top: si(338), right: si(540), bottom: si(366) },
                 ui::INK_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
@@ -1029,196 +948,118 @@ fn paint_settings_surface(
         2 => {
             canvas.draw_text(
                 res.font_card_title,
-                "画面参数",
-                RECT { left: si(216), top: si(86), right: si(680), bottom: si(110) },
+                "视频",
+                RECT { left: si(210), top: si(72), right: si(644), bottom: si(92) },
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "帧率",
-                RECT { left: si(216), top: si(120), right: si(264), bottom: si(144) },
+                RECT { left: si(210), top: si(98), right: si(250), bottom: si(126) },
                 ui::INK_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "分辨率",
-                RECT { left: si(454), top: si(120), right: si(504), bottom: si(144) },
+                RECT { left: si(430), top: si(98), right: si(478), bottom: si(126) },
                 ui::INK_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "自定义上限",
-                RECT { left: si(216), top: si(156), right: si(300), bottom: si(180) },
+                RECT { left: si(210), top: si(134), right: si(288), bottom: si(162) },
                 if custom_res_enabled { ui::INK_MUTED } else { ui::INK_DISABLED },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "×",
-                RECT { left: si(384), top: si(156), right: si(398), bottom: si(180) },
+                RECT { left: si(368), top: si(134), right: si(384), bottom: si(162) },
                 if custom_res_enabled { ui::INK_MUTED } else { ui::INK_DISABLED },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
-                res.font_sub,
-                "只缩小不放大，宽高自动取偶数",
-                RECT { left: si(490), top: si(156), right: si(680), bottom: si(180) },
-                ui::INK_SUB,
+                res.font_body,
+                "视频编码",
+                RECT { left: si(210), top: si(170), right: si(288), bottom: si(198) },
+                ui::INK_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
+                res.font_body,
+                "录制鼠标光标",
+                RECT { left: si(496), top: si(170), right: si(590), bottom: si(198) },
+                ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "视频码率",
-                RECT { left: si(216), top: si(194), right: si(300), bottom: si(218) },
+                RECT { left: si(210), top: si(206), right: si(288), bottom: si(234) },
                 ui::INK_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_sub,
                 "Mbps",
-                RECT { left: si(524), top: si(194), right: si(564), bottom: si(218) },
+                RECT { left: si(532), top: si(206), right: si(644), bottom: si(234) },
                 if custom_br_enabled { ui::INK_MUTED } else { ui::INK_DISABLED },
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "范围 1–200",
-                RECT { left: si(566), top: si(194), right: si(684), bottom: si(218) },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "默认采用 GPU 硬件 NV12 直出编码；帧率为目标上限，实际表现以设备为准。",
-                RECT { left: si(216), top: si(226), right: si(684), bottom: si(244) },
-                ui::INK_SUB,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_body,
-                "录制鼠标光标",
-                RECT { left: si(216), top: si(258), right: si(620), bottom: si(280) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "开启时将鼠标指针录进视频，关闭则录纯画面",
-                RECT { left: si(216), top: si(280), right: si(620), bottom: si(298) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
 
             canvas.draw_text(
-                res.font_card_title,
-                "声音采集",
-                RECT { left: si(216), top: si(328), right: si(680), bottom: si(350) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
                 res.font_body,
                 "录制系统声音",
-                RECT { left: si(216), top: si(352), right: si(620), bottom: si(372) },
+                RECT { left: si(210), top: si(280), right: si(580), bottom: si(308) },
                 ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "默认开启，收录桌面播放的所有声音",
-                RECT { left: si(216), top: si(372), right: si(620), bottom: si(390) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "录制麦克风",
-                RECT { left: si(216), top: si(396), right: si(620), bottom: si(416) },
+                RECT { left: si(210), top: si(322), right: si(580), bottom: si(350) },
                 ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "开启后与系统声音混合为一条 AAC 音轨",
-                RECT { left: si(216), top: si(416), right: si(620), bottom: si(434) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
                 res.font_body,
                 "麦克风设备",
-                RECT { left: si(216), top: si(440), right: si(300), bottom: si(464) },
+                RECT { left: si(210), top: si(364), right: si(288), bottom: si(392) },
                 if draft.record_microphone { ui::INK_MUTED } else { ui::INK_DISABLED },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
         }
         _ => {
             canvas.draw_text(
-                res.font_card_title,
-                "监看边框与提示音",
-                RECT { left: si(216), top: si(240), right: si(680), bottom: si(264) },
-                ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
                 res.font_body,
-                "显示录制边框与控制条",
-                RECT { left: si(216), top: si(268), right: si(620), bottom: si(290) },
+                "显示取景红框与时间码",
+                RECT { left: si(210), top: si(218), right: si(580), bottom: si(246) },
                 ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "录制和倒计时期间在屏幕显示取景角标与计时胶囊（点击穿透）",
-                RECT { left: si(216), top: si(290), right: si(620), bottom: si(310) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             let sub_color = if draft.show_border { ui::INK } else { ui::INK_DISABLED };
-            let sub_hint = if draft.show_border { ui::INK_SUB } else { ui::INK_DISABLED };
             canvas.draw_text(
                 res.font_body,
-                "把边框录入视频",
-                RECT { left: si(216), top: si(320), right: si(620), bottom: si(342) },
+                "将取景边框录入成片",
+                RECT { left: si(210), top: si(266), right: si(580), bottom: si(294) },
                 sub_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
-                res.font_sub,
-                "默认不录入；若系统无法排除将自动隐藏",
-                RECT { left: si(216), top: si(342), right: si(620), bottom: si(362) },
-                sub_hint,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
                 res.font_body,
-                "把控制条录入视频",
-                RECT { left: si(216), top: si(372), right: si(620), bottom: si(394) },
+                "将时间码录入成片",
+                RECT { left: si(210), top: si(314), right: si(580), bottom: si(342) },
                 sub_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
-                res.font_sub,
-                "默认不录入；可与边框分开控制是否进入成片",
-                RECT { left: si(216), top: si(394), right: si(620), bottom: si(414) },
-                sub_hint,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
                 res.font_body,
-                "录制提示音效",
-                RECT { left: si(216), top: si(426), right: si(552), bottom: si(448) },
+                "播放录制提示音",
+                RECT { left: si(210), top: si(362), right: si(516), bottom: si(390) },
                 ui::INK,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            canvas.draw_text(
-                res.font_sub,
-                "开始、暂停与结束时的轻柔提示音，不串进成片",
-                RECT { left: si(216), top: si(448), right: si(552), bottom: si(468) },
-                ui::INK_SUB,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
         }
@@ -1239,7 +1080,7 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                 0 => ("常规", GlyphKind::General),
                 1 => ("快捷键与目标", GlyphKind::Hotkey),
                 2 => ("画面与声音", GlyphKind::Media),
-                _ => ("边框与提示", GlyphKind::Frame),
+                _ => ("取景与提示", GlyphKind::Frame),
             };
             ui::draw_button(
                 dis.hDC,
@@ -1506,6 +1347,11 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         }
         _ => ResolutionMode::Native,
     };
+    let codec = if get_combo(hwnd, ID_CODEC) == 1 {
+        VideoCodec::Hevc
+    } else {
+        VideoCodec::H264
+    };
     let br_idx = get_combo(hwnd, ID_BITRATE);
     let bitrate = if br_idx <= 0 {
         BitrateMode::Auto
@@ -1532,6 +1378,7 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         output_dir,
         fps,
         resolution,
+        codec,
         bitrate,
         record_cursor: draft.record_cursor,
         record_system_audio: draft.record_system_audio,
@@ -1752,22 +1599,22 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let hit = UI.lock().ok().and_then(|g| {
                 g.as_ref().and_then(|st| {
                     let s = st.scale;
-                    let x_in = lx >= (216.0 * s) as i32 && lx <= (680.0 * s) as i32;
+                    let x_in = lx >= (210.0 * s) as i32 && lx <= (644.0 * s) as i32;
                     if !x_in {
                         return None;
                     }
                     let y = (ly as f32 / s).round() as i32;
                     match st.page {
-                        0 if (266..=316).contains(&y) => Some(ID_AUTOSTART),
-                        0 if (324..=372).contains(&y) => Some(ID_TRIM),
-                        0 if (380..=428).contains(&y) && lx <= (538.0 * s) as i32 => Some(ID_AUTO_CLEAN),
-                        2 if (256..=302).contains(&y) => Some(ID_RECORD_CURSOR),
-                        2 if (350..=390).contains(&y) => Some(ID_SOUND_SYSTEM),
-                        2 if (394..=434).contains(&y) => Some(ID_MIC),
-                        3 if (266..=314).contains(&y) => Some(ID_SHOW_BORDER),
-                        3 if (318..=366).contains(&y) => Some(ID_RECORD_BORDER),
-                        3 if (370..=418).contains(&y) => Some(ID_RECORD_BAR),
-                        3 if (424..=472).contains(&y) && lx <= (552.0 * s) as i32 => Some(ID_SOUND_EFFECTS),
+                        0 if (188..=234).contains(&y) => Some(ID_AUTOSTART),
+                        0 if (238..=286).contains(&y) => Some(ID_TRIM),
+                        0 if (290..=338).contains(&y) && lx <= (500.0 * s) as i32 => Some(ID_AUTO_CLEAN),
+                        2 if (168..=198).contains(&y) && lx >= (494.0 * s) as i32 => Some(ID_RECORD_CURSOR),
+                        2 if (272..=312).contains(&y) => Some(ID_SOUND_SYSTEM),
+                        2 if (316..=354).contains(&y) => Some(ID_MIC),
+                        3 if (210..=254).contains(&y) => Some(ID_SHOW_BORDER),
+                        3 if (258..=302).contains(&y) => Some(ID_RECORD_BORDER),
+                        3 if (306..=350).contains(&y) => Some(ID_RECORD_BAR),
+                        3 if (354..=398).contains(&y) && lx <= (516.0 * s) as i32 => Some(ID_SOUND_EFFECTS),
                         _ => None,
                     }
                 })
@@ -1969,12 +1816,12 @@ mod tests {
                 0 => ("常规", GlyphKind::General),
                 1 => ("快捷键与目标", GlyphKind::Hotkey),
                 2 => ("画面与声音", GlyphKind::Media),
-                _ => ("边框与提示", GlyphKind::Frame),
+                _ => ("取景与提示", GlyphKind::Frame),
             };
-            let y = 72 + idx as i32 * 42;
+            let y = 70 + idx as i32 * 42;
             ui::draw_button(
                 hdc,
-                RECT { left: 12, top: y, right: 164, bottom: y + 36 },
+                RECT { left: 12, top: y, right: 156, bottom: y + 36 },
                 text,
                 res.font_btn,
                 ButtonStyle::NavItem { active: page == idx, glyph },
@@ -1988,7 +1835,7 @@ mod tests {
         }
         ui::draw_button(
             hdc,
-            RECT { left: 508, top: 500, right: 596, bottom: 534 },
+            RECT { left: 476, top: 428, right: 564, bottom: 460 },
             "取消",
             res.font_btn,
             ButtonStyle::Secondary,
@@ -2001,7 +1848,7 @@ mod tests {
         );
         ui::draw_button(
             hdc,
-            RECT { left: 608, top: 500, right: 696, bottom: 534 },
+            RECT { left: 576, top: 428, right: 664, bottom: 460 },
             "保存",
             res.font_btn,
             ButtonStyle::Primary,
@@ -2018,55 +1865,56 @@ mod tests {
                 canvas.draw_text(
                     res.font_body,
                     &settings.output_dir.to_string_lossy(),
-                    RECT { left: 224, top: 151, right: 588, bottom: 169 },
+                    RECT { left: 218, top: 121, right: 546, bottom: 139 },
                     ui::INK,
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
                 );
-                ui::draw_button(hdc, RECT { left: 604, top: 144, right: 680, bottom: 176 }, "浏览…", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 276, right: 680, bottom: 304 }, draft.autostart, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 334, right: 680, bottom: 362 }, draft.trim_memory, false, false, false, ui::CARD, scale);
-                ui::draw_button(hdc, RECT { left: 546, top: 390, right: 622, bottom: 418 }, "清理缓存", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 390, right: 680, bottom: 418 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale);
+                ui::draw_button(hdc, RECT { left: 566, top: 114, right: 644, bottom: 146 }, "浏览…", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 196, right: 644, bottom: 224 }, draft.autostart, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 248, right: 644, bottom: 276 }, draft.trim_memory, false, false, false, ui::CARD, scale);
+                ui::draw_button(hdc, RECT { left: 510, top: 300, right: 586, bottom: 328 }, "清理缓存", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 300, right: 644, bottom: 328 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale);
             }
             1 => {
-                render_combo_mock(&mut canvas, RECT { left: 300, top: 120, right: 408, bottom: 148 }, "PrtSc", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 300, top: 158, right: 408, bottom: 186 }, "PrtSc", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 576, top: 396, right: 680, bottom: 424 }, "关闭", res.font_body, true);
+                render_combo_mock(&mut canvas, RECT { left: 292, top: 102, right: 396, bottom: 130 }, "PrtSc", res.font_body, true);
+                render_combo_mock(&mut canvas, RECT { left: 292, top: 140, right: 396, bottom: 168 }, "PrtSc", res.font_body, true);
+                render_combo_mock(&mut canvas, RECT { left: 544, top: 338, right: 644, bottom: 366 }, "关闭", res.font_body, true);
                 for (i, (label, bit)) in [("Ctrl", MOD_CONTROL), ("Alt", MOD_ALT), ("Shift", MOD_SHIFT), ("Win", MOD_WIN)].iter().enumerate() {
-                    let x = 416 + i as i32 * 66;
-                    ui::draw_button(hdc, RECT { left: x, top: 120, right: x + 60, bottom: 148 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.start_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
-                    ui::draw_button(hdc, RECT { left: x, top: 158, right: x + 60, bottom: 186 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.pause_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
+                    let x = 406 + i as i32 * 61;
+                    ui::draw_button(hdc, RECT { left: x, top: 102, right: x + 55, bottom: 130 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.start_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
+                    ui::draw_button(hdc, RECT { left: x, top: 140, right: x + 55, bottom: 168 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.pause_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
                 }
                 for (i, (mode, glyph, title, sub)) in [
-                    (TargetMode::Mouse, GlyphKind::Monitor, "鼠标所在显示器", "自动录光标所在屏幕"),
-                    (TargetMode::Ask, GlyphKind::TargetAsk, "每次询问", "选显示器、窗口或框选"),
-                    (TargetMode::Last, GlyphKind::TargetLast, "沿用上次目标", "复用上次显示器或区域"),
+                    (TargetMode::Mouse, GlyphKind::Monitor, "鼠标所在显示器", "自动录当前屏幕"),
+                    (TargetMode::Ask, GlyphKind::TargetAsk, "每次询问", "显示器/窗口/区域"),
+                    (TargetMode::Last, GlyphKind::TargetLast, "沿用上次目标", "复用上次选择"),
                 ]
                 .iter()
                 .enumerate()
                 {
-                    let x = 216 + i as i32 * 158;
-                    ui::draw_target_card(hdc, RECT { left: x, top: 288, right: x + 148, bottom: 372 }, *glyph, title, sub, res.font_btn, res.font_sub, draft.target == *mode, false, false, false, ui::CARD, scale);
+                    let x = 210 + i as i32 * 149;
+                    ui::draw_target_card(hdc, RECT { left: x, top: 244, right: x + 138, bottom: 322 }, *glyph, title, sub, res.font_btn, res.font_sub, draft.target == *mode, false, false, false, ui::CARD, scale);
                 }
             }
             2 => {
-                render_combo_mock(&mut canvas, RECT { left: 266, top: 118, right: 440, bottom: 146 }, "60 FPS", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 508, top: 118, right: 680, bottom: 146 }, "原生分辨率", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 304, top: 192, right: 438, bottom: 220 }, "自动", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 304, top: 438, right: 680, bottom: 466 }, "系统默认麦克风", res.font_body, draft.record_microphone);
-                canvas.draw_text(res.font_body, "1920", RECT { left: 312, top: 159, right: 372, bottom: 177 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                canvas.draw_text(res.font_body, "1080", RECT { left: 408, top: 159, right: 468, bottom: 177 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                canvas.draw_text(res.font_body, "20", RECT { left: 456, top: 197, right: 510, bottom: 215 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 266, right: 680, bottom: 294 }, draft.record_cursor, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 356, right: 680, bottom: 384 }, draft.record_system_audio, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 402, right: 680, bottom: 430 }, draft.record_microphone, false, false, false, ui::CARD, scale);
+                render_combo_mock(&mut canvas, RECT { left: 254, top: 98, right: 418, bottom: 126 }, "60 FPS", res.font_body, true);
+                render_combo_mock(&mut canvas, RECT { left: 482, top: 98, right: 644, bottom: 126 }, "原生分辨率", res.font_body, true);
+                render_combo_mock(&mut canvas, RECT { left: 292, top: 170, right: 478, bottom: 198 }, "H.264（通用）", res.font_body, true);
+                render_combo_mock(&mut canvas, RECT { left: 292, top: 206, right: 448, bottom: 234 }, "智能画质（推荐）", res.font_body, true);
+                render_combo_mock(&mut canvas, RECT { left: 292, top: 364, right: 644, bottom: 392 }, "系统默认麦克风", res.font_body, draft.record_microphone);
+                canvas.draw_text(res.font_body, "1920", RECT { left: 300, top: 139, right: 354, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                canvas.draw_text(res.font_body, "1080", RECT { left: 396, top: 139, right: 450, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                canvas.draw_text(res.font_body, "20", RECT { left: 466, top: 211, right: 516, bottom: 229 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 170, right: 644, bottom: 198 }, draft.record_cursor, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 280, right: 644, bottom: 308 }, draft.record_system_audio, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 322, right: 644, bottom: 350 }, draft.record_microphone, false, false, false, ui::CARD, scale);
             }
             _ => {
-                ui::draw_toggle(hdc, RECT { left: 634, top: 276, right: 680, bottom: 304 }, draft.show_border, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 328, right: 680, bottom: 356 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 380, right: 680, bottom: 408 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale);
-                ui::draw_button(hdc, RECT { left: 562, top: 434, right: 622, bottom: 462 }, "试听", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 634, top: 434, right: 680, bottom: 462 }, draft.sound_effects, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 218, right: 644, bottom: 246 }, draft.show_border, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 266, right: 644, bottom: 294 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale);
+                ui::draw_button(hdc, RECT { left: 526, top: 362, right: 586, bottom: 390 }, "试听", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale);
             }
         }
 

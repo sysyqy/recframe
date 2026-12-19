@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::SyncSender;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -25,7 +25,12 @@ use windows::Win32::System::Com::{
 
 use crate::encoder::{AUDIO_CHANNELS, AUDIO_RATE};
 use crate::recorder::Msg;
-use crate::win::{fail, qpc_to_100ns, wide};
+use crate::win::{fail, qpc_now, qpc_to_100ns, wide};
+
+const MIX_WINDOW_100NS: i64 = 250_000;
+const SOLO_FLUSH_100NS: i64 = 400_000;
+const MAX_AUDIO_QUEUE_PACKETS: usize = 64;
+const MAX_IN_FLIGHT_AUDIO: usize = 64;
 
 pub struct AudioOptions {
     pub system: bool,
@@ -235,7 +240,8 @@ impl Drop for Source {
 
 /// 起一个线程采声音。系统声音和麦克风按开关分别启动，一个失败不影响另一个。
 pub fn spawn(
-    sender: SyncSender<Msg>,
+    sender: Sender<Msg>,
+    in_flight: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     options: AudioOptions,
@@ -243,7 +249,7 @@ pub fn spawn(
     thread::Builder::new()
         .name("recframe-audio".to_string())
         .spawn(move || {
-            if let Err(err) = capture(&sender, &stop, &paused, &options) {
+            if let Err(err) = capture(&sender, &in_flight, &stop, &paused, &options) {
                 log::error(format!("声音采集失败：{err}"));
             }
         })
@@ -251,19 +257,21 @@ pub fn spawn(
 }
 
 fn capture(
-    sender: &SyncSender<Msg>,
+    sender: &Sender<Msg>,
+    in_flight: &AtomicUsize,
     stop: &AtomicBool,
     paused: &AtomicBool,
     options: &AudioOptions,
 ) -> Result<()> {
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(fail("初始化音频线程 COM"))?;
-    let result = unsafe { capture_loop(sender, stop, paused, options) };
+    let result = unsafe { capture_loop(sender, in_flight, stop, paused, options) };
     unsafe { CoUninitialize() };
     result
 }
 
 unsafe fn capture_loop(
-    sender: &SyncSender<Msg>,
+    sender: &Sender<Msg>,
+    in_flight: &AtomicUsize,
     stop: &AtomicBool,
     paused: &AtomicBool,
     options: &AudioOptions,
@@ -330,11 +338,7 @@ unsafe fn capture_loop(
         let mut outgoing: Vec<AudioPacket> = Vec::new();
         match (has_system, has_mic) {
             (true, true) => {
-                while !system_queue.is_empty() && !mic_queue.is_empty() {
-                    let a = system_queue.pop_front().unwrap();
-                    let b = mic_queue.pop_front().unwrap();
-                    outgoing.push(mix_packets(a, b));
-                }
+                drain_mixed(&mut system_queue, &mut mic_queue, qpc_to_100ns(qpc_now()), &mut outgoing);
             }
             (true, false) => {
                 while let Some(packet) = system_queue.pop_front() {
@@ -352,7 +356,16 @@ unsafe fn capture_loop(
             }
         }
         for packet in outgoing {
-            if sender.try_send(Msg::Audio(packet)).is_err() {
+            if in_flight.load(Ordering::Relaxed) >= MAX_IN_FLIGHT_AUDIO {
+                dropped += 1;
+                if dropped == 1 {
+                    log::error("音频包来不及处理，开始丢弃");
+                }
+                continue;
+            }
+            in_flight.fetch_add(1, Ordering::Relaxed);
+            if sender.send(Msg::Audio(packet)).is_err() {
+                in_flight.fetch_sub(1, Ordering::Relaxed);
                 dropped += 1;
                 if dropped == 1 {
                     log::error("音频包来不及处理，开始丢弃");
@@ -363,6 +376,52 @@ unsafe fn capture_loop(
     }
     let _ = sender;
     Ok(())
+}
+
+/// 双路混音调度：当一路静音短暂不吐包时，另一路超过 40ms 或队列超 4 包即先独立写出，避免阻塞堆积。
+pub(crate) fn drain_mixed(
+    system_queue: &mut VecDeque<AudioPacket>,
+    mic_queue: &mut VecDeque<AudioPacket>,
+    now_100ns: i64,
+    out: &mut Vec<AudioPacket>,
+) {
+    while system_queue.len() > MAX_AUDIO_QUEUE_PACKETS {
+        let _ = system_queue.pop_front();
+    }
+    while mic_queue.len() > MAX_AUDIO_QUEUE_PACKETS {
+        let _ = mic_queue.pop_front();
+    }
+
+    loop {
+        match (system_queue.front(), mic_queue.front()) {
+            (Some(a), Some(b)) => {
+                if (a.time_100ns - b.time_100ns).abs() <= MIX_WINDOW_100NS {
+                    let a = system_queue.pop_front().unwrap();
+                    let b = mic_queue.pop_front().unwrap();
+                    out.push(mix_packets(a, b));
+                } else if a.time_100ns < b.time_100ns {
+                    out.push(system_queue.pop_front().unwrap());
+                } else {
+                    out.push(mic_queue.pop_front().unwrap());
+                }
+            }
+            (Some(a), None) => {
+                if now_100ns - a.time_100ns >= SOLO_FLUSH_100NS || system_queue.len() > 4 {
+                    out.push(system_queue.pop_front().unwrap());
+                } else {
+                    break;
+                }
+            }
+            (None, Some(b)) => {
+                if now_100ns - b.time_100ns >= SOLO_FLUSH_100NS || mic_queue.len() > 4 {
+                    out.push(mic_queue.pop_front().unwrap());
+                } else {
+                    break;
+                }
+            }
+            (None, None) => break,
+        }
+    }
 }
 
 /// 把系统声音和麦克风两路对齐混合，长度取较长的一路，短的一路补零。
@@ -513,4 +572,40 @@ fn read_sample(bytes: &[u8], offset: usize, format: &SourceFormat) -> f32 {
 
 fn to_i16(value: f32) -> i16 {
     (value.clamp(-1.0, 1.0) * 32767.0) as i16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_mixed_flushes_mic_when_system_silent() {
+        let mut sys = VecDeque::new();
+        let mut mic = VecDeque::new();
+        mic.push_back(AudioPacket { time_100ns: 1_000_000, pcm: vec![100, -100] });
+        let mut out = Vec::new();
+        // 未超过 40ms 先等待
+        drain_mixed(&mut sys, &mut mic, 1_100_000, &mut out);
+        assert!(out.is_empty());
+        assert_eq!(mic.len(), 1);
+        // 超过 40ms 自动单路写出，不阻塞堆积
+        drain_mixed(&mut sys, &mut mic, 1_500_000, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].pcm, vec![100, -100]);
+        assert!(mic.is_empty());
+    }
+
+    #[test]
+    fn drain_mixed_aligns_concurrent_packets() {
+        let mut sys = VecDeque::new();
+        let mut mic = VecDeque::new();
+        sys.push_back(AudioPacket { time_100ns: 1_000_000, pcm: vec![1000, -1000] });
+        mic.push_back(AudioPacket { time_100ns: 1_100_000, pcm: vec![500, 500] });
+        let mut out = Vec::new();
+        drain_mixed(&mut sys, &mut mic, 1_200_000, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].time_100ns, 1_000_000);
+        assert_eq!(out[0].pcm, vec![1500, -500]);
+        assert!(sys.is_empty() && mic.is_empty());
+    }
 }

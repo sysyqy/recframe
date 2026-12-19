@@ -18,8 +18,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFY_ICON_DATA_FLAGS, NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFY_ICON_DATA_FLAGS, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
@@ -174,6 +174,9 @@ pub fn run(settings: Settings) -> Result<()> {
             });
         }
         update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+        let _ = thread::Builder::new()
+            .name("recframe-warmup".to_string())
+            .spawn(crate::encoder::warmup_mf);
         SetTimer(Some(hwnd), TIMER_IDLE_DIAG, 30_000, None);
         SetTimer(Some(hwnd), TIMER_RECORD_DIAG, 2_000, None);
         for error in &hotkey_errors {
@@ -266,7 +269,7 @@ fn notify(hwnd: HWND, title: &str, text: &str) {
         let mut data = tray_data(hwnd, HICON::default(), NOTIFY_ICON_DATA_FLAGS(NIF_INFO.0));
         copy_wide(&mut data.szInfoTitle, title);
         copy_wide(&mut data.szInfo, text);
-        data.dwInfoFlags = NIIF_INFO;
+        data.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
         let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 }
@@ -499,13 +502,10 @@ fn post(target: Threaded<HWND>, message: u32, ok: bool) {
 }
 
 fn on_start_stop(hwnd: HWND) {
-    let (state, settings, pending_choice) = {
-        let Ok(mut guard) = APP.lock() else { return };
-        let Some(app) = guard.as_mut() else { return };
-        let state = app.state;
-        let settings = app.settings.clone();
-        let choice = app.countdown_choice.take();
-        (state, settings, choice)
+    let (state, settings) = {
+        let Ok(guard) = APP.lock() else { return };
+        let Some(app) = guard.as_ref() else { return };
+        (app.state, app.settings.clone())
     };
     match state {
         RecordingState::Idle => {
@@ -523,7 +523,6 @@ fn on_start_stop(hwnd: HWND) {
             }
         }
         RecordingState::Recording | RecordingState::Paused => {
-            let _ = pending_choice;
             stop_flow(hwnd);
         }
         RecordingState::Stopping => {}
@@ -686,20 +685,38 @@ fn overlay_spec(rect: windows::Win32::Foundation::RECT, mode: OverlayMode, setti
 }
 
 fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
+    // 按下开始键立即显示红框或切换倒计时状态，消除后台初始化带来的 1 秒视觉等待。
+    let immediate_rect = targets::resolve(&choice).ok().map(|t| t.rect);
     if let Ok(mut guard) = APP.lock() {
         if let Some(app) = guard.as_mut() {
             app.state = RecordingState::Starting;
             app.pending_stop = false;
+            if settings.show_border {
+                if app.overlay_shown {
+                    app.overlay.set_mode(OverlayMode::Recording);
+                } else if let Some(rect) = immediate_rect {
+                    app.overlay.show(overlay_spec(rect, OverlayMode::Recording, settings));
+                    app.overlay_shown = true;
+                }
+            }
         }
     }
     update_tray_state(hwnd, RecordingState::Starting, "RecFrame · 正在启动录制…");
     let settings = settings.clone();
     let target_handle = Threaded(hwnd);
     thread::spawn(move || {
-        if settings.sound_effects {
-            sound::play_sync(Cue::Start);
-            std::thread::sleep(std::time::Duration::from_millis(35));
-        }
+        // 提示音与编码器初始化并行执行，仅在开启音频采集前同步等待播完，避免串音且零额外等待。
+        let pre_audio_wait = if settings.sound_effects {
+            thread::Builder::new()
+                .name("recframe-cue".to_string())
+                .spawn(|| {
+                    sound::play_sync(Cue::Start);
+                    std::thread::sleep(std::time::Duration::from_millis(35));
+                })
+                .ok()
+        } else {
+            None
+        };
         let outcome = (|| -> Result<(Recorder, Vec<String>)> {
             let plan = recorder::resolve_output_dir(&settings)?;
             let target = targets::resolve(&choice)?;
@@ -714,6 +731,7 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
                 path,
                 output_dir: plan.dir,
                 warnings,
+                pre_audio_wait,
             })?;
             Ok((recorder, Vec::new()))
         })();
@@ -753,7 +771,6 @@ fn started(hwnd: HWND, ok: bool) {
             return;
         };
         let mut warnings_to_show = warnings.clone();
-        let mut notify_info: Option<(String, String, String)> = None;
         if let Ok(mut guard) = APP.lock() {
             let Some(app) = guard.as_mut() else { return };
             app.recorder = Some(recorder);
@@ -776,23 +793,16 @@ fn started(hwnd: HWND, ok: bool) {
             app.state = RecordingState::Recording;
             let settings = app.settings.clone();
             let rect = app.recorder.as_ref().map(|r| r.target_rect()).unwrap_or_default();
-            let title = app.recorder.as_ref().map(|r| r.target_title().to_string()).unwrap_or_default();
             if app.overlay_shown {
                 app.overlay.set_mode(OverlayMode::Recording);
             } else if settings.show_border {
                 app.overlay.show(overlay_spec(rect, OverlayMode::Recording, &settings));
                 app.overlay_shown = true;
             }
-            let stop_key = settings.start_stop.describe();
-            let pause_key = settings.pause_resume.describe();
-            notify_info = Some((title, stop_key, pause_key));
             stop_now = app.pending_stop;
             app.pending_stop = false;
         }
         update_tray_state(hwnd, RecordingState::Recording, "RecFrame · 正在录制");
-        if let Some((title, stop_key, pause_key)) = notify_info {
-            notify(hwnd, "开始录制", &format!("{title} · 再按 {stop_key} 结束，{pause_key} 暂停"));
-        }
         if let Some(first) = warnings_to_show.drain(..).next() {
             notify(hwnd, "录制提示", &first);
         }
@@ -822,6 +832,7 @@ fn started(hwnd: HWND, ok: bool) {
 
 fn on_pause_resume(hwnd: HWND) {
     let mut changed: Option<(RecordingState, String, bool)> = None;
+    let mut resume_cue = false;
     if let Ok(mut guard) = APP.lock() {
         let Some(app) = guard.as_mut() else { return };
         match app.state {
@@ -840,30 +851,38 @@ fn on_pause_resume(hwnd: HWND) {
                 ));
             }
             RecordingState::Paused => {
-                if app.settings.sound_effects {
-                    sound::play_sync(Cue::Resume);
-                    std::thread::sleep(std::time::Duration::from_millis(25));
-                }
-                if let Some(recorder) = app.recorder.as_ref() {
-                    recorder.resume();
-                }
-                app.state = RecordingState::Recording;
-                if app.overlay_shown {
-                    app.overlay.set_mode(OverlayMode::Recording);
-                }
-                changed = Some((RecordingState::Recording, String::new(), false));
+                resume_cue = app.settings.sound_effects;
             }
             _ => {}
         }
     }
-    if let Some((state, resume, play_pause)) = changed {
+    if resume_cue {
+        sound::play_sync(Cue::Resume);
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    if changed.is_none() {
+        if let Ok(mut guard) = APP.lock() {
+            if let Some(app) = guard.as_mut() {
+                if app.state == RecordingState::Paused {
+                    if let Some(recorder) = app.recorder.as_ref() {
+                        recorder.resume();
+                    }
+                    app.state = RecordingState::Recording;
+                    if app.overlay_shown {
+                        app.overlay.set_mode(OverlayMode::Recording);
+                    }
+                    changed = Some((RecordingState::Recording, String::new(), false));
+                }
+            }
+        }
+    }
+    if let Some((state, _resume, play_pause)) = changed {
         match state {
             RecordingState::Paused => {
                 if play_pause {
                     sound::play_async(Cue::Pause);
                 }
                 update_tray_state(hwnd, RecordingState::Paused, "RecFrame · 已暂停");
-                notify(hwnd, "已暂停", &format!("按 {resume} 继续录制"));
             }
             RecordingState::Recording => {
                 update_tray_state(hwnd, RecordingState::Recording, "RecFrame · 正在录制");
@@ -925,14 +944,16 @@ fn stopped(hwnd: HWND, ok: bool) {
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_else(|| summary.path.display().to_string());
-            let text = format!(
-                "{} · {}×{} · 约 {:.0} FPS · {:.1} 秒",
-                file, summary.width, summary.height, summary.actual_fps, summary.seconds
-            );
-            if summary.warnings.is_empty() {
-                notify(hwnd, "已保存", &text);
-            } else {
-                notify(hwnd, "已保存（有提示）", &format!("{text}\n{}", summary.warnings.join("；")));
+            if !summary.warnings.is_empty() {
+                let text = format!(
+                    "{} · {}×{} · {:.1} 秒\n{}",
+                    file,
+                    summary.width,
+                    summary.height,
+                    summary.seconds,
+                    summary.warnings.join("；")
+                );
+                notify(hwnd, "已保存（有提示）", &text);
             }
             diagnostics::log("after-stop-idle", Some(summary.path.parent().unwrap_or(std::path::Path::new("."))), "");
         }

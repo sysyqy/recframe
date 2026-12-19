@@ -125,6 +125,21 @@ pub enum ResolutionMode {
 pub const RESOLUTION_CHOICES: &[u32] = &[720, 1080, 1440, 2160];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoCodec {
+    H264,
+    Hevc,
+}
+
+impl VideoCodec {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264（通用）",
+            Self::Hevc => "H.265 / HEVC（省体积）",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BitrateMode {
     Auto,
     FixedMbps(u32),
@@ -144,9 +159,13 @@ impl BitrateMode {
         }
     }
 
+    pub fn is_quality_vbr(self) -> bool {
+        matches!(self, Self::Auto)
+    }
+
     pub fn describe(self) -> String {
         match self {
-            Self::Auto => "自动".to_string(),
+            Self::Auto => "智能画质（推荐）".to_string(),
             Self::FixedMbps(mbps) => format!("{mbps} Mbps"),
         }
     }
@@ -227,12 +246,13 @@ impl SavedTarget {
     }
 }
 
-/// V0.1 的全部设置。
+/// RecFrame 全部设置。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub output_dir: PathBuf,
     pub fps: FpsMode,
     pub resolution: ResolutionMode,
+    pub codec: VideoCodec,
     pub bitrate: BitrateMode,
     pub record_cursor: bool,
     pub record_system_audio: bool,
@@ -259,6 +279,7 @@ impl Default for Settings {
             output_dir: PathBuf::from(r"C:\Recording"),
             fps: FpsMode::Fixed(60),
             resolution: ResolutionMode::Native,
+            codec: VideoCodec::H264,
             bitrate: BitrateMode::Auto,
             record_cursor: true,
             record_system_audio: true,
@@ -397,6 +418,13 @@ impl Settings {
             }
         ));
         out.push_str(&format!(
+            "codec={}\n",
+            match self.codec {
+                VideoCodec::H264 => "h264",
+                VideoCodec::Hevc => "hevc",
+            }
+        ));
+        out.push_str(&format!(
             "bitrate={}\n",
             match self.bitrate {
                 BitrateMode::Auto => "auto".to_string(),
@@ -481,6 +509,12 @@ impl Settings {
                                 settings.resolution
                             }
                         }
+                    };
+                }
+                "codec" => {
+                    settings.codec = match value {
+                        "hevc" | "h265" | "H265" | "HEVC" => VideoCodec::Hevc,
+                        _ => VideoCodec::H264,
                     };
                 }
                 "bitrate" => {
@@ -585,6 +619,7 @@ mod tests {
         settings.output_dir = PathBuf::from(r"D:\clips");
         settings.fps = FpsMode::FollowRefresh;
         settings.resolution = ResolutionMode::Custom { max_width: 1600, max_height: 900 };
+        settings.codec = VideoCodec::Hevc;
         settings.bitrate = BitrateMode::FixedMbps(32);
         settings.record_cursor = false;
         settings.record_microphone = true;
