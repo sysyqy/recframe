@@ -65,6 +65,8 @@ pub struct ShowSpec {
     /// 不录进视频：用 WDA_EXCLUDEFROMCAPTURE 排除。
     pub exclude_border: bool,
     pub exclude_bar: bool,
+    /// 边框粗细（逻辑像素），按 DPI 放大。
+    pub border_px: f32,
 }
 
 enum OverlayCommand {
@@ -594,7 +596,8 @@ impl Visual {
             return;
         }
         let secs = dt.as_secs_f32();
-        let kp = if self.exiting { 22.0 } else { 17.0 };
+        // 停止时放慢收束速度，让红框向中心收拢再淡出，时长约 0.6 秒。
+        let kp = if self.exiting { 6.5 } else { 17.0 };
         let fp = 1.0 - (-kp * secs).exp();
         let fc = 1.0 - (-15.0 * secs).exp();
         self.progress += (self.target_progress - self.progress) * fp;
@@ -627,14 +630,14 @@ impl Visual {
     }
 
     fn finished(&self) -> bool {
-        self.exiting && self.alpha <= 0.02
+        self.exiting && (self.alpha <= 0.02 || self.progress <= 0.02)
     }
 }
 
-fn update_edges(w: Windows, rect: &RECT, progress: f32, alpha: f32, color: (u8, u8, u8), scale: f32) {
+fn update_edges(w: Windows, rect: &RECT, progress: f32, alpha: f32, color: (u8, u8, u8), scale: f32, border_px: f32) {
     let total_w = (rect.right - rect.left).max(4);
     let total_h = (rect.bottom - rect.top).max(4);
-    let t = (3.0 * scale).round().clamp(2.0, 5.0) as i32;
+    let t = (border_px.max(1.0) * scale).round().clamp(2.0, 14.0) as i32;
     let p = progress.clamp(0.0, 1.0);
     let cur_w = ((total_w as f32) * p).round().max(t as f32) as i32;
     let cur_h = ((total_h as f32) * p).round().max(t as f32) as i32;
@@ -771,7 +774,7 @@ fn run(rx: Receiver<OverlayCommand>) {
                 || (alpha - last_alpha).abs() > 0.004
                 || color != last_color;
             if state.border_ok && edge_changed {
-                update_edges(*w, &state.spec.rect, progress, alpha, color, scale);
+                update_edges(*w, &state.spec.rect, progress, alpha, color, scale, state.spec.border_px);
                 last_progress = progress;
                 last_alpha = alpha;
                 last_color = color;

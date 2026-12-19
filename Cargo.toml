@@ -1,10 +1,10 @@
 [package]
 name = "recframe"
-version = "0.4.5"
+version = "0.5.0"
 edition = "2021"
 publish = false
-license = "GPL-3.0-only"
-description = "按一下快捷键录制屏幕的 Windows 小工具"
+license = "Apache-2.0"
+description = "RecFrame 录屏：按一下热键开始和结束的轻量屏幕录制工具"
 
 [workspace]
 members = ["crates/core", "crates/platform-windows"]

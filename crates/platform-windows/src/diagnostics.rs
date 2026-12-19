@@ -58,7 +58,7 @@ pub fn log_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("RecFrame").join("logs").join("diagnostics.log")
+    base.join("RecFrame").join("logs").join(format!("RecFrame QY_diag_{}.log", chrono::Local::now().format("%Y-%m-%d")))
 }
 
 pub fn sample() -> Sample {
@@ -208,3 +208,4 @@ pub fn log_environment() {
 pub fn note_event(tag: &str, output_dir: Option<&Path>) {
     log(tag, output_dir, "");
 }
+

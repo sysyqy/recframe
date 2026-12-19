@@ -655,6 +655,8 @@ pub enum GlyphKind {
     Window,
     TargetAsk,
     TargetLast,
+    Camera,
+    Info,
 }
 
 pub fn draw_glyph(s: &mut Surface, kind: GlyphKind, cx: f32, cy: f32, box_size: f32, color: (u8, u8, u8), scale: f32) {
@@ -717,6 +719,20 @@ pub fn draw_glyph(s: &mut Surface, kind: GlyphKind, cx: f32, cy: f32, box_size: 
             s.stroke_segment(cx, cy - u * 0.36, cx, cy + u * 0.04, t, color, 1.0);
             s.stroke_segment(cx, cy + u * 0.04, cx + u * 0.28, cy + u * 0.22, t, color, 1.0);
         }
+        GlyphKind::Camera => {
+            // 摄像机机身 + 顶部取景凸起 + 圆形镜头
+            s.stroke_round_rect(cx - u * 0.9, cy - u * 0.5, u * 1.8, u * 1.02, 2.4 * scale, t, color, 1.0);
+            s.stroke_segment(cx - u * 0.3, cy - u * 0.5, cx - u * 0.15, cy - u * 0.82, t, color, 1.0);
+            s.stroke_segment(cx - u * 0.15, cy - u * 0.82, cx + u * 0.22, cy - u * 0.82, t, color, 1.0);
+            s.stroke_segment(cx + u * 0.22, cy - u * 0.82, cx + u * 0.37, cy - u * 0.5, t, color, 1.0);
+            s.stroke_round_rect(cx - u * 0.3, cy - u * 0.27, u * 0.6, u * 0.54, u * 0.3, t, color, 1.0);
+        }
+        GlyphKind::Info => {
+            // 圆圈里的感叹号
+            s.stroke_round_rect(cx - u * 0.82, cy - u * 0.82, u * 1.64, u * 1.64, u * 0.82, t, color, 1.0);
+            s.stroke_segment(cx, cy - u * 0.34, cx, cy + u * 0.12, t, color, 1.0);
+            s.fill_circle(cx, cy + u * 0.42, 1.1 * scale, color, 1.0);
+        }
     }
 }
 
@@ -731,7 +747,7 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
     let sc = size as f32 / 64.0;
     let stroke = 5.0 * sc;
     let white = (255u8, 255u8, 255u8);
-    let dot_color = if dot == REC_BRAND { white } else { dot };
+    let dot_color = white;
     for py in 0..size {
         for px in 0..size {
             let mut ar = 0.0f32;
@@ -750,9 +766,9 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
                     let d_bg = sdf_round_rect(fx, fy, 0.0 * sc, 0.0 * sc, 64.0 * sc, 64.0 * sc, 16.0 * sc);
                     let cov_bg = (0.5 - d_bg).clamp(0.0, 1.0);
                     if cov_bg > 0.0 {
-                        cr = REC_BRAND.0 as f32;
-                        cg = REC_BRAND.1 as f32;
-                        cb = REC_BRAND.2 as f32;
+                        cr = dot.0 as f32;
+                        cg = dot.1 as f32;
+                        cb = dot.2 as f32;
                         ca = cov_bg;
                     }
 
@@ -867,7 +883,7 @@ pub struct TrayIcons {
 impl TrayIcons {
     pub fn new(size: i32) -> Self {
         Self {
-            idle: create_brand_icon(size, REC_BRAND),
+            idle: create_brand_icon(size, ACCENT),
             countdown: create_brand_icon(size, COUNT),
             recording: create_brand_icon(size, REC),
             paused: create_brand_icon(size, PAUSE),

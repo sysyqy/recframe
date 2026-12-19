@@ -11,6 +11,7 @@ pub mod settings_ui;
 pub mod sound;
 pub mod targets;
 pub mod tray;
+pub mod updater;
 pub mod ui;
 pub mod win;
 

@@ -1,9 +1,9 @@
 [package]
 name = "recframe-platform-windows"
-version = "0.4.5"
+version = "0.5.0"
 edition = "2021"
 publish = false
-license = "GPL-3.0-only"
+license = "Apache-2.0"
 description = "RecFrame 的 Windows 平台实现：采集、编码、音频、热键和托盘"
 
 [dependencies]
@@ -24,11 +24,15 @@ windows = { version = "0.101.0", features = [
     "Win32_Media",
     "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
     "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Performance",
     "Win32_System_ProcessStatus",
@@ -46,3 +50,4 @@ windows = { version = "0.101.0", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
+

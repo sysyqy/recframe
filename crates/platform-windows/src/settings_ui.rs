@@ -53,7 +53,7 @@ const TIMER_ANIM: usize = 0x51;
 const HOTKEY_PROBE_ID: i32 = 0x7FFE;
 const ANIM_FRAME_MS: u32 = 16;
 const WIN_W: i32 = 688;
-const WIN_H: i32 = 472;
+const WIN_H: i32 = 560;
 const SIDEBAR_W: i32 = 168;
 
 const ID_BRAND: i32 = 1999;
@@ -79,6 +79,7 @@ const ID_TARGET_ASK: i32 = 1102;
 const ID_TARGET_LAST: i32 = 1103;
 const ID_COUNTDOWN: i32 = 1201;
 const ID_COUNTDOWN_EDIT: i32 = 1202;
+const ID_HOLD_STOP: i32 = 1203;
 const ID_CAPTURE_START: i32 = 1210;
 const ID_CAPTURE_PAUSE: i32 = 1211;
 const ID_FPS: i32 = 1301;
@@ -97,10 +98,16 @@ const ID_RECORD_BORDER: i32 = 1502;
 const ID_RECORD_BAR: i32 = 1503;
 const ID_SOUND_EFFECTS: i32 = 1504;
 const ID_TEST_SOUND: i32 = 1505;
+const ID_BORDER_WIDTH: i32 = 1506;
+const ID_SOUND_STYLE: i32 = 1507;
 const ID_AUTOSTART: i32 = 1601;
 const ID_TRIM: i32 = 1602;
 const ID_AUTO_CLEAN: i32 = 1603;
 const ID_CLEAN_CACHE_NOW: i32 = 1604;
+const ID_COPY_PATH: i32 = 1605;
+const ID_NOTIFY_SAVED: i32 = 1606;
+const ID_AUTO_UPDATE: i32 = 1607;
+const ID_CHECK_UPDATE: i32 = 1608;
 
 #[derive(Clone)]
 struct DraftState {
@@ -120,6 +127,12 @@ struct DraftState {
     trim_memory: bool,
     auto_clean_cache: bool,
     autostart: bool,
+    copy_path: bool,
+    notify_saved: bool,
+    auto_update: bool,
+    hold_stop_on: bool,
+    border_width: recframe_core::settings::BorderWidth,
+    sound_style: recframe_core::settings::SoundStyle,
     last_target_text: String,
     bitrate_hint: String,
     key_hint: String,
@@ -148,6 +161,12 @@ impl DraftState {
             trim_memory: s.trim_memory,
             auto_clean_cache: s.auto_clean_cache,
             autostart: s.autostart,
+            copy_path: s.copy_path,
+            notify_saved: s.notify_saved,
+            auto_update: s.auto_update,
+            hold_stop_on: s.hold_stop_ms > 0,
+            border_width: s.border_width,
+            sound_style: s.sound_style,
             last_target_text,
             bitrate_hint: format_volume_hint(s.bitrate, s.resolution, s.fps.requested(60), s.codec),
             key_hint: String::new(),
@@ -180,8 +199,8 @@ impl Resources {
                 font_btn: ui::make_font(dpi, 12.5, 600, false),
                 brush_input: CreateSolidBrush(ui::colorref(ui::INPUT)),
                 brush_input_disabled: CreateSolidBrush(ui::colorref(ui::INPUT_DISABLED)),
-                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::REC_BRAND),
-                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::REC_BRAND),
+                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::ACCENT),
+                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::ACCENT),
             }
         }
     }
@@ -366,6 +385,10 @@ pub fn open(owner: HWND, current: &Settings) {
         add("BUTTON", "", owner_btn, 598, 248, 46, 28, ID_TRIM, res.font_btn);
         add("BUTTON", "清理缓存", owner_btn, 510, 300, 76, 28, ID_CLEAN_CACHE_NOW, res.font_btn);
         add("BUTTON", "", owner_btn, 598, 300, 46, 28, ID_AUTO_CLEAN, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 352, 46, 28, ID_COPY_PATH, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 404, 46, 28, ID_NOTIFY_SAVED, res.font_btn);
+        add("BUTTON", "检查更新", owner_btn, 492, 456, 92, 28, ID_CHECK_UPDATE, res.font_btn);
+        add("BUTTON", "", owner_btn, 598, 456, 46, 28, ID_AUTO_UPDATE, res.font_btn);
 
         // 页 1：快捷键与目标
         add("BUTTON", "", owner_btn, 292, 102, 104, 28, ID_KEY_START, res.font_btn);
@@ -381,6 +404,7 @@ pub fn open(owner: HWND, current: &Settings) {
         add("BUTTON", "", owner_btn, 508, 244, 138, 78, ID_TARGET_LAST, res.font_btn);
         add("BUTTON", "", owner_btn, 536, 338, 76, 28, ID_COUNTDOWN, res.font_btn);
         add("EDIT", "", edit_style, 618, 343, 44, 18, ID_COUNTDOWN_EDIT, res.font_body);
+        add("BUTTON", "按一下", owner_btn, 536, 398, 108, 28, ID_HOLD_STOP, res.font_btn);
 
         // 页 2：画面与声音
         let fps = add("COMBOBOX", "", combo_style, 254, 98, 164, 220, ID_FPS, res.font_body);
@@ -427,24 +451,38 @@ pub fn open(owner: HWND, current: &Settings) {
         add("BUTTON", "", owner_btn, 598, 314, 46, 28, ID_RECORD_BAR, res.font_btn);
         add("BUTTON", "试听", owner_btn, 526, 362, 60, 28, ID_TEST_SOUND, res.font_btn);
         add("BUTTON", "", owner_btn, 598, 362, 46, 28, ID_SOUND_EFFECTS, res.font_btn);
+        let border_combo = add("COMBOBOX", "", combo_style, 500, 416, 144, 200, ID_BORDER_WIDTH, res.font_body);
+        add_combo_item(border_combo, "标准（2.5 像素）");
+        add_combo_item(border_combo, "粗（4 像素）");
+        add_combo_item(border_combo, "细（1.5 像素）");
+        let sound_combo = add("COMBOBOX", "", combo_style, 470, 464, 174, 200, ID_SOUND_STYLE, res.font_body);
+        add_combo_item(sound_combo, "柔和（默认）");
+        add_combo_item(sound_combo, "双音提示");
+        add_combo_item(sound_combo, "系统提示音");
 
         // 底栏按钮
-        add("BUTTON", "取消", owner_btn, 476, 428, 88, 32, 2, res.font_btn);
-        add("BUTTON", "保存", owner_btn, 576, 428, 88, 32, 1, res.font_btn);
+        add("BUTTON", "取消", owner_btn, 476, 516, 88, 32, 2, res.font_btn);
+        add("BUTTON", "保存", owner_btn, 576, 516, 88, 32, 1, res.font_btn);
         let _ = SendMessageW(hwnd, DM_SETDEFID, Some(WPARAM(1)), Some(LPARAM(0)));
 
         let page_controls = [
-            vec![ID_DIR_EDIT, ID_BROWSE, ID_AUTOSTART, ID_TRIM, ID_AUTO_CLEAN, ID_CLEAN_CACHE_NOW],
+            vec![
+                ID_DIR_EDIT, ID_BROWSE, ID_AUTOSTART, ID_TRIM, ID_AUTO_CLEAN, ID_CLEAN_CACHE_NOW,
+                ID_COPY_PATH, ID_NOTIFY_SAVED, ID_AUTO_UPDATE, ID_CHECK_UPDATE,
+            ],
             vec![
                 ID_KEY_START, ID_START_CTRL, ID_START_ALT, ID_START_SHIFT, ID_START_WIN,
                 ID_KEY_PAUSE, ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
-                ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST, ID_COUNTDOWN, ID_COUNTDOWN_EDIT,
+                ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST, ID_COUNTDOWN, ID_COUNTDOWN_EDIT, ID_HOLD_STOP,
             ],
             vec![
                 ID_FPS, ID_RESOLUTION, ID_CUSTOM_W, ID_CUSTOM_H, ID_CODEC, ID_BITRATE, ID_CUSTOM_BITRATE,
                 ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC, ID_MIC_DEVICE,
             ],
-            vec![ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND],
+            vec![
+                ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND,
+                ID_BORDER_WIDTH, ID_SOUND_STYLE,
+            ],
         ];
         let owner_draw_ids = vec![
             ID_BRAND, ID_NAV_GENERAL, ID_NAV_HOTKEY, ID_NAV_MEDIA, ID_NAV_OVERLAY,
@@ -453,7 +491,8 @@ pub fn open(owner: HWND, current: &Settings) {
             ID_KEY_PAUSE, ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
             ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST,
             ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC,
-            ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND,
+            ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND, ID_CHECK_UPDATE,
+            ID_HOLD_STOP, ID_COPY_PATH, ID_NOTIFY_SAVED, ID_AUTO_UPDATE, ID_BORDER_WIDTH, ID_SOUND_STYLE,
             1, 2,
         ];
 
@@ -538,6 +577,18 @@ unsafe fn populate(hwnd: HWND, settings: &Settings) {
         .and_then(|guard| guard.as_ref().and_then(|state| state.mic_ids.iter().position(|id| *id == settings.mic_device)))
         .unwrap_or(0);
     set_combo(hwnd, ID_MIC_DEVICE, mic_index as i32);
+    let border_index = match settings.border_width {
+        recframe_core::settings::BorderWidth::Normal => 0,
+        recframe_core::settings::BorderWidth::Thick => 1,
+        recframe_core::settings::BorderWidth::Thin => 2,
+    };
+    set_combo(hwnd, ID_BORDER_WIDTH, border_index);
+    let sound_index = match settings.sound_style {
+        recframe_core::settings::SoundStyle::Soft => 0,
+        recframe_core::settings::SoundStyle::Chime => 1,
+        recframe_core::settings::SoundStyle::System => 2,
+    };
+    set_combo(hwnd, ID_SOUND_STYLE, sound_index);
 }
 
 unsafe fn apply_page_visibility(hwnd: HWND, active_page: usize) {
@@ -904,28 +955,17 @@ fn paint_settings_surface(
     canvas.surface.fill_rect(SIDEBAR_W as f32 * s, 0.0, 1.0, h as f32, ui::DIVIDER, 1.0);
     canvas.surface.fill_rect(SIDEBAR_W as f32 * s + 1.0, (h - si(56)) as f32, (w - si(SIDEBAR_W)) as f32, 1.0, ui::DIVIDER, 1.0);
 
-    let icon_sz = si(24).max(18);
-    let icon_surf = ui::render_brand_pixels(icon_sz, ui::REC_BRAND);
-    let ix0 = si(16);
-    let iy0 = si(20);
-    for py in 0..icon_sz {
-        for px in 0..icon_sz {
-            let p = icon_surf.pixels[(py * icon_sz + px) as usize];
-            let a = ((p >> 24) & 0xFF) as f32 / 255.0;
-            if a > 0.002 {
-                let c = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
-                canvas.surface.blend_opaque(ix0 + px, iy0 + py, c, a);
-            }
-        }
-    }
-
+    // 左上角品牌由 ID_BRAND 自绘按钮负责，这里不再重复绘制。
     match page {
         0 => {
             draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 104.0 * s, s);
             draw_edit_frame(canvas, 210.0 * s, 114.0 * s, 344.0 * s, 32.0 * s, focus_edit == Some(ID_DIR_EDIT), true, s);
-            draw_card(canvas, 192.0 * s, 184.0 * s, 472.0 * s, 156.0 * s, s);
+            draw_card(canvas, 192.0 * s, 184.0 * s, 472.0 * s, 316.0 * s, s);
             canvas.surface.fill_rect(210.0 * s, 236.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
             canvas.surface.fill_rect(210.0 * s, 288.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 340.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 392.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 444.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
         }
         1 => {
             draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 124.0 * s, s);
@@ -944,10 +984,12 @@ fn paint_settings_surface(
         }
         _ => {
             draw_card(canvas, 192.0 * s, 64.0 * s, 472.0 * s, 128.0 * s, s);
-            draw_card(canvas, 192.0 * s, 208.0 * s, 472.0 * s, 192.0 * s, s);
+            draw_card(canvas, 192.0 * s, 208.0 * s, 472.0 * s, 292.0 * s, s);
             canvas.surface.fill_rect(210.0 * s, 256.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
             canvas.surface.fill_rect(210.0 * s, 304.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
             canvas.surface.fill_rect(210.0 * s, 352.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 400.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
+            canvas.surface.fill_rect(210.0 * s, 448.0 * s, 436.0 * s, 1.0, ui::DIVIDER, 1.0);
             draw_overlay_preview_scene(canvas, draft, res, s);
         }
     }
@@ -956,20 +998,6 @@ fn paint_settings_surface(
         canvas.flush_pixels();
     }
 
-    canvas.draw_text(
-        res.font_brand,
-        "RecFrame",
-        RECT { left: si(48), top: si(15), right: si(158), bottom: si(35) },
-        ui::INK,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    canvas.draw_text(
-        res.font_sub,
-        concat!("v", env!("CARGO_PKG_VERSION")),
-        RECT { left: si(48), top: si(34), right: si(158), bottom: si(49) },
-        ui::INK_SUB,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
 
     let title = match page {
         0 => "常规",
@@ -1012,6 +1040,27 @@ fn paint_settings_surface(
                 res.font_body,
                 "录制后自动清理临时缓存",
                 RECT { left: si(210), top: si(298), right: si(500), bottom: si(330) },
+                ui::INK,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
+                res.font_body,
+                "录完把文件路径复制到剪贴板",
+                RECT { left: si(210), top: si(350), right: si(580), bottom: si(382) },
+                ui::INK,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
+                res.font_body,
+                "保存后弹出 Windows 通知",
+                RECT { left: si(210), top: si(402), right: si(580), bottom: si(434) },
+                ui::INK,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
+                res.font_body,
+                "自动安装普通更新",
+                RECT { left: si(210), top: si(454), right: si(480), bottom: si(486) },
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
@@ -1060,9 +1109,16 @@ fn paint_settings_surface(
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             canvas.draw_text(
+                res.font_body,
+                "停止键长按确认",
+                RECT { left: si(210), top: si(398), right: si(524), bottom: si(426) },
+                ui::INK,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
                 res.font_sub,
                 &draft.key_hint,
-                RECT { left: si(210), top: si(392), right: si(644), bottom: si(414) },
+                RECT { left: si(210), top: si(434), right: si(644), bottom: si(456) },
                 if draft.key_hint.starts_with("冲突") { (190u8, 35u8, 43u8) } else { ui::INK_SUB },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
@@ -1191,6 +1247,20 @@ fn paint_settings_surface(
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
+            canvas.draw_text(
+                res.font_body,
+                "取景红框粗细",
+                RECT { left: si(210), top: si(416), right: si(500), bottom: si(444) },
+                ui::INK,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
+                res.font_body,
+                "提示音风格",
+                RECT { left: si(210), top: si(464), right: si(450), bottom: si(492) },
+                ui::INK,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
         }
     }
 }
@@ -1207,11 +1277,13 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
             // 品牌区：与网站一致的红色圆角方块 + 相机取景环白点，点击打开官网。
             let w = dis.rcItem.right - dis.rcItem.left;
             let h = dis.rcItem.bottom - dis.rcItem.top;
+            let scale = st.scale.max(1.0);
             if let Some(mut canvas) = DibCanvas::new(w, h) {
                 canvas.surface.fill(ui::SIDEBAR);
-                let ic = 26i32;
-                let brand = ui::render_brand_pixels(ic, ui::REC_BRAND);
-                let ix = 2i32;
+                let ic = (26.0 * scale).round() as i32;
+                let brand = ui::render_brand_pixels(ic, ui::ACCENT);
+                // 按钮从 (8,8) 开始，图标左边放在 14 逻辑像素处，绝对位置 22，与导航图标列对齐。
+                let ix = (14.0 * scale).round() as i32;
                 let iy = ((h - ic) / 2).max(0);
                 for py in 0..ic {
                     for px in 0..ic {
@@ -1224,24 +1296,41 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                     }
                 }
                 canvas.flush_pixels();
-                let tw = w - ic - 8;
+                let text_left = ix + ic + (8.0 * scale).round() as i32;
+                let top15 = (5.0 * scale).round() as i32;
+                let bottom31 = (30.0 * scale).round() as i32;
                 canvas.draw_text(
                     st.res.font_brand,
                     "RecFrame",
-                    RECT { left: ix + ic + 6, top: 2, right: w - 4, bottom: ic - 6 },
+                    RECT { left: text_left, top: top15, right: w - 2, bottom: bottom31 },
                     ui::INK,
-                    DT_LEFT | DT_SINGLELINE,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                 );
                 canvas.draw_text(
                     st.res.font_sub,
                     &format!("v{}", env!("CARGO_PKG_VERSION")),
-                    RECT { left: ix + ic + 7, top: ic - 12, right: w - 4, bottom: h - 2 },
+                    RECT { left: text_left + 1, top: bottom31 - (2.0 * scale) as i32, right: w - 2, bottom: h - (2.0 * scale) as i32 },
                     ui::INK_SUB,
-                    DT_LEFT | DT_SINGLELINE,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                 );
                 canvas.blit_to(dis.hDC, dis.rcItem.left, dis.rcItem.top);
-                let _ = tw;
             }
+        }
+        ID_HOLD_STOP => {
+            let on = st.draft.hold_stop_on;
+            ui::draw_button(
+                dis.hDC,
+                dis.rcItem,
+                if on { "长按停止" } else { "按一下" },
+                st.res.font_btn,
+                ButtonStyle::PillToggle { active: on },
+                hovered,
+                pressed,
+                disabled,
+                focused,
+                ui::CANVAS,
+                st.scale,
+            );
         }
         ID_KEY_START | ID_KEY_PAUSE => {
             let (mods, key, capturing) = if id == ID_KEY_START {
@@ -1330,10 +1419,11 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
             ui::CANVAS,
             st.scale,
         ),
-        ID_BROWSE | ID_CLEAN_CACHE_NOW | ID_TEST_SOUND => {
+        ID_BROWSE | ID_CLEAN_CACHE_NOW | ID_TEST_SOUND | ID_CHECK_UPDATE => {
             let text = match id {
                 ID_BROWSE => "浏览…",
                 ID_CLEAN_CACHE_NOW => "清理缓存",
+                ID_CHECK_UPDATE => "检查更新",
                 _ => "试听",
             };
             ui::draw_button(
@@ -1394,8 +1484,8 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
         }
         ID_TARGET_MOUSE | ID_TARGET_ASK | ID_TARGET_LAST => {
             let (mode, glyph, title, sub) = match id {
-                ID_TARGET_MOUSE => (TargetMode::Mouse, GlyphKind::Monitor, "鼠标所在显示器", "自动录光标所在屏幕"),
-                ID_TARGET_ASK => (TargetMode::Ask, GlyphKind::TargetAsk, "每次询问", "选显示器、窗口或框选"),
+                ID_TARGET_MOUSE => (TargetMode::Mouse, GlyphKind::Monitor, "全屏录制", "自动录光标所在屏幕"),
+                ID_TARGET_ASK => (TargetMode::Ask, GlyphKind::TargetAsk, "选择窗口或区域", "自动列出窗口或框选"),
                 _ => (TargetMode::Last, GlyphKind::TargetLast, "沿用上次目标", "复用上次显示器或区域"),
             };
             ui::draw_target_card(
@@ -1423,7 +1513,10 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
         | ID_SHOW_BORDER
         | ID_RECORD_BORDER
         | ID_RECORD_BAR
-        | ID_SOUND_EFFECTS => {
+        | ID_SOUND_EFFECTS
+        | ID_COPY_PATH
+        | ID_NOTIFY_SAVED
+        | ID_AUTO_UPDATE => {
             let checked = match id {
                 ID_AUTOSTART => st.draft.autostart,
                 ID_TRIM => st.draft.trim_memory,
@@ -1434,6 +1527,9 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                 ID_SHOW_BORDER => st.draft.show_border,
                 ID_RECORD_BORDER => st.draft.record_border,
                 ID_RECORD_BAR => st.draft.record_control_bar,
+                ID_COPY_PATH => st.draft.copy_path,
+                ID_NOTIFY_SAVED => st.draft.notify_saved,
+                ID_AUTO_UPDATE => st.draft.auto_update,
                 _ => st.draft.sound_effects,
             };
             let progress = st.toggle_anim.get(&id).map(|(v, _)| *v).unwrap_or(if checked { 1.0 } else { 0.0 });
@@ -1468,6 +1564,9 @@ unsafe fn toggle_draft_control(hwnd: HWND, id: i32) {
                 st.draft.record_control_bar = !st.draft.record_control_bar;
             }
             ID_SOUND_EFFECTS => st.draft.sound_effects = !st.draft.sound_effects,
+            ID_COPY_PATH => st.draft.copy_path = !st.draft.copy_path,
+            ID_NOTIFY_SAVED => st.draft.notify_saved = !st.draft.notify_saved,
+            ID_AUTO_UPDATE => st.draft.auto_update = !st.draft.auto_update,
             _ => return,
         }
         st.page
@@ -1484,6 +1583,9 @@ unsafe fn toggle_draft_control(hwnd: HWND, id: i32) {
             ID_SHOW_BORDER => st.draft.show_border,
             ID_RECORD_BORDER => st.draft.record_border,
             ID_RECORD_BAR => st.draft.record_control_bar,
+            ID_COPY_PATH => st.draft.copy_path,
+            ID_NOTIFY_SAVED => st.draft.notify_saved,
+            ID_AUTO_UPDATE => st.draft.auto_update,
             _ => st.draft.sound_effects,
         }));
         on.unwrap_or(false)
@@ -1636,6 +1738,21 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         trim_memory: draft.trim_memory,
         auto_clean_cache: draft.auto_clean_cache,
         autostart: draft.autostart,
+        copy_path: draft.copy_path,
+        notify_saved: draft.notify_saved,
+        auto_update: draft.auto_update,
+        hold_stop_ms: if draft.hold_stop_on {
+            recframe_core::settings::HOLD_STOP_DEFAULT_MS
+        } else {
+            recframe_core::settings::HOLD_STOP_NONE
+        },
+        border_width: draft.border_width,
+        sound_style: draft.sound_style,
+        camera_enabled: current.camera_enabled,
+        camera_device: current.camera_device.clone(),
+        camera_corner: current.camera_corner,
+        camera_scale: current.camera_scale,
+        camera_mirror: current.camera_mirror,
     };
     settings.normalize();
     Ok(settings)
@@ -1652,6 +1769,26 @@ unsafe fn save(hwnd: HWND) {
             return;
         }
     };
+    if settings.output_dir != current.output_dir {
+        let msg = format!(
+            "保存目录将从\n{}\n改为\n{}\n\n之后的录制会写入新目录，确认保存吗？",
+            current.output_dir.display(),
+            settings.output_dir.display()
+        );
+        let text = wide(&msg);
+        let caption = wide("确认更改保存目录");
+        let answer = MessageBoxW(
+            Some(hwnd),
+            PCWSTR(text.as_ptr()),
+            PCWSTR(caption.as_ptr()),
+            windows::Win32::UI::WindowsAndMessaging::MB_YESNO
+                | windows::Win32::UI::WindowsAndMessaging::MB_ICONQUESTION,
+        );
+        if answer != windows::Win32::UI::WindowsAndMessaging::IDYES {
+            log::info("用户取消更改保存目录，设置未保存");
+            return;
+        }
+    }
     match crate::tray::apply_ui_settings(settings.clone()) {
         Ok(()) => {
             crate::diagnostics::note_event("settings-saved", Some(&settings.output_dir));
@@ -1704,6 +1841,37 @@ unsafe fn browse(hwnd: HWND) {
 
 unsafe fn close(hwnd: HWND) {
     let _ = DestroyWindow(hwnd);
+}
+
+/// 有未保存改动时询问：是=保存并关闭，否=不保存关闭，取消=留下继续改。
+unsafe fn confirm_close(hwnd: HWND) {
+    let Some(current) = UI.lock().ok().and_then(|guard| guard.as_ref().map(|state| state.current.clone())) else {
+        close(hwnd);
+        return;
+    };
+    let dirty = match collect(hwnd, &current) {
+        Ok(settings) => settings.serialize() != current.serialize(),
+        Err(_) => true,
+    };
+    if !dirty {
+        close(hwnd);
+        return;
+    }
+    let msg = "有尚未保存的更改。\n\n“是”：保存并关闭\n“否”：不保存直接关闭\n“取消”：返回继续编辑";
+    let text = wide(msg);
+    let caption = wide("未保存的更改");
+    let answer = MessageBoxW(
+        Some(hwnd),
+        PCWSTR(text.as_ptr()),
+        PCWSTR(caption.as_ptr()),
+        windows::Win32::UI::WindowsAndMessaging::MB_YESNOCANCEL
+            | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING,
+    );
+    if answer == windows::Win32::UI::WindowsAndMessaging::IDYES {
+        save(hwnd);
+    } else if answer == windows::Win32::UI::WindowsAndMessaging::IDNO {
+        close(hwnd);
+    }
 }
 
 unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -1848,6 +2016,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                         0 if (188..=234).contains(&y) => Some(ID_AUTOSTART),
                         0 if (238..=286).contains(&y) => Some(ID_TRIM),
                         0 if (290..=338).contains(&y) && lx <= (500.0 * s) as i32 => Some(ID_AUTO_CLEAN),
+                        0 if (340..=392).contains(&y) => Some(ID_COPY_PATH),
+                        0 if (392..=444).contains(&y) => Some(ID_NOTIFY_SAVED),
+                        0 if (444..=498).contains(&y) && lx <= (480.0 * s) as i32 => Some(ID_AUTO_UPDATE),
                         2 if (168..=198).contains(&y) && lx >= (494.0 * s) as i32 => Some(ID_RECORD_CURSOR),
                         2 if (272..=312).contains(&y) => Some(ID_SOUND_SYSTEM),
                         2 if (316..=354).contains(&y) => Some(ID_MIC),
@@ -1873,7 +2044,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     return LRESULT(0);
                 }
                 2 => {
-                    close(hwnd);
+                    confirm_close(hwnd);
                     return LRESULT(0);
                 }
                 ID_BRAND => {
@@ -1908,7 +2079,48 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     return LRESULT(0);
                 }
                 ID_TEST_SOUND => {
-                    sound::play_async(Cue::Start);
+                    let style = UI
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.as_ref().map(|s| s.draft.sound_style))
+                        .unwrap_or(recframe_core::settings::SoundStyle::Soft);
+                    sound::play_async_style(Cue::Start, style);
+                    return LRESULT(0);
+                }
+                ID_CHECK_UPDATE => {
+                    crate::tray::manual_update_check();
+                    show_info(hwnd, "检查更新", "已在后台联网检查，有新版本会弹窗提示或自动安装。");
+                    return LRESULT(0);
+                }
+                ID_HOLD_STOP => {
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            st.draft.hold_stop_on = !st.draft.hold_stop_on;
+                        }
+                    }
+                    if let Ok(c) = GetDlgItem(Some(hwnd), ID_HOLD_STOP) {
+                        let _ = InvalidateRect(Some(c), None, false);
+                    }
+                    return LRESULT(0);
+                }
+                ID_BORDER_WIDTH | ID_SOUND_STYLE if code == CBN_SELCHANGE => {
+                    let border = get_combo(hwnd, ID_BORDER_WIDTH);
+                    let sound_index = get_combo(hwnd, ID_SOUND_STYLE);
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            st.draft.border_width = match border {
+                                1 => recframe_core::settings::BorderWidth::Thick,
+                                2 => recframe_core::settings::BorderWidth::Thin,
+                                _ => recframe_core::settings::BorderWidth::Normal,
+                            };
+                            st.draft.sound_style = match sound_index {
+                                1 => recframe_core::settings::SoundStyle::Chime,
+                                2 => recframe_core::settings::SoundStyle::System,
+                                _ => recframe_core::settings::SoundStyle::Soft,
+                            };
+                        }
+                    }
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
                 }
                 ID_NAV_GENERAL | ID_NAV_HOTKEY | ID_NAV_MEDIA | ID_NAV_OVERLAY => {
@@ -1978,7 +2190,10 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 | ID_SHOW_BORDER
                 | ID_RECORD_BORDER
                 | ID_RECORD_BAR
-                | ID_SOUND_EFFECTS => {
+                | ID_SOUND_EFFECTS
+                | ID_COPY_PATH
+                | ID_NOTIFY_SAVED
+                | ID_AUTO_UPDATE => {
                     toggle_draft_control(hwnd, id);
                     return LRESULT(0);
                 }
@@ -2029,7 +2244,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             }
         }
         WM_CLOSE => {
-            close(hwnd);
+            confirm_close(hwnd);
             return LRESULT(0);
         }
         WM_DESTROY => {
@@ -2264,7 +2479,7 @@ mod tests {
         }
         ui::draw_button(
             hdc,
-            RECT { left: 476, top: 428, right: 564, bottom: 460 },
+            RECT { left: 476, top: 516, right: 564, bottom: 548 },
             "取消",
             res.font_btn,
             ButtonStyle::Secondary,
@@ -2277,7 +2492,7 @@ mod tests {
         );
         ui::draw_button(
             hdc,
-            RECT { left: 576, top: 428, right: 664, bottom: 460 },
+            RECT { left: 576, top: 516, right: 664, bottom: 548 },
             "保存",
             res.font_btn,
             ButtonStyle::Primary,
@@ -2303,20 +2518,25 @@ mod tests {
                 ui::draw_toggle(hdc, RECT { left: 598, top: 248, right: 644, bottom: 276 }, draft.trim_memory, false, false, false, ui::CARD, scale, 1.0);
                 ui::draw_button(hdc, RECT { left: 510, top: 300, right: 586, bottom: 328 }, "清理缓存", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_toggle(hdc, RECT { left: 598, top: 300, right: 644, bottom: 328 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 352, right: 644, bottom: 380 }, draft.copy_path, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 404, right: 644, bottom: 432 }, draft.notify_saved, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_button(hdc, RECT { left: 492, top: 456, right: 584, bottom: 484 }, "检查更新", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 456, right: 644, bottom: 484 }, draft.auto_update, false, false, false, ui::CARD, scale, 1.0);
             }
             1 => {
                 ui::draw_button(hdc, RECT { left: 292, top: 102, right: 396, bottom: 130 }, "PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_button(hdc, RECT { left: 292, top: 140, right: 396, bottom: 168 }, "Shift + PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_button(hdc, RECT { left: 536, top: 338, right: 612, bottom: 366 }, "关闭", res.font_btn, ButtonStyle::PillToggle { active: false }, false, false, false, false, ui::CARD, scale);
+                ui::draw_button(hdc, RECT { left: 536, top: 398, right: 644, bottom: 426 }, if draft.hold_stop_on { "长按停止" } else { "按一下" }, res.font_btn, ButtonStyle::PillToggle { active: draft.hold_stop_on }, false, false, false, false, ui::CARD, scale);
                 for (i, (label, bit)) in [("Ctrl", MOD_CONTROL), ("Alt", MOD_ALT), ("Shift", MOD_SHIFT), ("Win", MOD_WIN)].iter().enumerate() {
                     let x = 406 + i as i32 * 61;
                     ui::draw_button(hdc, RECT { left: x, top: 102, right: x + 55, bottom: 130 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.start_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
                     ui::draw_button(hdc, RECT { left: x, top: 140, right: x + 55, bottom: 168 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.pause_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
                 }
                 for (i, (mode, glyph, title, sub)) in [
-                    (TargetMode::Mouse, GlyphKind::Monitor, "鼠标所在显示器", "自动录当前屏幕"),
-                    (TargetMode::Ask, GlyphKind::TargetAsk, "每次询问", "显示器/窗口/区域"),
-                    (TargetMode::Last, GlyphKind::TargetLast, "沿用上次目标", "复用上次选择"),
+                    (TargetMode::Mouse, GlyphKind::Monitor, "全屏录制", "自动录光标所在屏幕"),
+                    (TargetMode::Ask, GlyphKind::TargetAsk, "选择窗口或区域", "自动列出窗口或框选"),
+                    (TargetMode::Last, GlyphKind::TargetLast, "沿用上次目标", "复用上次显示器或区域"),
                 ]
                 .iter()
                 .enumerate()
@@ -2344,10 +2564,68 @@ mod tests {
                 ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale, 1.0);
                 ui::draw_button(hdc, RECT { left: 526, top: 362, right: 586, bottom: 390 }, "试听", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale, 1.0);
+                let border_text = match draft.border_width {
+                    recframe_core::settings::BorderWidth::Thin => "细（1.5 像素）",
+                    recframe_core::settings::BorderWidth::Normal => "标准（2.5 像素）",
+                    recframe_core::settings::BorderWidth::Thick => "粗（4 像素）",
+                };
+                render_combo_mock(&mut canvas, RECT { left: 500, top: 416, right: 644, bottom: 444 }, border_text, res.font_body, true);
+                let sound_text = match draft.sound_style {
+                    recframe_core::settings::SoundStyle::Soft => "柔和（默认）",
+                    recframe_core::settings::SoundStyle::Chime => "双音提示",
+                    recframe_core::settings::SoundStyle::System => "系统提示音",
+                };
+                render_combo_mock(&mut canvas, RECT { left: 470, top: 464, right: 644, bottom: 492 }, sound_text, res.font_body, true);
             }
         }
 
+        {
+            let ic = 26i32;
+            let brand = ui::render_brand_pixels(ic, ui::ACCENT);
+            let ix = 22i32;
+            let iy = 21i32;
+            for py in 0..ic {
+                for px in 0..ic {
+                    let p = brand.pixels[(py * ic + px) as usize];
+                    let a = ((p >> 24) & 0xFF) as f32 / 255.0;
+                    if a > 0.002 {
+                        let c = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
+                        canvas.surface.blend_opaque(ix + px, iy + py, c, a);
+                    }
+                }
+            }
+            canvas.draw_text(
+                res.font_brand,
+                "RecFrame",
+                RECT { left: 22 + ic + 8, top: 13, right: 156, bottom: 38 },
+                ui::INK,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
+                res.font_sub,
+                &format!("v{}", env!("CARGO_PKG_VERSION")),
+                RECT { left: 22 + ic + 9, top: 38, right: 156, bottom: 56 },
+                ui::INK_SUB,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+        }
         canvas.read_back_pixels();
+        {
+            let ic = 26i32;
+            let brand = ui::render_brand_pixels(ic, ui::ACCENT);
+            let ix = 22i32;
+            let iy = 21i32;
+            for py in 0..ic {
+                for px in 0..ic {
+                    let p = brand.pixels[(py * ic + px) as usize];
+                    let a = ((p >> 24) & 0xFF) as f32 / 255.0;
+                    if a > 0.002 {
+                        let c = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
+                        canvas.surface.blend_opaque(ix + px, iy + py, c, a);
+                    }
+                }
+            }
+        }
         Some(ui::Surface {
             width: canvas.surface.width,
             height: canvas.surface.height,

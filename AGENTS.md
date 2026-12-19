@@ -25,15 +25,16 @@
 
 ## 平台
 
-V0.1 只做 Windows 10 2004 及以上、x64。Windows 7、macOS、Linux 都不在 V0.1 承诺里。
+Windows 10 2004 及以上、x64 是当前发布目标。macOS 和 Linux 只做规划，没有实现前不在文档里写成已支持。
 
 ## 验收
 
-- `cargo test --workspace`：设置读写、分辨率换算、热键冲突回退等单元测试。
-- `cargo run --release -- --record <秒>`：按设置文件录制鼠标所在显示器并打印实际参数，用于回归。
-- 诊断日志：`%LOCALAPPDATA%\RecFrame\logs\diagnostics.log`，录制期间每 2 秒采样一次。
+- `cargo test --workspace`：设置读写、文件命名、日志轮转、SHA-256、更新清单解析等单元测试。
+- `cargo run --release -- --record <秒>`：按设置文件录制鼠标所在显示器并打印实际参数。
+- 诊断日志：`%LOCALAPPDATA%\RecFrame\logs\RecFrame QY_diag_YYYY-MM-DD.log`，录制期间每 2 秒采样一次。
 - 仅验收用的环境变量 `RECFRAME_MIN_FREE_BYTES` 可以临时调高磁盘余量阈值，用来触发「磁盘不足提前收尾」路径；不要写进用户文档。
 
 ## 授权
 
-GPL-3.0（见 `LICENSE`）。不复制 WCap 的代码或资源，可以学习它的快捷键、原生捕获和硬件编码取舍。
+Apache-2.0（见 `LICENSE`）。版权与商标说明见 `NOTICE`，第三方修改版不得使用 RecFrame 名称与图标。不复制 WCap 的代码或资源。
+

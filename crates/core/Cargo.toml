@@ -1,9 +1,9 @@
 [package]
 name = "recframe-core"
-version = "0.4.5"
+version = "0.5.0"
 edition = "2021"
 publish = false
-license = "GPL-3.0-only"
+license = "Apache-2.0"
 description = "RecFrame 的平台无关部分：设置、状态、文件命名、日志和错误类型"
 
 [dependencies]

@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Mark this update as forced (major bug fix)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -32,7 +37,7 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
-      - name: Package zip and checksums
+      - name: Package zip, raw exe, update manifest and checksums
         shell: pwsh
         run: |
           $tag = if ($env:GITHUB_REF -like 'refs/tags/*') {
@@ -41,37 +46,65 @@ jobs:
             $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
             "v$ver"
           }
+          $version = $tag.TrimStart('v')
+          $repo = $env:GITHUB_REPOSITORY
           $stage = Join-Path $env:RUNNER_TEMP "recframe-$tag-windows-x64"
           $dist = Join-Path $PWD 'dist'
           New-Item -ItemType Directory -Force -Path $stage, $dist | Out-Null
 
           Copy-Item 'target\release\recframe.exe' $stage
-          Copy-Item 'LICENSE', 'README.zh-CN.md', 'README.md' $stage
+          Copy-Item 'LICENSE', 'NOTICE', 'README.zh-CN.md', 'README.md' $stage
 
           $zipName = "recframe-$tag-windows-x64.zip"
           $zipPath = Join-Path $dist $zipName
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -CompressionLevel Optimal
-
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          $exeName = "RecFrame-QY-$tag.exe"
+          $exePath = Join-Path $dist $exeName
+          Copy-Item 'target\release\recframe.exe' $exePath
+          $exeHash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeSize = (Get-Item $exePath).Length
+
           $sumPath = Join-Path $dist 'SHA256SUMS.txt'
-          [System.IO.File]::WriteAllText($sumPath, "$hash  $zipName`n", [System.Text.UTF8Encoding]::new($false))
+          $sums = "$hash  $zipName`n$exeHash  $exeName`n"
+          [System.IO.File]::WriteAllText($sumPath, $sums, [System.Text.UTF8Encoding]::new($false))
+
+          $force = "${{ inputs.force }}" -eq 'true'
 
           $rustc = (rustc --version)
           $sha = $env:GITHUB_SHA.Substring(0, 7)
           $notesPath = Join-Path $dist 'RELEASE_NOTES.md'
           $notes = @(
-            "RecFrame $tag (Windows x64 portable zip)",
+            "RecFrame QY $tag",
             "",
-            "- Commit: $sha",
-            "- Toolchain: $rustc",
-            "- SHA-256 ($zipName): ``$hash``"
+            "- 发布者：SYSYQY",
+            "- 提交：$sha（$rustc）",
+            "- 单文件 exe：$exeName（$exeSize 字节）",
+            "- 便携 zip：$zipName",
+            "- 强制更新：$force",
+            "- SHA-256：见 SHA256SUMS.txt"
           ) -join "`n"
           [System.IO.File]::WriteAllText($notesPath, "$notes`n", [System.Text.UTF8Encoding]::new($false))
+
+          $exeUrl = "https://github.com/$repo/releases/download/$tag/$exeName"
+          $manifestPath = Join-Path $dist 'update.json'
+          $update = [ordered]@{
+            version = $version
+            url = $exeUrl
+            sha256 = $exeHash
+            size = $exeSize
+            force = $force
+            notes = "RecFrame QY $tag"
+          } | ConvertTo-Json -Compress
+          [System.IO.File]::WriteAllText($manifestPath, $update, [System.Text.UTF8Encoding]::new($false))
 
           "ZIP_PATH=$zipPath" >> $env:GITHUB_ENV
           "SUM_PATH=$sumPath" >> $env:GITHUB_ENV
           "NOTES_PATH=$notesPath" >> $env:GITHUB_ENV
+          "EXE_PATH=$exePath" >> $env:GITHUB_ENV
+          "MANIFEST_PATH=$manifestPath" >> $env:GITHUB_ENV
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -79,7 +112,9 @@ jobs:
           name: recframe-windows-x64
           path: |
             ${{ env.ZIP_PATH }}
+            ${{ env.EXE_PATH }}
             ${{ env.SUM_PATH }}
+            ${{ env.MANIFEST_PATH }}
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -88,5 +123,7 @@ jobs:
           body_path: ${{ env.NOTES_PATH }}
           files: |
             ${{ env.ZIP_PATH }}
+            ${{ env.EXE_PATH }}
             ${{ env.SUM_PATH }}
+            ${{ env.MANIFEST_PATH }}
           generate_release_notes: true

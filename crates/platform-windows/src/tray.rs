@@ -1,32 +1,37 @@
 //! 托盘常驻：隐藏窗口、托盘图标和菜单、全局热键、倒计时、录制状态机，以及与设置窗口、覆盖层的联动。
 
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread;
+use std::time::Instant;
 
 use chrono::Local;
 use recframe_core::error::{Error, Result};
 use recframe_core::log;
 use recframe_core::naming;
-use recframe_core::settings::{KeyCombo, Settings, TargetMode};
+use recframe_core::settings::{KeyCombo, Settings, SoundStyle, TargetMode};
 use recframe_core::state::RecordingState;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM,
 };
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NOTIFY_ICON_DATA_FLAGS, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HICON, HWND_MESSAGE, MF_GRAYED, MF_SEPARATOR,
-    MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
-    WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
+    GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage,
+    HICON, HWND_MESSAGE, IDCANCEL, IDNO, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNOCANCEL, MF_GRAYED,
+    MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -38,6 +43,7 @@ use crate::settings_ui;
 use crate::sound::{self, Cue};
 use crate::targets::{self, TargetChoice};
 use crate::ui;
+use crate::updater;
 use crate::win::{fail, wide, Threaded};
 
 const CLASS_NAME: &str = "RecFrameTrayWindow";
@@ -45,11 +51,18 @@ const TRAY_ID: u32 = 1;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_RECORDER_STARTED: u32 = WM_APP + 2;
 const WM_RECORDER_STOPPED: u32 = WM_APP + 3;
+/// 更新检查线程结束后通知主窗口，结果放在 UPDATE_RESULT。
+const WM_UPDATE_CHECK: u32 = WM_APP + 4;
+/// 自动更新线程结束后通知主窗口，wparam=1 表示已替换程序即将退出。
+const WM_UPDATE_APPLY: u32 = WM_APP + 5;
 const HOTKEY_START: i32 = 1;
 const HOTKEY_PAUSE: i32 = 2;
 const TIMER_IDLE_DIAG: usize = 1;
 const TIMER_COUNTDOWN: usize = 2;
 const TIMER_RECORD_DIAG: usize = 3;
+const TIMER_HOLD_STOP: usize = 4;
+const TIMER_UPDATE: usize = 5;
+const UPDATE_INTERVAL_MS: u32 = 6 * 60 * 60 * 1000;
 const WM_POWERBROADCAST: u32 = 0x0218;
 const PBT_APMSUSPEND: usize = 0x0004;
 const PBT_APMRESUMESUSPEND: usize = 0x0007;
@@ -60,6 +73,13 @@ const ID_QUIT: usize = 1003;
 const ID_PAUSE: usize = 1004;
 const ID_SETTINGS: usize = 1005;
 const ID_OPEN_DIAG: usize = 1006;
+
+/// 资源管理器重启后广播的 TaskbarCreated 消息号，用来重新添加托盘图标。
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static UPDATE_RESULT: Mutex<Option<std::result::Result<Option<updater::Manifest>, String>>> = Mutex::new(None);
+static UPDATE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+/// 长按停止的截止时间与主键码；None 表示当前没有等待确认的长按。
+static HOLD_STOP: Mutex<Option<(Instant, i32)>> = Mutex::new(None);
 
 struct HandOff {
     recorder: Option<Recorder>,
@@ -94,6 +114,10 @@ struct App {
     session_last: Option<TargetChoice>,
     last_picker_choice: Option<TargetChoice>,
     suspend_note: Option<String>,
+    /// 普通更新：等空闲时提示或自动安装。
+    update_pending: Option<updater::Manifest>,
+    /// 强制更新：存在时不允许开始录制，每次启动都会弹窗。
+    update_required: Option<updater::Manifest>,
 }
 
 unsafe impl Send for App {}
@@ -147,6 +171,10 @@ pub fn run(settings: Settings) -> Result<()> {
         let data = tray_data(hwnd, idle_icon, NOTIFY_ICON_DATA_FLAGS(NIF_ICON.0 | NIF_MESSAGE.0 | NIF_TIP.0));
         Shell_NotifyIconW(NIM_ADD, &data).ok().map_err(fail("添加托盘图标"))?;
 
+        let taskbar_name = wide("TaskbarCreated");
+        let taskbar_msg = RegisterWindowMessageW(PCWSTR(taskbar_name.as_ptr()));
+        TASKBAR_CREATED.store(taskbar_msg, Ordering::Relaxed);
+
         check_pending_recovery(hwnd, &settings);
 
         if let Err(err) = autostart::reconcile(settings.autostart) {
@@ -171,6 +199,8 @@ pub fn run(settings: Settings) -> Result<()> {
                 session_last: None,
                 last_picker_choice: None,
                 suspend_note: None,
+                update_pending: None,
+                update_required: None,
             });
         }
         update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
@@ -185,6 +215,17 @@ pub fn run(settings: Settings) -> Result<()> {
             });
         SetTimer(Some(hwnd), TIMER_IDLE_DIAG, 30_000, None);
         SetTimer(Some(hwnd), TIMER_RECORD_DIAG, 2_000, None);
+        SetTimer(Some(hwnd), TIMER_UPDATE, UPDATE_INTERVAL_MS, None);
+        log::info(format!(
+            "程序启动完成：版本={}，日志={}，输出目录={}，热键={} / {}，托盘图标大小={}px",
+            updater::current_version(),
+            recframe_core::log::default_path().display(),
+            settings.output_dir.display(),
+            settings.start_stop.describe(),
+            settings.pause_resume.describe(),
+            icon_size
+        ));
+        spawn_update_check(hwnd);
         for error in &hotkey_errors {
             log::error(error.clone());
             notify(hwnd, "快捷键未注册", error);
@@ -206,6 +247,7 @@ pub fn run(settings: Settings) -> Result<()> {
         }
         let _ = KillTimer(Some(hwnd), TIMER_IDLE_DIAG);
         let _ = KillTimer(Some(hwnd), TIMER_RECORD_DIAG);
+        let _ = KillTimer(Some(hwnd), TIMER_UPDATE);
     }
     Ok(())
 }
@@ -271,13 +313,197 @@ fn update_tray_state(hwnd: HWND, state: RecordingState, tip: &str) {
 }
 
 fn notify(hwnd: HWND, title: &str, text: &str) {
+    notify_ex(hwnd, title, text, false);
+}
+
+/// 托盘气泡通知；with_sound 为 true 时让系统播放通知音。
+fn notify_ex(hwnd: HWND, title: &str, text: &str, with_sound: bool) {
     unsafe {
         let mut data = tray_data(hwnd, HICON::default(), NOTIFY_ICON_DATA_FLAGS(NIF_INFO.0));
         copy_wide(&mut data.szInfoTitle, title);
         copy_wide(&mut data.szInfo, text);
-        data.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+        data.dwInfoFlags = if with_sound { NIIF_INFO } else { NIIF_INFO | NIIF_NOSOUND };
         let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
     }
+}
+
+/// 资源管理器重启或任务栏重建后把托盘图标重新加回去。
+fn re_add_tray(hwnd: HWND) {
+    let (state, icon) = APP
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|app| (app.state, app.icons.idle)))
+        .map(|(state, idle)| {
+            let icon = APP
+                .lock()
+                .ok()
+                .and_then(|guard| {
+                    guard.as_ref().map(|app| match state {
+                        RecordingState::Idle | RecordingState::Stopping => app.icons.idle,
+                        RecordingState::Countdown | RecordingState::Starting => app.icons.countdown,
+                        RecordingState::Recording => app.icons.recording,
+                        RecordingState::Paused => app.icons.paused,
+                    })
+                })
+                .unwrap_or(idle);
+            (state, icon)
+        })
+        .unwrap_or((RecordingState::Idle, HICON::default()));
+    log::info(format!("检测到任务栏重建，重新添加托盘图标（状态={}）", state.label()));
+    unsafe {
+        let mut data = tray_data(hwnd, icon, NOTIFY_ICON_DATA_FLAGS(NIF_ICON.0 | NIF_MESSAGE.0 | NIF_TIP.0));
+        copy_wide(&mut data.szTip, "RecFrame");
+        let _ = Shell_NotifyIconW(NIM_ADD, &data);
+    }
+}
+
+/// 把一段文字放进剪贴板（CF_UNICODETEXT）。
+fn set_clipboard_text(hwnd: HWND, text: &str) -> bool {
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes = units.len() * 2;
+        let mut ok = false;
+        if let Ok(handle) = GlobalAlloc(GMEM_MOVEABLE, bytes) {
+            let ptr = GlobalLock(handle);
+            if !ptr.is_null() {
+                std::ptr::copy_nonoverlapping(units.as_ptr(), ptr as *mut u16, units.len());
+                let _ = GlobalUnlock(handle);
+                if SetClipboardData(13, Some(HANDLE(handle.0))).is_ok() {
+                    ok = true;
+                }
+            }
+        }
+        let _ = CloseClipboard();
+        ok
+    }
+}
+
+fn sound_style_now() -> SoundStyle {
+    APP.lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|app| app.settings.sound_style))
+        .unwrap_or(SoundStyle::Soft)
+}
+
+// ---------------------------------------------------------------------------
+// 更新检查与强制更新
+// ---------------------------------------------------------------------------
+
+fn spawn_update_check(hwnd: HWND) {
+    let target = Threaded(hwnd);
+    let _ = thread::Builder::new().name("recframe-update-check".to_string()).spawn(move || {
+        let target = target;
+        let outcome = updater::check();
+        match &outcome {
+            Ok(Some(manifest)) => log::info(format!(
+                "检查更新：发现 v{}（强制={}）：{}",
+                manifest.version, manifest.force, manifest.notes
+            )),
+            Ok(None) => log::info(format!("检查更新：当前 v{} 已是新版", updater::current_version())),
+            Err(err) => log::warn(format!("检查更新失败：{err}")),
+        }
+        if let Ok(mut slot) = UPDATE_RESULT.lock() {
+            *slot = Some(outcome);
+        }
+        let _ = unsafe { PostMessageW(Some(target.0), WM_UPDATE_CHECK, WPARAM(0), LPARAM(0)) };
+    });
+}
+
+/// 设置页“检查更新”按钮调用：立刻后台查一次，结果按原有流程提示或安装。
+pub fn manual_update_check() {
+    let hwnd = APP.lock().ok().and_then(|guard| guard.as_ref().map(|app| app.hwnd.0));
+    if let Some(hwnd) = hwnd {
+        log::info("设置页请求手动检查更新");
+        spawn_update_check(hwnd);
+    }
+}
+
+fn handle_update_result(hwnd: HWND) {
+    let Some(outcome) = UPDATE_RESULT.lock().ok().and_then(|mut slot| slot.take()) else { return };
+    let Ok(Some(manifest)) = outcome else { return };
+    let (state, auto_update) = APP
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|app| (app.state, app.settings.auto_update)))
+        .unwrap_or((RecordingState::Idle, false));
+    if manifest.force {
+        if let Ok(mut guard) = APP.lock() {
+            if let Some(app) = guard.as_mut() {
+                app.update_required = Some(manifest.clone());
+                app.update_pending = None;
+            }
+        }
+        if state == RecordingState::Idle {
+            show_force_update_dialog(hwnd, &manifest);
+        }
+    } else {
+        if let Ok(mut guard) = APP.lock() {
+            if let Some(app) = guard.as_mut() {
+                app.update_pending = Some(manifest.clone());
+            }
+        }
+        if state == RecordingState::Idle {
+            if auto_update {
+                start_update_install(hwnd, manifest);
+            } else {
+                notify(
+                    hwnd,
+                    &format!("发现新版本 v{}", manifest.version),
+                    &format!("{}。托盘右键 → 设置 → 检查更新可立即安装。", manifest.notes),
+                );
+            }
+        }
+    }
+}
+
+fn show_force_update_dialog(hwnd: HWND, manifest: &updater::Manifest) {
+    let text = format!(
+        "RecFrame v{} 是必须更新的版本：\n{}\n\n不更新无法开始录制。\n\n“是”：立即下载并安装\n“否”：稍后（本次运行不能录制）\n“取消”：退出 RecFrame",
+        manifest.version, manifest.notes
+    );
+    let title = wide("RecFrame 需要更新");
+    let body = wide(&text);
+    let choice = unsafe {
+        MessageBoxW(
+            Some(hwnd),
+            PCWSTR(body.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_YESNOCANCEL | MB_ICONWARNING | MB_SETFOREGROUND,
+        )
+    };
+    if choice == IDYES {
+        start_update_install(hwnd, manifest.clone());
+    } else if choice == IDCANCEL {
+        let _ = unsafe { DestroyWindow(hwnd) };
+    } else {
+        let _ = IDNO;
+    }
+}
+
+fn start_update_install(hwnd: HWND, manifest: updater::Manifest) {
+    log::info(format!("开始安装更新 v{}", manifest.version));
+    notify(hwnd, &format!("正在更新到 v{}", manifest.version), "下载完成后会自动重启 RecFrame。");
+    let target = Threaded(hwnd);
+    let _ = thread::Builder::new().name("recframe-update-install".to_string()).spawn(move || {
+        let target = target;
+        let result = updater::download_staged(&manifest).and_then(|path| updater::apply_and_restart(&path));
+        match &result {
+            Ok(()) => {
+                let _ = unsafe { PostMessageW(Some(target.0), WM_UPDATE_APPLY, WPARAM(1), LPARAM(0)) };
+            }
+            Err(err) => {
+                log::error(format!("更新失败：{err}"));
+                if let Ok(mut slot) = UPDATE_ERROR.lock() {
+                    *slot = Some(err.clone());
+                }
+                let _ = unsafe { PostMessageW(Some(target.0), WM_UPDATE_APPLY, WPARAM(0), LPARAM(0)) };
+            }
+        }
+    });
 }
 
 fn check_pending_recovery(hwnd: HWND, settings: &Settings) {
@@ -390,15 +616,26 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         None
     };
     log::info(format!(
-        "设置已更新：保存目录={}，帧率={}，分辨率={}，目标={}，倒计时={} 秒，开机启动={}",
+        "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，提示音={:?}，复制路径={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
         new_settings.output_dir.display(),
         new_settings.fps.describe(),
         new_settings.resolution.describe(),
+        new_settings.codec,
         new_settings.target.describe(),
         new_settings.countdown_seconds,
-        new_settings.autostart
+        new_settings.autostart,
+        new_settings.show_border,
+        new_settings.border_width,
+        new_settings.sound_style,
+        new_settings.copy_path,
+        new_settings.notify_saved,
+        new_settings.hold_stop_ms,
+        new_settings.auto_update,
+        new_settings.camera_enabled
     ));
-    let _ = old_settings;
+    if new_settings.auto_update && !old_settings.auto_update {
+        spawn_update_check(hwnd);
+    }
     if state_after == Some(RecordingState::Idle) {
         update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
     }
@@ -410,10 +647,15 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
 // ---------------------------------------------------------------------------
 
 unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let taskbar_msg = TASKBAR_CREATED.load(Ordering::Relaxed);
+    if taskbar_msg != 0 && message == taskbar_msg {
+        re_add_tray(hwnd);
+        return LRESULT(0);
+    }
     match message {
         WM_HOTKEY => {
             match wparam.0 as i32 {
-                HOTKEY_START => on_start_stop(hwnd),
+                HOTKEY_START => on_start_hotkey(hwnd),
                 HOTKEY_PAUSE => on_pause_resume(hwnd),
                 _ => {}
             }
@@ -479,7 +721,27 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                         }
                     }
                 }
+                TIMER_HOLD_STOP => hold_stop_tick(hwnd),
+                TIMER_UPDATE => spawn_update_check(hwnd),
                 _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_UPDATE_CHECK => {
+            handle_update_result(hwnd);
+            LRESULT(0)
+        }
+        WM_UPDATE_APPLY => {
+            if wparam.0 != 0 {
+                log::info("更新包已就位，退出当前进程交给新版本接管");
+                let _ = DestroyWindow(hwnd);
+            } else {
+                let err = UPDATE_ERROR.lock().ok().and_then(|mut slot| slot.take()).unwrap_or_else(|| "未知错误".to_string());
+                notify(
+                    hwnd,
+                    "自动更新失败",
+                    &format!("{err}。可以到 {} 手动下载新版。", updater::RELEASES_PAGE),
+                );
             }
             LRESULT(0)
         }
@@ -507,12 +769,83 @@ fn post(target: Threaded<HWND>, message: u32, ok: bool) {
     let _ = unsafe { PostMessageW(Some(target.0), message, WPARAM(usize::from(ok)), LPARAM(0)) };
 }
 
+/// 开始键按下：录屏中且开启“长按确认”时，等主键按住满阈值才停止；其余情况按单击处理。
+fn on_start_hotkey(hwnd: HWND) {
+    let (state, hold_ms, key) = APP
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard
+                .as_ref()
+                .map(|app| (app.state, app.settings.hold_stop_ms, app.settings.start_stop.key as i32))
+        })
+        .unwrap_or((RecordingState::Idle, 0, 0));
+    if matches!(state, RecordingState::Recording | RecordingState::Paused) && hold_ms > 0 {
+        let deadline = Instant::now() + std::time::Duration::from_millis(u64::from(hold_ms));
+        if let Ok(mut slot) = HOLD_STOP.lock() {
+            *slot = Some((deadline, key));
+        }
+        unsafe {
+            SetTimer(Some(hwnd), TIMER_HOLD_STOP, 40, None);
+        }
+        log::info(format!("开始键按下，需要按住 {} 毫秒才会停止录制", hold_ms));
+        return;
+    }
+    on_start_stop(hwnd);
+}
+
+fn hold_stop_tick(hwnd: HWND) {
+    let mut fire = false;
+    let mut cancelled = false;
+    if let Ok(mut slot) = HOLD_STOP.lock() {
+        match *slot {
+            Some((deadline, key)) => {
+                let is_down = (unsafe { GetAsyncKeyState(key) } as u16 & 0x8000) != 0;
+                if !is_down {
+                    *slot = None;
+                    cancelled = true;
+                } else if Instant::now() >= deadline {
+                    *slot = None;
+                    fire = true;
+                }
+            }
+            None => cancelled = true,
+        }
+    }
+    if cancelled || fire {
+        unsafe {
+            let _ = KillTimer(Some(hwnd), TIMER_HOLD_STOP);
+        }
+    }
+    if cancelled {
+        log::info("按键提前松开，取消停止");
+    }
+    if fire {
+        let recording = APP
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|app| matches!(app.state, RecordingState::Recording | RecordingState::Paused)))
+            .unwrap_or(false);
+        if recording {
+            log::info("长按达到阈值，停止录制");
+            on_start_stop(hwnd);
+        }
+    }
+}
+
 fn on_start_stop(hwnd: HWND) {
-    let (state, settings) = {
+    let (state, settings, required_update) = {
         let Ok(guard) = APP.lock() else { return };
         let Some(app) = guard.as_ref() else { return };
-        (app.state, app.settings.clone())
+        (app.state, app.settings.clone(), app.update_required.clone())
     };
+    if state == RecordingState::Idle {
+        if let Some(manifest) = required_update {
+            log::info("当前必须先更新才能录制，再次弹出更新提示");
+            show_force_update_dialog(hwnd, &manifest);
+            return;
+        }
+    }
     match state {
         RecordingState::Idle => {
             let last_choice = APP.lock().ok().and_then(|guard| guard.as_ref().and_then(|app| app.session_last.clone()));
@@ -687,6 +1020,7 @@ fn overlay_spec(rect: windows::Win32::Foundation::RECT, mode: OverlayMode, setti
         pause_resume: settings.pause_resume.describe(),
         exclude_border: !settings.record_border,
         exclude_bar: !settings.record_control_bar,
+        border_px: settings.border_width.px(),
     }
 }
 
@@ -712,11 +1046,12 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
     let target_handle = Threaded(hwnd);
     thread::spawn(move || {
         // 提示音与编码器初始化并行执行，仅在开启音频采集前同步等待播完，避免串音且零额外等待。
+        let start_style = settings.sound_style;
         let pre_audio_wait = if settings.sound_effects {
             thread::Builder::new()
                 .name("recframe-cue".to_string())
-                .spawn(|| {
-                    sound::play_sync(Cue::Start);
+                .spawn(move || {
+                    sound::play_sync_style(Cue::Start, start_style);
                     std::thread::sleep(std::time::Duration::from_millis(35));
                 })
                 .ok()
@@ -863,7 +1198,7 @@ fn on_pause_resume(hwnd: HWND) {
         }
     }
     if resume_cue {
-        sound::play_sync(Cue::Resume);
+        sound::play_sync_style(Cue::Resume, sound_style_now());
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
     if changed.is_none() {
@@ -886,7 +1221,7 @@ fn on_pause_resume(hwnd: HWND) {
         match state {
             RecordingState::Paused => {
                 if play_pause {
-                    sound::play_async(Cue::Pause);
+                    sound::play_async_style(Cue::Pause, sound_style_now());
                 }
                 update_tray_state(hwnd, RecordingState::Paused, "RecFrame · 已暂停");
             }
@@ -925,43 +1260,67 @@ fn stop_flow(hwnd: HWND) {
 
 fn stopped(hwnd: HWND, ok: bool) {
     let summary = HANDOFF.lock().ok().and_then(|mut guard| guard.summary.take());
-    let sound_effects = if let Ok(mut guard) = APP.lock() {
+    let mut pending_update: Option<updater::Manifest> = None;
+    let (settings, should_auto_update) = if let Ok(mut guard) = APP.lock() {
         if let Some(app) = guard.as_mut() {
             app.state = RecordingState::Idle;
             if app.overlay_shown {
                 app.overlay.hide();
                 app.overlay_shown = false;
             }
-            app.settings.sound_effects
+            if app.settings.auto_update && app.update_required.is_none() {
+                pending_update = app.update_pending.take();
+            }
+            (app.settings.clone(), pending_update.is_some())
         } else {
-            false
+            (Settings::default(), false)
         }
     } else {
-        false
+        (Settings::default(), false)
     };
     update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
     match summary {
         Some(Ok(summary)) => {
-            if sound_effects {
-                sound::play_async(Cue::Stop);
+            if settings.sound_effects {
+                sound::play_async_style(Cue::Stop, settings.sound_style);
             }
-            let file = summary
-                .path
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_else(|| summary.path.display().to_string());
-            if !summary.warnings.is_empty() {
-                let text = format!(
-                    "{} · {}×{} · {:.1} 秒\n{}",
-                    file,
-                    summary.width,
-                    summary.height,
+            let full_path = summary.path.display().to_string();
+            let copied = settings.copy_path && set_clipboard_text(hwnd, &full_path);
+            let size_mb = summary.bytes as f64 / (1024.0 * 1024.0);
+            log::info(format!(
+                "录制已保存：{}（{}×{}，{:.1} 秒，{:.2} MB，{} 帧，丢帧 {}），剪贴板={}，通知={}，提示音={}",
+                full_path,
+                summary.width,
+                summary.height,
+                summary.seconds,
+                size_mb,
+                summary.video_frames,
+                summary.dropped_frames,
+                copied,
+                settings.notify_saved || !summary.warnings.is_empty(),
+                settings.sound_effects
+            ));
+            if settings.notify_saved || !summary.warnings.is_empty() {
+                let title = if summary.warnings.is_empty() { "录制已保存" } else { "录制已保存（有提示）" };
+                let mut text = format!(
+                    "{}\n{:.1} 秒 · {:.2} MB{}",
+                    full_path,
                     summary.seconds,
-                    summary.warnings.join("；")
+                    size_mb,
+                    if copied { " · 路径已复制到剪贴板" } else { "" }
                 );
-                notify(hwnd, "已保存（有提示）", &text);
+                if !summary.warnings.is_empty() {
+                    text.push_str(&format!("\n{}", summary.warnings.join("；")));
+                }
+                // 已经播放自己的提示音时不让系统再响一次。
+                notify_ex(hwnd, title, &text, !settings.sound_effects);
             }
             diagnostics::log("after-stop-idle", Some(summary.path.parent().unwrap_or(std::path::Path::new("."))), "");
+            if should_auto_update {
+                if let Some(manifest) = pending_update {
+                    start_update_install(hwnd, manifest);
+                }
+            }
         }
         Some(Err(message)) => {
             log::error(format!("保存录制失败：{message}"));
@@ -1150,6 +1509,8 @@ fn cleanup(hwnd: HWND) {
         let _ = KillTimer(Some(hwnd), TIMER_IDLE_DIAG);
         let _ = KillTimer(Some(hwnd), TIMER_RECORD_DIAG);
         let _ = KillTimer(Some(hwnd), TIMER_COUNTDOWN);
+        let _ = KillTimer(Some(hwnd), TIMER_HOLD_STOP);
+        let _ = KillTimer(Some(hwnd), TIMER_UPDATE);
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_START);
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_PAUSE);
         let data = tray_data(hwnd, HICON::default(), NOTIFY_ICON_DATA_FLAGS(0));
@@ -1165,6 +1526,7 @@ fn cleanup(hwnd: HWND) {
     if let Ok(mut guard) = APP.lock() {
         *guard = None;
     }
+    log::info("程序退出（用户退出或更新接管）");
     diagnostics::log("exit", None, "");
     unsafe { PostQuitMessage(0) };
 }

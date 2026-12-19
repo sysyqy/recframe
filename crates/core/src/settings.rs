@@ -241,6 +241,129 @@ fn even(value: u32) -> u32 {
     value & !1
 }
 
+
+/// 取景红框粗细（逻辑像素，按 DPI 放大后再画）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderWidth {
+    Thin,
+    Normal,
+    Thick,
+}
+
+impl BorderWidth {
+    pub fn px(self) -> f32 {
+        match self {
+            Self::Thin => 1.5,
+            Self::Normal => 2.5,
+            Self::Thick => 4.0,
+        }
+    }
+
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Thin => "细",
+            Self::Normal => "标准",
+            Self::Thick => "粗",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Thin => "thin",
+            Self::Normal => "normal",
+            Self::Thick => "thick",
+        }
+    }
+
+    pub fn from_key(value: &str) -> Option<Self> {
+        match value {
+            "thin" | "1" => Some(Self::Thin),
+            "normal" | "2" => Some(Self::Normal),
+            "thick" | "3" => Some(Self::Thick),
+            _ => None,
+        }
+    }
+}
+
+/// 录制提示音风格。Soft 是内置柔和机械声，Chime 是双音清脆提示，System 走系统提示音。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundStyle {
+    Soft,
+    Chime,
+    System,
+}
+
+impl SoundStyle {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Soft => "柔和（默认）",
+            Self::Chime => "双音提示",
+            Self::System => "系统提示音",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Soft => "soft",
+            Self::Chime => "chime",
+            Self::System => "system",
+        }
+    }
+
+    pub fn from_key(value: &str) -> Option<Self> {
+        match value {
+            "soft" => Some(Self::Soft),
+            "chime" => Some(Self::Chime),
+            "system" => Some(Self::System),
+            _ => None,
+        }
+    }
+}
+
+/// 摄像头画中画在录制区域里的角落，默认左上。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl CameraCorner {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::TopLeft => "左上",
+            Self::TopRight => "右上",
+            Self::BottomLeft => "左下",
+            Self::BottomRight => "右下",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+
+    pub fn from_key(value: &str) -> Option<Self> {
+        match value {
+            "top-left" => Some(Self::TopLeft),
+            "top-right" => Some(Self::TopRight),
+            "bottom-left" => Some(Self::BottomLeft),
+            "bottom-right" => Some(Self::BottomRight),
+            _ => None,
+        }
+    }
+}
+
+/// 停止键长按阈值：0 表示按一下开、按一下关。
+pub const HOLD_STOP_NONE: u32 = 0;
+pub const HOLD_STOP_DEFAULT_MS: u32 = 800;
+pub const HOLD_STOP_CHOICES: &[u32] = &[0, 500, 800, 1200];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetMode {
     /// 录鼠标所在的显示器。
@@ -254,9 +377,9 @@ pub enum TargetMode {
 impl TargetMode {
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Mouse => "鼠标所在的显示器",
-            Self::Ask => "每次询问",
-            Self::Last => "沿用上次目标",
+            Self::Mouse => "全屏（当前显示器）",
+            Self::Ask => "选择窗口或区域",
+            Self::Last => "沿用上次选择",
         }
     }
 }
@@ -301,6 +424,22 @@ pub struct Settings {
     pub trim_memory: bool,
     pub auto_clean_cache: bool,
     pub autostart: bool,
+    /// 录完把成片完整路径写进剪贴板。
+    pub copy_path: bool,
+    /// 保存后弹 Windows 通知（含完整路径）。
+    pub notify_saved: bool,
+    /// 停止键长按毫秒数；0 表示单击切换。
+    pub hold_stop_ms: u32,
+    pub border_width: BorderWidth,
+    pub sound_style: SoundStyle,
+    pub camera_enabled: bool,
+    pub camera_device: String,
+    pub camera_corner: CameraCorner,
+    /// 画中画大小百分比，50..=200。
+    pub camera_scale: u32,
+    pub camera_mirror: bool,
+    /// 启动时联网检查更新并自动安装普通更新；重大更新无论开关都会提示。
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
@@ -327,6 +466,17 @@ impl Default for Settings {
             trim_memory: true,
             auto_clean_cache: true,
             autostart: true,
+            copy_path: true,
+            notify_saved: true,
+            hold_stop_ms: HOLD_STOP_NONE,
+            border_width: BorderWidth::Normal,
+            sound_style: SoundStyle::Soft,
+            camera_enabled: false,
+            camera_device: String::new(),
+            camera_corner: CameraCorner::TopLeft,
+            camera_scale: 100,
+            camera_mirror: true,
+            auto_update: true,
         }
     }
 }
@@ -397,6 +547,13 @@ impl Settings {
         if self.mic_device.contains(['\r', '\n']) {
             self.mic_device.clear();
         }
+        if self.camera_device.contains(['\r', '\n']) {
+            self.camera_device.clear();
+        }
+        if self.hold_stop_ms != 0 {
+            self.hold_stop_ms = self.hold_stop_ms.clamp(300, 2000);
+        }
+        self.camera_scale = ((self.camera_scale.clamp(50, 200) + 2) / 5 * 5).min(200);
     }
 
     pub fn load() -> Self {
@@ -426,7 +583,7 @@ impl Settings {
         fs::rename(&tmp, path)
     }
 
-    fn serialize(&self) -> String {
+    pub fn serialize(&self) -> String {
         let mut out = String::new();
         out.push_str("# RecFrame settings\n");
         out.push_str(&format!("output_dir={}\n", self.output_dir.display()));
@@ -493,6 +650,17 @@ impl Settings {
         out.push_str(&format!("trim_memory={}\n", self.trim_memory));
         out.push_str(&format!("auto_clean_cache={}\n", self.auto_clean_cache));
         out.push_str(&format!("autostart={}\n", self.autostart));
+        out.push_str(&format!("copy_path={}\n", self.copy_path));
+        out.push_str(&format!("notify_saved={}\n", self.notify_saved));
+        out.push_str(&format!("hold_stop_ms={}\n", self.hold_stop_ms));
+        out.push_str(&format!("border_width={}\n", self.border_width.key()));
+        out.push_str(&format!("sound_style={}\n", self.sound_style.key()));
+        out.push_str(&format!("camera_enabled={}\n", self.camera_enabled));
+        out.push_str(&format!("camera_device={}\n", self.camera_device));
+        out.push_str(&format!("camera_corner={}\n", self.camera_corner.key()));
+        out.push_str(&format!("camera_scale={}\n", self.camera_scale));
+        out.push_str(&format!("camera_mirror={}\n", self.camera_mirror));
+        out.push_str(&format!("auto_update={}\n", self.auto_update));
         out
     }
 
@@ -607,6 +775,37 @@ impl Settings {
                 "trim_memory" => settings.trim_memory = parse_bool(value, settings.trim_memory),
                 "auto_clean_cache" => settings.auto_clean_cache = parse_bool(value, settings.auto_clean_cache),
                 "autostart" => settings.autostart = parse_bool(value, settings.autostart),
+                "copy_path" => settings.copy_path = parse_bool(value, settings.copy_path),
+                "notify_saved" => settings.notify_saved = parse_bool(value, settings.notify_saved),
+                "hold_stop_ms" => {
+                    if let Ok(ms) = value.parse::<u32>() {
+                        settings.hold_stop_ms = ms;
+                    }
+                }
+                "border_width" => {
+                    if let Some(w) = BorderWidth::from_key(value) {
+                        settings.border_width = w;
+                    }
+                }
+                "sound_style" => {
+                    if let Some(style) = SoundStyle::from_key(value) {
+                        settings.sound_style = style;
+                    }
+                }
+                "camera_enabled" => settings.camera_enabled = parse_bool(value, settings.camera_enabled),
+                "camera_device" => settings.camera_device = value.to_string(),
+                "camera_corner" => {
+                    if let Some(c) = CameraCorner::from_key(value) {
+                        settings.camera_corner = c;
+                    }
+                }
+                "camera_scale" => {
+                    if let Ok(scale) = value.parse::<u32>() {
+                        settings.camera_scale = scale;
+                    }
+                }
+                "camera_mirror" => settings.camera_mirror = parse_bool(value, settings.camera_mirror),
+                "auto_update" => settings.auto_update = parse_bool(value, settings.auto_update),
                 _ => {}
             }
         }
@@ -664,6 +863,17 @@ mod tests {
         settings.trim_memory = false;
         settings.auto_clean_cache = false;
         settings.autostart = false;
+        settings.copy_path = false;
+        settings.notify_saved = false;
+        settings.hold_stop_ms = 800;
+        settings.border_width = BorderWidth::Thick;
+        settings.sound_style = SoundStyle::Chime;
+        settings.camera_enabled = true;
+        settings.camera_device = "cam-1".to_string();
+        settings.camera_corner = CameraCorner::BottomRight;
+        settings.camera_scale = 125;
+        settings.camera_mirror = false;
+        settings.auto_update = false;
         let parsed = Settings::parse(&settings.serialize());
         assert_eq!(settings, parsed);
     }
@@ -702,3 +912,25 @@ mod tests {
         assert_eq!(settings.pause_resume.describe(), "Shift + PrtSc");
     }
 }
+
+#[cfg(test)]
+mod extra_tests {
+    use super::*;
+
+    #[test]
+    fn camera_scale_and_hold_stop_are_clamped() {
+        let mut s = Settings::default();
+        assert_eq!(s.border_width, BorderWidth::Normal);
+        assert_eq!(s.camera_corner, CameraCorner::TopLeft);
+        assert_eq!(s.hold_stop_ms, 0);
+        s.camera_scale = 999;
+        s.hold_stop_ms = 50;
+        s.normalize();
+        assert_eq!(s.camera_scale, 200);
+        assert_eq!(s.hold_stop_ms, 300);
+        s.camera_scale = 10;
+        s.normalize();
+        assert_eq!(s.camera_scale, 50);
+    }
+}
+
