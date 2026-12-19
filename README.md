@@ -50,6 +50,28 @@
 | HEVC Q80 · 60 FPS (5s) | `2.19 MB` | `0.66%` | `39.35 MB` | `482` | `0.2 MB` |
 | H.264 Q80 · 120 FPS (3s) | `2.97 MB` | `0.87%` | `39.99 MB` | `468` | `0.2 MB` |
 
+## Changelog
+
+### v0.4.5 (2026-12-19)
+- Fixed playback stutter in recordings: removed the 5 FPS static heartbeat; output is strict constant frame rate with no 200 ms PTS gaps.
+- Recording: 1080p60 test after fix has uniform 16.7 ms frame spacing (max gap 16.7 ms) and zero dropped frames.
+- Settings page: cleaner sans-serif font, brand icon matches the site, clicking the brand opens the site.
+- Hotkeys can be recorded directly with any key + modifiers, with live duplicate/occupied checks.
+- Countdown is configurable 1-60 s; bitrate shows an estimated MB/min for the current settings.
+- Animated toggle knob and fixed page-switch flicker; unified custom controls.
+
+### v0.4.0 (2026-12-19)
+- Single exe down to 567.5 KB; four crisp red edges with interruptible animation; left click opens settings only.
+
+### v0.3.0 (2026-12-19)
+- Smart VBR (Q80) default with optional HEVC and driver sharpening disabled.
+
+### v0.2.0 (2026-12-18)
+- GPU NV12 conversion, bitrate/cursor options, automatic idle memory and cache trim.
+
+### v0.1.0 (2026-12-18)
+- Initial release: tray, PrtSc start/stop, Shift+PrtSc pause/resume, region capture and system/mic audio.
+
 ## Use it
 
 1. Download [recframe-v0.4.5-windows-x64.zip](https://github.com/sysyqy/recframe/releases/download/v0.4.5/recframe-v0.4.5-windows-x64.zip) (or browse [Releases & checksums](https://github.com/sysyqy/recframe/releases/tag/v0.4.5)), unzip, and run `recframe.exe`.
