@@ -14,7 +14,7 @@ use windows::Win32::System::Registry::{
 use crate::win::wide;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const VALUE_NAME: &str = "RecFrame";
+const VALUE_NAME: &str = "RECFrame";
 
 fn open_key(access: windows::Win32::System::Registry::REG_SAM_FLAGS) -> Result<HKEY> {
     let subkey = wide(RUN_KEY);
@@ -30,7 +30,7 @@ fn close(key: HKEY) {
     let _ = unsafe { RegCloseKey(key) };
 }
 
-/// 注册表里是否已经有 RecFrame 的启动项。
+/// 注册表里是否已经有 RECFrame 的启动项。
 pub fn is_enabled() -> bool {
     let Ok(key) = open_key(KEY_QUERY_VALUE) else {
         return false;

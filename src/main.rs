@@ -6,7 +6,7 @@ use recframe_core::{log, settings::Settings};
 use recframe_platform_windows as platform;
 
 const USAGE: &str = "\
-RecFrame：按一下 PrtSc 录屏的 Windows 小工具
+RECFrame：按一下 PrtSc 录屏的 Windows 小工具
 
 用法：
   recframe                 常驻托盘，PrtSc 开始或结束录制
@@ -55,6 +55,11 @@ fn main() -> ExitCode {
     if let Err(err) = log::init(&log::default_path(), once) {
         eprintln!("日志文件打不开：{err}");
     }
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        recframe_core::log::error(format!("程序崩溃：{info}"));
+        default_hook(info);
+    }));
     if let Err(err) = platform::init() {
         eprintln!("启动失败：{err}");
         return ExitCode::FAILURE;

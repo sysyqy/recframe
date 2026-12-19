@@ -34,8 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::ui;
 
-const EDGE_CLASS: &str = "RecFrameEdge";
-const BAR_CLASS: &str = "RecFrameBarOverlay";
+const EDGE_CLASS: &str = "RECFrameEdge";
+const BAR_CLASS: &str = "RECFrameBarOverlay";
 
 /// Sony 电影机/α 系列纯正录制红。
 const REC_COLOR: (u8, u8, u8) = (232, 36, 44);
@@ -913,11 +913,11 @@ fn ensure_windows(windows: &mut Option<Windows>) -> Option<Windows> {
             )
             .ok()
         };
-        let e0 = make(&edge_class, "RecFrameEdgeT")?;
-        let e1 = make(&edge_class, "RecFrameEdgeR")?;
-        let e2 = make(&edge_class, "RecFrameEdgeB")?;
-        let e3 = make(&edge_class, "RecFrameEdgeL")?;
-        let bar = make(&bar_class, "RecFrameBar")?;
+        let e0 = make(&edge_class, "RECFrameEdgeT")?;
+        let e1 = make(&edge_class, "RECFrameEdgeR")?;
+        let e2 = make(&edge_class, "RECFrameEdgeB")?;
+        let e3 = make(&edge_class, "RECFrameEdgeL")?;
+        let bar = make(&bar_class, "RECFrameBar")?;
         let w = Windows { edges: [e0, e1, e2, e3], bar };
         *windows = Some(w);
         Some(w)

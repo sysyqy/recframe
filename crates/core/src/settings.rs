@@ -399,7 +399,7 @@ impl SavedTarget {
     }
 }
 
-/// RecFrame 全部设置。
+/// RECFrame 全部设置。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub output_dir: PathBuf,
@@ -492,15 +492,15 @@ impl Settings {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        base.join("RecFrame").join("Recording")
+        base.join("RECFrame").join("Recording")
     }
 
-    /// 设置文件：%LOCALAPPDATA%\RecFrame\settings.ini
+    /// 设置文件：%LOCALAPPDATA%\RECFrame\settings.ini
     pub fn default_path() -> PathBuf {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        base.join("RecFrame").join("settings.ini")
+        base.join("RECFrame").join("settings.ini")
     }
 
     /// 修正越界或互相冲突的取值。设置界面和读取文件都会过一遍。
@@ -585,7 +585,7 @@ impl Settings {
 
     pub fn serialize(&self) -> String {
         let mut out = String::new();
-        out.push_str("# RecFrame settings\n");
+        out.push_str("# RECFrame settings\n");
         out.push_str(&format!("output_dir={}\n", self.output_dir.display()));
         out.push_str(&format!(
             "fps={}\n",

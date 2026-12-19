@@ -3,10 +3,10 @@
   <assemblyIdentity
     version="0.5.0.0"
     processorArchitecture="amd64"
-    name="RecFrame"
+    name="RECFrame"
     type="win32"
   />
-  <description>RecFrame QY Screen Recorder by SYSYQY</description>
+  <description>RECFrame QY Screen Recorder by SYSYQY</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

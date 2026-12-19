@@ -17,9 +17,9 @@ fn main() {
     let env_abi = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
 
     if env_abi == "msvc" && manifest_path.exists() {
-        println!("cargo:rustc-link-arg-bin=recframe=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bin=RECFrame=/MANIFEST:EMBED");
         println!(
-            "cargo:rustc-link-arg-bin=recframe=/MANIFESTINPUT:{}",
+            "cargo:rustc-link-arg-bin=RECFrame=/MANIFESTINPUT:{}",
             manifest_path.display()
         );
     }
@@ -46,7 +46,7 @@ fn main() {
 
     match status {
         Ok(exit) if exit.success() && res_path.exists() => {
-            println!("cargo:rustc-link-arg-bin=recframe={}", res_path.display());
+            println!("cargo:rustc-link-arg-bin=RECFrame={}", res_path.display());
         }
         Ok(exit) => {
             println!("cargo:warning=rc.exe failed with status {exit}");

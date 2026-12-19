@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use chrono::Local;
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
-const LOG_PREFIX: &str = "RecFrame QY_";
+const LOG_PREFIX: &str = "RECFrame QY_";
 
 struct Sink {
     file: Option<File>,
@@ -15,13 +15,13 @@ struct Sink {
 
 static SINK: OnceLock<Mutex<Sink>> = OnceLock::new();
 
-/// 当天日志文件：%LOCALAPPDATA%\RecFrame\logs\RecFrame QY_YYYY-MM-DD.log
+/// 当天日志文件：%LOCALAPPDATA%\RECFrame\logs\RECFrame QY_YYYY-MM-DD.log
 pub fn default_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     let name = format!("{LOG_PREFIX}{}.log", Local::now().format("%Y-%m-%d"));
-    base.join("RecFrame").join("logs").join(name)
+    base.join("RECFrame").join("logs").join(name)
 }
 
 /// 打开日志文件并追加写入。单文件超过 4 MB 时改名为 .1 再续写。

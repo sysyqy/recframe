@@ -46,7 +46,7 @@ use crate::sound::{self, Cue};
 use crate::ui::{self, ButtonStyle, DibCanvas, GlyphKind};
 use crate::win::wide;
 
-const SETTINGS_CLASS: &str = "RecFrameSettings";
+const SETTINGS_CLASS: &str = "RECFrameSettings";
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const TIMER_ANIM: usize = 0x51;
@@ -300,7 +300,7 @@ pub fn open(owner: HWND, current: &Settings) {
         let _ = RegisterClassExW(&wc);
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let title = wide("RecFrame 设置");
+        let title = wide("RECFrame 设置");
         let work = ui::monitor_work_rect_under_cursor();
         let hwnd = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -718,7 +718,8 @@ unsafe fn get_text(hwnd: HWND, id: i32) -> String {
 unsafe fn get_combo(hwnd: HWND, id: i32) -> i32 {
     GetDlgItem(Some(hwnd), id)
         .ok()
-        .map(|control| SendMessageW(control, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0 as i32)
+        // CB_GETCURSEL 在没有选中项时返回 CB_ERR(-1)，统一当成第 0 项，避免后面算出负数下标。
+        .map(|control| (SendMessageW(control, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0 as i32).max(0))
         .unwrap_or(0)
 }
 
@@ -891,7 +892,7 @@ unsafe fn current_output_hint(hwnd: HWND) -> String {
     let codec = if get_combo(hwnd, ID_CODEC) == 1 { VideoCodec::Hevc } else { VideoCodec::H264 };
     let bitrate = match get_combo(hwnd, ID_BITRATE) {
         0 => BitrateMode::Auto,
-        idx if idx <= BITRATE_CHOICES.len() as i32 => BitrateMode::FixedMbps(BITRATE_CHOICES[(idx - 1) as usize]),
+        idx if idx >= 1 && idx <= BITRATE_CHOICES.len() as i32 => BitrateMode::FixedMbps(BITRATE_CHOICES[(idx - 1) as usize]),
         _ => BitrateMode::FixedMbps(get_text(hwnd, ID_CUSTOM_BITRATE).parse::<u32>().unwrap_or(20).clamp(1, 200)),
     };
     format_volume_hint(bitrate, resolution, fps, codec)
@@ -1301,7 +1302,7 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                 let bottom31 = (30.0 * scale).round() as i32;
                 canvas.draw_text(
                     st.res.font_brand,
-                    "RecFrame",
+                    "RECFrame",
                     RECT { left: text_left, top: top15, right: w - 2, bottom: bottom31 },
                     ui::INK,
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE,
@@ -2596,7 +2597,7 @@ mod tests {
             }
             canvas.draw_text(
                 res.font_brand,
-                "RecFrame",
+                "RECFrame",
                 RECT { left: 22 + ic + 8, top: 13, right: 156, bottom: 38 },
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,

@@ -174,7 +174,7 @@ fn http_get(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let (host, path, secure) = split_url(url)?;
     let host_w = wide(&host);
     let path_w = wide(&path);
-    let agent_w = wide("RecFrame-Updater/1.0");
+    let agent_w = wide("RECFrame-Updater/1.0");
     let headers: Vec<u16> = "Accept: application/json, application/octet-stream\r\nCache-Control: no-cache\r\n"
         .encode_utf16()
         .collect();
@@ -279,7 +279,7 @@ pub fn check() -> Result<Option<Manifest>, String> {
 
 fn update_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("RecFrame").join("update")
+    base.join("RECFrame").join("update")
 }
 
 /// 下载安装包到本地并校验大小与 SHA-256，不改动正在运行的程序。
@@ -300,7 +300,7 @@ pub fn download_staged(manifest: &Manifest) -> Result<PathBuf, String> {
     }
     let dir = update_dir();
     fs::create_dir_all(&dir).map_err(|err| format!("创建更新目录失败：{err}"))?;
-    let path = dir.join(format!("RecFrame QY_update_{}.exe", manifest.version));
+    let path = dir.join(format!("RECFrame QY_update_{}.exe", manifest.version));
     fs::write(&path, &data).map_err(|err| format!("写入更新文件失败：{err}"))?;
     log::info(format!("更新包已校验并保存：{}（SHA-256 {digest}）", path.display()));
     Ok(path)
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn manifest_parses_escaped_notes() {
-        let text = r#"{"version":"0.5.0","url":"https://github.com/sysyqy/recframe/releases/download/v0.5.0/RecFrame_QY.exe","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":580821,"force":true,"notes":"修复保存路径问题\n第二行"}"#;
+        let text = r#"{"version":"0.5.0","url":"https://github.com/sysyqy/recframe/releases/download/v0.5.0/RECFrame_QY.exe","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":580821,"force":true,"notes":"修复保存路径问题\n第二行"}"#;
         let m = parse_manifest(text).unwrap();
         assert_eq!(m.version, "0.5.0");
         assert!(m.force);

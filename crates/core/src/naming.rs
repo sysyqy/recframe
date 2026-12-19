@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
 
-/// 成片文件名：RecFrame QY_YYYYMMDD_HHMMSS.mp4
+/// 成片文件名：RECFrame QY_YYYYMMDD_HHMMSS.mp4
 pub fn file_name(local: DateTime<Local>) -> String {
-    format!("RecFrame QY_{}.mp4", local.format("%Y%m%d_%H%M%S"))
+    format!("RECFrame QY_{}.mp4", local.format("%Y%m%d_%H%M%S"))
 }
 
 /// 目录里已有同名文件时依次加 _1、_2……，保证不覆盖旧录像。
@@ -28,6 +28,6 @@ mod tests {
     #[test]
     fn recording_name_has_brand_prefix_and_compact_time() {
         let t = Local.with_ymd_and_hms(2026, 12, 19, 15, 4, 5).unwrap();
-        assert_eq!(file_name(t), "RecFrame QY_20261219_150405.mp4");
+        assert_eq!(file_name(t), "RECFrame QY_20261219_150405.mp4");
     }
 }

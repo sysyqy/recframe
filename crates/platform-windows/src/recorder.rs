@@ -83,7 +83,7 @@ pub fn probe_writable(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 选一个真的能写的保存目录：设置的目录优先，默认目录不可写时退到 %LOCALAPPDATA%\RecFrame\Recording。
+/// 选一个真的能写的保存目录：设置的目录优先，默认目录不可写时退到 %LOCALAPPDATA%\RECFrame\Recording。
 pub fn resolve_output_dir(settings: &Settings) -> Result<OutputPlan> {
     let configured = settings.output_dir.clone();
     match probe_writable(&configured) {
@@ -300,7 +300,7 @@ impl Recorder {
             match diagnostics::trim_own_working_set() {
                 Ok((before, after)) => {
                     trimmed = Some((before, after));
-                    log::info(format!("已修剪 RecFrame 自身闲置内存：工作集 {before:.1} MB → {after:.1} MB"));
+                    log::info(format!("已修剪 RECFrame 自身闲置内存：工作集 {before:.1} MB → {after:.1} MB"));
                     diagnostics::log("trim", Some(&self.output_dir), &format!("ws {before:.1}MB -> {after:.1}MB"));
                 }
                 Err(err) => {

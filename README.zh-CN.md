@@ -1,4 +1,4 @@
-# RecFrame QY
+# RECFrame QY
 
 Windows 录屏工具：按一下热键开始，再按一下结束，直接出 MP4。单文件绿色版，不用装，不要账号，没有广告。
 
@@ -9,14 +9,14 @@ Windows 录屏工具：按一下热键开始，再按一下结束，直接出 MP
 - 按 `PrtSc` 开始录，再按一次结束；`Pause` 暂停、继续。
 - 录制区域四边画红框，一眼看出正在录哪块。红框默认不进入成片。
 - 默认录光标所在显示器；也可以列出窗口选一个，或拖框选区域。
-- 保存为 `RecFrame QY_年月日_时分秒.mp4`，录完可把路径复制到剪贴板并弹 Windows 通知（都能关）。
-- 每次运行写日志：`%LOCALAPPDATA%\RecFrame\logs\RecFrame QY_YYYY-MM-DD.log`。
+- 保存为 `RECFrame QY_年月日_时分秒.mp4`，录完可把路径复制到剪贴板并弹 Windows 通知（都能关）。
+- 每次运行写日志：`%LOCALAPPDATA%\RECFrame\logs\RECFrame QY_YYYY-MM-DD.log`。
 
 ## 安装与更新
 
-到下载页取 `recframe-vX.Y.Z-windows-x64.zip`，解压运行 `recframe.exe`。需要 Windows 10 2004 及以上，x64。
+到下载页取 `RECFrame-QY-vX.Y.Z-windows-x64.zip`，解压运行 `RECFrame.exe`。需要 Windows 10 2004 及以上，x64。
 
-RecFrame 启动时和之后每 6 小时读取 GitHub 最新发行版里的 `update.json`。普通更新提示一次，可在设置里关掉自动安装。清单里标了 `force` 的紧急更新会问“立即更新 / 稍后 / 退出”，不更新时录制不可用，热键也不响应。
+RECFrame 启动时和之后每 6 小时读取 GitHub 最新发行版里的 `update.json`。普通更新提示一次，可在设置里关掉自动安装。清单里标了 `force` 的紧急更新会问“立即更新 / 稍后 / 退出”，不更新时录制不可用，热键也不响应。
 
 平台：目前只发布 Windows。macOS 和 Linux 在计划里，还没做出来。
 
@@ -54,4 +54,4 @@ cargo build --release
 
 ## 协议
 
-Apache License 2.0，见 `LICENSE` 和 `NOTICE`。“RecFrame”“RecFrame QY”和图标归 SYSYQY，商标说明见 `NOTICE`。
+Apache License 2.0，见 `LICENSE` 和 `NOTICE`。“RECFrame”“RECFrame QY”和图标归 SYSYQY，商标说明见 `NOTICE`。

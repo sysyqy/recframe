@@ -1,13 +1,17 @@
 [package]
 name = "recframe"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 publish = false
 license = "Apache-2.0"
-description = "RecFrame 录屏：按一下热键开始和结束的轻量屏幕录制工具"
+description = "RECFrame 录屏：按一下热键开始和结束的轻量屏幕录制工具"
 
 [workspace]
 members = ["crates/core", "crates/platform-windows"]
+
+[[bin]]
+name = "RECFrame"
+path = "src/main.rs"
 
 [dependencies]
 recframe-core = { path = "crates/core" }

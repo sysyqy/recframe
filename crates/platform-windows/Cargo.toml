@@ -1,10 +1,10 @@
 [package]
 name = "recframe-platform-windows"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 publish = false
 license = "Apache-2.0"
-description = "RecFrame 的 Windows 平台实现：采集、编码、音频、热键和托盘"
+description = "RECFrame 的 Windows 平台实现：采集、编码、音频、热键和托盘"
 
 [dependencies]
 recframe-core = { path = "../core" }

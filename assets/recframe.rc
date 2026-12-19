@@ -17,13 +17,13 @@ BEGIN
     BLOCK "080404b0"
     BEGIN
       VALUE "CompanyName", "SYSYQY"
-      VALUE "FileDescription", "RecFrame QY Screen Recorder"
-      VALUE "FileVersion", "0.5.0.0"
+      VALUE "FileDescription", "RECFrame QY Screen Recorder"
+      VALUE "FileVersion", "0.5.1.0"
       VALUE "InternalName", "recframe"
       VALUE "LegalCopyright", "Copyright (C) 2026 SYSYQY. Apache-2.0"
-      VALUE "OriginalFilename", "recframe.exe"
-      VALUE "ProductName", "RecFrame QY"
-      VALUE "ProductVersion", "0.5.0.0"
+      VALUE "OriginalFilename", "RECFrame.exe"
+      VALUE "ProductName", "RECFrame QY"
+      VALUE "ProductVersion", "0.5.1.0"
     END
   END
   BLOCK "VarFileInfo"

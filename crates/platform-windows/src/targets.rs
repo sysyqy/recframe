@@ -42,8 +42,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::ui::{self, ButtonStyle, DibCanvas, GlyphKind};
 use crate::win::wide;
 
-const PICKER_CLASS: &str = "RecFrameTargetPicker";
-const REGION_CLASS: &str = "RecFrameRegionPicker";
+const PICKER_CLASS: &str = "RECFrameTargetPicker";
+const REGION_CLASS: &str = "RECFrameRegionPicker";
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const ID_LIST: i32 = 101;
 const ID_REGION: i32 = 201;
@@ -347,9 +347,9 @@ fn is_ignored_class(hwnd: HWND) -> bool {
             | "ApplicationManager_DesktopShellWindow"
             | PICKER_CLASS
             | REGION_CLASS
-            | "RecFrameTrayWindow"
-            | "RecFrameSettings"
-            | "RecFrameOverlay"
+            | "RECFrameTrayWindow"
+            | "RECFrameSettings"
+            | "RECFrameOverlay"
     )
 }
 
@@ -538,7 +538,7 @@ pub fn ask(owner: HWND, last: Option<&TargetChoice>) -> Option<TargetChoice> {
         let _ = RegisterClassExW(&wc);
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let title = wide("RecFrame · 选择录制目标");
+        let title = wide("RECFrame · 选择录制目标");
         let work = ui::monitor_work_rect_under_cursor();
         let picker = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -1571,7 +1571,7 @@ pub(crate) fn render_picker_preview() -> Option<ui::Surface> {
         PickerRow {
             choice: TargetChoice::Window { hwnd: HWND::default(), title: String::new() },
             glyph: GlyphKind::Window,
-            title: "RecFrame — 项目文档与发布说明".to_string(),
+            title: "RECFrame — 项目文档与发布说明".to_string(),
             subtitle: "窗口 · 1426 × 732".to_string(),
         },
         PickerRow {

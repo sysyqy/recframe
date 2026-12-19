@@ -46,7 +46,7 @@ use crate::ui;
 use crate::updater;
 use crate::win::{fail, wide, Threaded};
 
-const CLASS_NAME: &str = "RecFrameTrayWindow";
+const CLASS_NAME: &str = "RECFrameTrayWindow";
 const TRAY_ID: u32 = 1;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_RECORDER_STARTED: u32 = WM_APP + 2;
@@ -127,7 +127,7 @@ static APP: Mutex<Option<App>> = Mutex::new(None);
 /// 托盘常驻，直到用户退出。
 pub fn run(settings: Settings) -> Result<()> {
     let Some(_instance) = single_instance()? else {
-        log::info("已经有一个 RecFrame 在运行，这次启动退出");
+        log::info("已经有一个 RECFrame 在运行，这次启动退出");
         return Ok(());
     };
 
@@ -203,7 +203,7 @@ pub fn run(settings: Settings) -> Result<()> {
                 update_required: None,
             });
         }
-        update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+        update_tray_state(hwnd, RecordingState::Idle, "RECFrame");
         let warmup_trim = settings.trim_memory;
         let _ = thread::Builder::new()
             .name("recframe-warmup".to_string())
@@ -226,6 +226,10 @@ pub fn run(settings: Settings) -> Result<()> {
             icon_size
         ));
         spawn_update_check(hwnd);
+        if std::env::var_os("RECFRAME_OPEN_SETTINGS").is_some() {
+            log::info("RECFRAME_OPEN_SETTINGS 已设置，启动后直接打开设置");
+            open_settings(hwnd);
+        }
         for error in &hotkey_errors {
             log::error(error.clone());
             notify(hwnd, "快捷键未注册", error);
@@ -253,7 +257,7 @@ pub fn run(settings: Settings) -> Result<()> {
 }
 
 fn single_instance() -> Result<Option<HANDLE>> {
-    let name = wide("Local\\RecFrameTray");
+    let name = wide("Local\\RECFrameTray");
     let handle = unsafe { CreateMutexW(None, true, PCWSTR(name.as_ptr())) }.map_err(fail("创建单实例互斥量"))?;
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         unsafe { CloseHandle(handle) }.map_err(fail("关闭互斥量"))?;
@@ -270,7 +274,7 @@ unsafe fn tray_data(hwnd: HWND, icon: HICON, flags: NOTIFY_ICON_DATA_FLAGS) -> N
     data.uFlags = flags;
     data.uCallbackMessage = WM_TRAY;
     data.hIcon = icon;
-    copy_wide(&mut data.szTip, "RecFrame");
+    copy_wide(&mut data.szTip, "RECFrame");
     data
 }
 
@@ -352,7 +356,7 @@ fn re_add_tray(hwnd: HWND) {
     log::info(format!("检测到任务栏重建，重新添加托盘图标（状态={}）", state.label()));
     unsafe {
         let mut data = tray_data(hwnd, icon, NOTIFY_ICON_DATA_FLAGS(NIF_ICON.0 | NIF_MESSAGE.0 | NIF_TIP.0));
-        copy_wide(&mut data.szTip, "RecFrame");
+        copy_wide(&mut data.szTip, "RECFrame");
         let _ = Shell_NotifyIconW(NIM_ADD, &data);
     }
 }
@@ -462,10 +466,10 @@ fn handle_update_result(hwnd: HWND) {
 
 fn show_force_update_dialog(hwnd: HWND, manifest: &updater::Manifest) {
     let text = format!(
-        "RecFrame v{} 是必须更新的版本：\n{}\n\n不更新无法开始录制。\n\n“是”：立即下载并安装\n“否”：稍后（本次运行不能录制）\n“取消”：退出 RecFrame",
+        "RECFrame v{} 是必须更新的版本：\n{}\n\n不更新无法开始录制。\n\n“是”：立即下载并安装\n“否”：稍后（本次运行不能录制）\n“取消”：退出 RECFrame",
         manifest.version, manifest.notes
     );
-    let title = wide("RecFrame 需要更新");
+    let title = wide("RECFrame 需要更新");
     let body = wide(&text);
     let choice = unsafe {
         MessageBoxW(
@@ -486,7 +490,7 @@ fn show_force_update_dialog(hwnd: HWND, manifest: &updater::Manifest) {
 
 fn start_update_install(hwnd: HWND, manifest: updater::Manifest) {
     log::info(format!("开始安装更新 v{}", manifest.version));
-    notify(hwnd, &format!("正在更新到 v{}", manifest.version), "下载完成后会自动重启 RecFrame。");
+    notify(hwnd, &format!("正在更新到 v{}", manifest.version), "下载完成后会自动重启 RECFrame。");
     let target = Threaded(hwnd);
     let _ = thread::Builder::new().name("recframe-update-install".to_string()).spawn(move || {
         let target = target;
@@ -637,7 +641,7 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         spawn_update_check(hwnd);
     }
     if state_after == Some(RecordingState::Idle) {
-        update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+        update_tray_state(hwnd, RecordingState::Idle, "RECFrame");
     }
     Ok(())
 }
@@ -949,7 +953,7 @@ fn start_flow(hwnd: HWND, settings: &Settings, session_last: Option<TargetChoice
                 }
             }
         }
-        update_tray_state(hwnd, RecordingState::Countdown, &format!("RecFrame · 倒计时 {left} 秒"));
+        update_tray_state(hwnd, RecordingState::Countdown, &format!("RECFrame · 倒计时 {left} 秒"));
         return;
     }
     begin_recording(hwnd, settings, choice);
@@ -985,7 +989,7 @@ fn countdown_tick(hwnd: HWND) {
         }
     }
     if let Some(seconds) = left_now {
-        update_tray_state(hwnd, RecordingState::Countdown, &format!("RecFrame · 倒计时 {seconds} 秒"));
+        update_tray_state(hwnd, RecordingState::Countdown, &format!("RECFrame · 倒计时 {seconds} 秒"));
     }
     if let Some((settings, choice)) = begin {
         unsafe {
@@ -1009,7 +1013,7 @@ fn cancel_countdown(hwnd: HWND) {
             log::info("倒计时已取消");
         }
     }
-    update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+    update_tray_state(hwnd, RecordingState::Idle, "RECFrame");
 }
 
 fn overlay_spec(rect: windows::Win32::Foundation::RECT, mode: OverlayMode, settings: &Settings) -> ShowSpec {
@@ -1041,7 +1045,7 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
             }
         }
     }
-    update_tray_state(hwnd, RecordingState::Starting, "RecFrame · 正在启动录制…");
+    update_tray_state(hwnd, RecordingState::Starting, "RECFrame · 正在启动录制…");
     let settings = settings.clone();
     let target_handle = Threaded(hwnd);
     thread::spawn(move || {
@@ -1143,7 +1147,7 @@ fn started(hwnd: HWND, ok: bool) {
             stop_now = app.pending_stop;
             app.pending_stop = false;
         }
-        update_tray_state(hwnd, RecordingState::Recording, "RecFrame · 正在录制");
+        update_tray_state(hwnd, RecordingState::Recording, "RECFrame · 正在录制");
         if let Some(first) = warnings_to_show.drain(..).next() {
             notify(hwnd, "录制提示", &first);
         }
@@ -1166,7 +1170,7 @@ fn started(hwnd: HWND, ok: bool) {
                 }
             }
         }
-        update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+        update_tray_state(hwnd, RecordingState::Idle, "RECFrame");
         notify(hwnd, "启动录制失败", &message);
     }
 }
@@ -1223,10 +1227,10 @@ fn on_pause_resume(hwnd: HWND) {
                 if play_pause {
                     sound::play_async_style(Cue::Pause, sound_style_now());
                 }
-                update_tray_state(hwnd, RecordingState::Paused, "RecFrame · 已暂停");
+                update_tray_state(hwnd, RecordingState::Paused, "RECFrame · 已暂停");
             }
             RecordingState::Recording => {
-                update_tray_state(hwnd, RecordingState::Recording, "RecFrame · 正在录制");
+                update_tray_state(hwnd, RecordingState::Recording, "RECFrame · 正在录制");
             }
             _ => {}
         }
@@ -1246,7 +1250,7 @@ fn stop_flow(hwnd: HWND) {
         app.overlay_shown = false;
         recorder
     };
-    update_tray_state(hwnd, RecordingState::Stopping, "RecFrame · 正在保存…");
+    update_tray_state(hwnd, RecordingState::Stopping, "RECFrame · 正在保存…");
     let target = Threaded(hwnd);
     thread::spawn(move || {
         let result = recorder.stop().map_err(|err| err.to_string());
@@ -1278,7 +1282,7 @@ fn stopped(hwnd: HWND, ok: bool) {
     } else {
         (Settings::default(), false)
     };
-    update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+    update_tray_state(hwnd, RecordingState::Idle, "RECFrame");
     match summary {
         Some(Ok(summary)) => {
             if settings.sound_effects {
@@ -1493,7 +1497,7 @@ fn handle_power(hwnd: HWND, event: usize) {
                     }
                 }
             }
-            update_tray_state(hwnd, RecordingState::Idle, "RecFrame");
+            update_tray_state(hwnd, RecordingState::Idle, "RECFrame");
         }
     } else if event == PBT_APMRESUMESUSPEND || event == PBT_APMRESUMEAUTOMATIC {
         let note = APP.lock().ok().and_then(|mut guard| guard.as_mut().and_then(|app| app.suspend_note.take()));

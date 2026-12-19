@@ -1,6 +1,6 @@
-//! 程序内诊断：记录 RecFrame 自己的 CPU、内存、句柄和写盘量，供验收与排查使用。
+//! 程序内诊断：记录 RECFrame 自己的 CPU、内存、句柄和写盘量，供验收与排查使用。
 //!
-//! 数据写到 %LOCALAPPDATA%\RecFrame\logs\diagnostics.log，每行一条，字段固定：
+//! 数据写到 %LOCALAPPDATA%\RECFrame\logs\diagnostics.log，每行一条，字段固定：
 //! `时间 [阶段] cpu总毫秒 cpu区间占比 工作集MB 私有字节MB 句柄 写入MB 读取MB 空闲磁盘MB 备注`
 
 use std::fs::OpenOptions;
@@ -58,7 +58,7 @@ pub fn log_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("RecFrame").join("logs").join(format!("RecFrame QY_diag_{}.log", chrono::Local::now().format("%Y-%m-%d")))
+    base.join("RECFrame").join("logs").join(format!("RECFrame QY_diag_{}.log", chrono::Local::now().format("%Y-%m-%d")))
 }
 
 pub fn sample() -> Sample {
@@ -177,7 +177,7 @@ pub fn log(tag: &str, output_dir: Option<&Path>, note: &str) {
     }
 }
 
-/// 只修剪 RecFrame 自己进程的工作集，把暂时不用的页交还系统。不需要管理员权限。
+/// 只修剪 RECFrame 自己进程的工作集，把暂时不用的页交还系统。不需要管理员权限。
 pub fn trim_own_working_set() -> Result<(f64, f64)> {
     let before = sample().working_set_mb();
     unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) }

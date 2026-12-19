@@ -1,4 +1,4 @@
-//! RecFrame 的 Windows 平台实现：采集、编码、音频、录制线程、热键和托盘。
+//! RECFrame 的 Windows 平台实现：采集、编码、音频、录制线程、热键和托盘。
 
 pub mod audio;
 pub mod autostart;
