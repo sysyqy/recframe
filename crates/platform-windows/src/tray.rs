@@ -1,7 +1,7 @@
 //! 托盘常驻：隐藏窗口、托盘图标和菜单、全局热键、倒计时、录制状态机，以及与设置窗口、覆盖层的联动。
 
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::Instant;
@@ -62,6 +62,7 @@ const TIMER_COUNTDOWN: usize = 2;
 const TIMER_RECORD_DIAG: usize = 3;
 const TIMER_HOLD_STOP: usize = 4;
 const TIMER_UPDATE: usize = 5;
+static IDLE_TRIM_TICK: AtomicUsize = AtomicUsize::new(0);
 const UPDATE_INTERVAL_MS: u32 = 6 * 60 * 60 * 1000;
 const WM_POWERBROADCAST: u32 = 0x0218;
 const PBT_APMSUSPEND: usize = 0x0004;
@@ -699,11 +700,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
         WM_TIMER => {
             match wparam.0 {
                 TIMER_IDLE_DIAG => {
+                    let mut do_trim = false;
                     if let Ok(guard) = APP.lock() {
                         if let Some(app) = guard.as_ref() {
                             if app.state == RecordingState::Idle {
                                 let tag = if settings_ui::is_open() { "settings-idle" } else { "idle" };
                                 diagnostics::log(tag, Some(&app.settings.output_dir), "");
+                                // 每 5 分钟给空闲进程收一次工作集，设置窗口开着时不碰它。
+                                let tick = IDLE_TRIM_TICK.fetch_add(1, Ordering::Relaxed) + 1;
+                                if tick % 10 == 0 && !settings_ui::is_open() && app.settings.trim_memory {
+                                    do_trim = true;
+                                }
+                            }
+                        }
+                    }
+                    if do_trim {
+                        if let Ok((before, after)) = diagnostics::trim_own_working_set() {
+                            if before - after > 1.0 {
+                                log::info(format!("空闲内存回收：工作集 {before:.1} MB → {after:.1} MB"));
                             }
                         }
                     }
@@ -1189,6 +1203,11 @@ fn on_pause_resume(hwnd: HWND) {
                 if app.overlay_shown {
                     app.overlay.set_mode(OverlayMode::Paused);
                 }
+                log::info(format!(
+                    "录制已暂停：输出目录 {}，暂停键 {}",
+                    app.settings.output_dir.display(),
+                    app.settings.pause_resume.describe()
+                ));
                 changed = Some((
                     RecordingState::Paused,
                     app.settings.pause_resume.describe(),
@@ -1216,6 +1235,7 @@ fn on_pause_resume(hwnd: HWND) {
                     if app.overlay_shown {
                         app.overlay.set_mode(OverlayMode::Recording);
                     }
+                    log::info("录制已继续");
                     changed = Some((RecordingState::Recording, String::new(), false));
                 }
             }

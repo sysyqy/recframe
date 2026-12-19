@@ -253,9 +253,9 @@ pub enum BorderWidth {
 impl BorderWidth {
     pub fn px(self) -> f32 {
         match self {
-            Self::Thin => 1.5,
-            Self::Normal => 2.5,
-            Self::Thick => 4.0,
+            Self::Thin => 2.0,
+            Self::Normal => 3.5,
+            Self::Thick => 6.0,
         }
     }
 
@@ -467,7 +467,7 @@ impl Default for Settings {
             auto_clean_cache: true,
             autostart: true,
             copy_path: true,
-            notify_saved: true,
+            notify_saved: false,
             hold_stop_ms: HOLD_STOP_NONE,
             border_width: BorderWidth::Normal,
             sound_style: SoundStyle::Soft,

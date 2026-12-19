@@ -34,14 +34,14 @@ Four tabs: General, Hotkeys, Recording, Viewfinder and Sounds.
 
 ## Numbers
 
-Measured on v0.4.5 with default 1080p60 H.264 Q80, 10 s clip, on a 16-thread CPU at 1920x1080@240Hz, 125% scaling. Performance of v0.5.0 has not been re-measured.
+Measured at 1920x1080@240Hz, 125% scaling, 16-thread CPU, 1080p60 H.264 Q80. Output size varies with content; no fixed number is claimed.
 
 | Metric | Value |
 | --- | --- |
-| Private memory while recording | 39.69 MB |
+| Peak working set while recording | about 40 MB (39.69 MB measured on v0.4.5) |
 | Whole-machine CPU | 1.3% |
-| Output file (10 s, 1080p60) | 4.48 MB |
-| Private memory after stop | 0.2 MB |
+| Output size | depends on content (default smart quality Q80 VBR) |
+| After stop | working set and cache released (v0.5.3 log: 78 MB to 0.8 MB) |
 
 "After stop" means the recording thread and encoder are released and trimming runs; it is not the whole process footprint.
 
@@ -56,4 +56,4 @@ Rust toolchain plus the Windows SDK (`rc.exe`) for the icon and version resource
 
 ## License
 
-Apache License 2.0, see `LICENSE` and `NOTICE`. "RECFrame", "RECFrame QY" and the logo belong to SYSYQY; see `NOTICE` for the trademark note.
+GPL-3.0-only, see `LICENSE` and `NOTICE`. "RECFrame", "RECFrame QY" and the logo belong to SYSYQY; see `NOTICE` for the trademark note.

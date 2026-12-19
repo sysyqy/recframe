@@ -1,8 +1,11 @@
 RECFrame
 Copyright 2026 SYSYQY
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License version 3 (see LICENSE). Anyone who
+distributes a modified version must publish its complete source under the same
+license.
 
-"RECFrame", "RECFrame QY" and the RECFrame logo are marks of SYSYQY.
-Section 6 of the Apache License does not grant trademark rights: redistributing
-a modified version under these names or logos requires written permission.
+"RECFrame", "RECFrame QY" and the logo are marks of SYSYQY. The GPL does not
+grant rights to these marks (GPL-3.0 section 7(e)); a modified version may not
+use these names or logos without written permission.

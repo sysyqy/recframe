@@ -572,8 +572,8 @@ pub fn ask(owner: HWND, last: Option<&TargetChoice>) -> Option<TargetChoice> {
         let _ = SetWindowPos(picker, None, x, y, win_w, win_h, SWP_NOZORDER);
 
         ui::apply_window_chrome(picker);
-        let icon_small = ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::REC_BRAND);
-        let icon_big = ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::REC_BRAND);
+        let icon_small = ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::REC_BRAND, false);
+        let icon_big = ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::REC_BRAND, false);
         ui::set_window_icons(picker, icon_small, icon_big);
 
         let font_title = ui::make_font(dpi, 18.0, 700, false);

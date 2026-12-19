@@ -199,8 +199,8 @@ impl Resources {
                 font_btn: ui::make_font(dpi, 12.5, 600, false),
                 brush_input: CreateSolidBrush(ui::colorref(ui::INPUT)),
                 brush_input_disabled: CreateSolidBrush(ui::colorref(ui::INPUT_DISABLED)),
-                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::ACCENT),
-                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::ACCENT),
+                icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::REC_BRAND, false),
+                icon_big: ui::create_brand_icon(GetSystemMetrics(SM_CXICON).max(32), ui::REC_BRAND, false),
             }
         }
     }
@@ -1282,7 +1282,7 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
             if let Some(mut canvas) = DibCanvas::new(w, h) {
                 canvas.surface.fill(ui::SIDEBAR);
                 let ic = (26.0 * scale).round() as i32;
-                let brand = ui::render_brand_pixels(ic, ui::ACCENT);
+                let brand = ui::render_brand_pixels(ic, ui::REC_BRAND, false);
                 // 按钮从 (8,8) 开始，图标左边放在 14 逻辑像素处，绝对位置 22，与导航图标列对齐。
                 let ix = (14.0 * scale).round() as i32;
                 let iy = ((h - ic) / 2).max(0);
@@ -2122,6 +2122,15 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                         }
                     }
                     let _ = InvalidateRect(Some(hwnd), None, false);
+                    if id == ID_SOUND_STYLE {
+                        // 换风格就播一声，不用再单独点“试听”。
+                        let style = UI
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.as_ref().map(|s| s.draft.sound_style))
+                            .unwrap_or(recframe_core::settings::SoundStyle::Soft);
+                        sound::play_async_style(Cue::Start, style);
+                    }
                     return LRESULT(0);
                 }
                 ID_NAV_GENERAL | ID_NAV_HOTKEY | ID_NAV_MEDIA | ID_NAV_OVERLAY => {
@@ -2571,9 +2580,9 @@ mod tests {
                 ui::draw_button(hdc, RECT { left: 526, top: 362, right: 586, bottom: 390 }, "试听", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
                 ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale, if draft.sound_effects { 1.0 } else { 0.0 });
                 let border_text = match draft.border_width {
-                    recframe_core::settings::BorderWidth::Thin => "细（1.5 像素）",
-                    recframe_core::settings::BorderWidth::Normal => "标准（2.5 像素）",
-                    recframe_core::settings::BorderWidth::Thick => "粗（4 像素）",
+                    recframe_core::settings::BorderWidth::Thin => "细（2 像素）",
+                    recframe_core::settings::BorderWidth::Normal => "标准（3.5 像素）",
+                    recframe_core::settings::BorderWidth::Thick => "粗（6 像素）",
                 };
                 render_combo_mock(&mut canvas, RECT { left: 500, top: 416, right: 644, bottom: 444 }, border_text, res.font_body, true);
                 let sound_text = match draft.sound_style {
@@ -2587,7 +2596,7 @@ mod tests {
 
         {
             let ic = 26i32;
-            let brand = ui::render_brand_pixels(ic, ui::ACCENT);
+            let brand = ui::render_brand_pixels(ic, ui::REC_BRAND, false);
             let ix = 22i32;
             let iy = 21i32;
             for py in 0..ic {
@@ -2618,7 +2627,7 @@ mod tests {
         canvas.read_back_pixels();
         {
             let ic = 26i32;
-            let brand = ui::render_brand_pixels(ic, ui::ACCENT);
+            let brand = ui::render_brand_pixels(ic, ui::REC_BRAND, false);
             let ix = 22i32;
             let iy = 21i32;
             for py in 0..ic {

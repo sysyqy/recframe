@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
     GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
+    BITMAPINFOHEADER, BI_RGB, ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP,
     DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS,
     SRCCOPY, TRANSPARENT,
@@ -194,7 +194,7 @@ pub fn make_font(dpi: i32, px: f32, weight: i32, mono: bool) -> HFONT {
             DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
+            ANTIALIASED_QUALITY,
             0,
             PCWSTR(face.as_ptr()),
         )
@@ -740,14 +740,15 @@ pub fn draw_glyph(s: &mut Surface, kind: GlyphKind, cx: f32, cy: f32, box_size: 
 // 品牌图标生成（托盘与窗口标题栏共用）
 // ---------------------------------------------------------------------------
 
-pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
+pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8), inverted: bool) -> Surface {
     let mut s = Surface::new(size, size);
     s.clear_transparent();
     let sub = 2i32;
     let sc = size as f32 / 64.0;
     let stroke = 5.0 * sc;
     let white = (255u8, 255u8, 255u8);
-    let dot_color = white;
+    // 默认红底白框白点；反色版（录制中）白底红框红点，托盘里一眼能分出在不在录
+    let (bg, fg) = if inverted { (white, dot) } else { (dot, white) };
     for py in 0..size {
         for px in 0..size {
             let mut ar = 0.0f32;
@@ -766,9 +767,9 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
                     let d_bg = sdf_round_rect(fx, fy, 0.0 * sc, 0.0 * sc, 64.0 * sc, 64.0 * sc, 16.0 * sc);
                     let cov_bg = (0.5 - d_bg).clamp(0.0, 1.0);
                     if cov_bg > 0.0 {
-                        cr = dot.0 as f32;
-                        cg = dot.1 as f32;
-                        cb = dot.2 as f32;
+                        cr = bg.0 as f32;
+                        cg = bg.1 as f32;
+                        cb = bg.2 as f32;
                         ca = cov_bg;
                     }
 
@@ -787,9 +788,9 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
                         let inv = 1.0 - cov_f;
                         let out_a = cov_f + ca * inv;
                         if out_a > 1e-6 {
-                            cr = (white.0 as f32 * cov_f + cr * ca * inv) / out_a;
-                            cg = (white.1 as f32 * cov_f + cg * ca * inv) / out_a;
-                            cb = (white.2 as f32 * cov_f + cb * ca * inv) / out_a;
+                            cr = (fg.0 as f32 * cov_f + cr * ca * inv) / out_a;
+                            cg = (fg.1 as f32 * cov_f + cg * ca * inv) / out_a;
+                            cb = (fg.2 as f32 * cov_f + cb * ca * inv) / out_a;
                             ca = out_a;
                         }
                     }
@@ -802,9 +803,9 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
                         let inv = 1.0 - cov_d;
                         let out_a = cov_d + ca * inv;
                         if out_a > 1e-6 {
-                            cr = (dot_color.0 as f32 * cov_d + cr * ca * inv) / out_a;
-                            cg = (dot_color.1 as f32 * cov_d + cg * ca * inv) / out_a;
-                            cb = (dot_color.2 as f32 * cov_d + cb * ca * inv) / out_a;
+                            cr = (fg.0 as f32 * cov_d + cr * ca * inv) / out_a;
+                            cg = (fg.1 as f32 * cov_d + cg * ca * inv) / out_a;
+                            cb = (fg.2 as f32 * cov_d + cb * ca * inv) / out_a;
                             ca = out_a;
                         }
                     }
@@ -829,9 +830,9 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
     s
 }
 
-pub fn create_brand_icon(size: i32, dot: (u8, u8, u8)) -> HICON {
+pub fn create_brand_icon(size: i32, dot: (u8, u8, u8), inverted: bool) -> HICON {
     let size = size.clamp(16, 128);
-    let surface = render_brand_pixels(size, dot);
+    let surface = render_brand_pixels(size, dot, inverted);
     unsafe {
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
@@ -883,10 +884,10 @@ pub struct TrayIcons {
 impl TrayIcons {
     pub fn new(size: i32) -> Self {
         Self {
-            idle: create_brand_icon(size, ACCENT),
-            countdown: create_brand_icon(size, COUNT),
-            recording: create_brand_icon(size, REC),
-            paused: create_brand_icon(size, PAUSE),
+            idle: create_brand_icon(size, REC_BRAND, false),
+            countdown: create_brand_icon(size, COUNT, false),
+            recording: create_brand_icon(size, REC, true),
+            paused: create_brand_icon(size, PAUSE, false),
         }
     }
 }

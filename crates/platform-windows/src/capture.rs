@@ -730,7 +730,11 @@ struct FrameSinkInner {
     checked_clock: bool,
     counters: FrameCounters,
     min_interval: i64,
+    /// CFR 时间网格的起点（第一帧的真实时间）。
+    base_time: Option<i64>,
+    /// 已写出的最后一帧 PTS，以及那帧对应的真实时间，用来判断是卡壳还是暂停。
     last_time: Option<i64>,
+    last_real: Option<i64>,
     last_texture: Option<ID3D11Texture2D>,
 }
 
@@ -758,7 +762,9 @@ impl FrameSink {
                 checked_clock: false,
                 counters: FrameCounters::default(),
                 min_interval,
+                base_time: None,
                 last_time: None,
+                last_real: None,
                 last_texture: None,
             }),
             closed: closed.clone(),
@@ -839,37 +845,59 @@ impl FrameSinkInner {
         if self.paused.load(Ordering::Relaxed) {
             return Ok(());
         }
+        // 恒定帧率（CFR）：PTS 固定在以首帧为起点的 1/fps 网格上，按最近槽位取整。
+        // 同一槽位里的高刷帧直接跳过，不在丢弃前拷纹理；真实时间与 PTS 分开记录，
+        // 避免 PTS 越积越落后于墙上时钟、被补帧线程反复插重复帧造成播放抖动。
+        let slot = self.min_interval;
+        let (pts, accept) = match (self.base_time, self.last_time, self.last_real) {
+            (None, _, _) => (time, true),
+            (Some(_), Some(last), Some(last_real)) if time - last_real > slot * 4 => {
+                // 暂停恢复或长时间没有新画面：重新对齐网格，只往后推一个槽位。
+                self.base_time = Some(time);
+                (last + slot, true)
+            }
+            (Some(base), Some(last), _) => {
+                let k = ((time - base) as f64 / slot as f64).round() as i64;
+                let pts = base + k * slot;
+                if pts <= last {
+                    (pts, false)
+                } else if pts - last > slot * 2 {
+                    // 中间缺口交给补帧线程一格一格补，真实帧贴着最后一格写。
+                    (last + slot, true)
+                } else {
+                    (pts, true)
+                }
+            }
+            _ => (time, true),
+        };
+        if !accept {
+            return Ok(());
+        }
         let surface = frame.Surface().map_err(fail("读取帧表面"))?;
         let access: IDirect3DDxgiInterfaceAccess = surface.cast().map_err(fail("读取帧表面"))?;
         let texture: ID3D11Texture2D = unsafe { access.GetInterface() }.map_err(fail("读取帧纹理"))?;
-        self.last_texture = Some(texture.clone());
-        // 恒定帧率（CFR）：每帧严格对齐上一个槽位 + 1/fps，真实帧略早或略晚都贴合最近槽位，
-        // 绝不产出超过一个槽位的 PTS 空洞（此前静止 5 FPS 心跳会让播放器卡顿）。
-        let time = match self.last_time {
-            Some(last) if time - last < self.min_interval / 2 => return Ok(()),
-            Some(last) => last + self.min_interval,
-            None => time,
-        };
         if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
             self.counters.dropped += 1;
             return Ok(());
         }
-        let slot = match self.source.acquire() {
+        let slot_buf = match self.source.acquire() {
             Ok(slot) => slot,
             Err(_) => {
                 self.counters.dropped += 1;
                 return Ok(());
             }
         };
-        self.source.copy_frame(slot.target(), &texture)?;
+        self.source.copy_frame(slot_buf.target(), &texture)?;
         self.in_flight.fetch_add(1, Ordering::Relaxed);
-        if self.sender.send(Msg::Video(Threaded(slot), time)).is_err() {
+        if self.sender.send(Msg::Video(Threaded(slot_buf), pts)).is_err() {
             self.in_flight.fetch_sub(1, Ordering::Relaxed);
             self.counters.dropped += 1;
             return Ok(());
         }
+        self.last_texture = Some(texture);
         self.counters.frames += 1;
-        self.last_time = Some(time);
+        self.last_time = Some(pts);
+        self.last_real = Some(time);
         Ok(())
     }
 
@@ -878,11 +906,12 @@ impl FrameSinkInner {
             return Ok(());
         }
         let Some(last) = self.last_time else { return Ok(()) };
+        let Some(last_real) = self.last_real else { return Ok(()) };
         let Some(texture) = self.last_texture.clone() else { return Ok(()) };
         let wall = qpc_to_100ns(qpc_now());
         let slot = self.min_interval;
-        // 恒定帧率补帧：真实画面迟到超过 1.5 个槽位说明漏了一帧，用上一帧盖住这个槽位。
-        if wall - last < slot + slot / 2 {
+        // 补帧只看“离上一帧真实画面过了多久”，不再拿 PTS 和墙上时钟比，避免漂移误判。
+        if wall - last_real < slot + slot / 2 {
             return Ok(());
         }
         let time = last + slot;
@@ -908,6 +937,7 @@ impl FrameSinkInner {
         }
         self.counters.duplicated += 1;
         self.last_time = Some(time);
+        self.last_real = Some(last_real + slot);
         Ok(())
     }
 }
