@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Code signing policy — RECFrame QY</title>
+<link rel="stylesheet" href="./site-policy.css">
+</head>
+<body>
+<main>
+<a class="back" href="./">← RECFrame QY</a>
+<h1>Code signing policy</h1>
+<p class="muted">RECFrame QY · Last updated 2026-12-19</p>
+
+<div class="card">
+<strong>Free code signing provided by SignPath.io, certificate by SignPath Foundation.</strong>
+</div>
+
+<h2>What is signed</h2>
+<p>Only the Windows x64 build artifact <code>RECFrame.exe</code> produced from this repository by GitHub Actions is submitted for signing. The release assets <code>RECFrame-QY-v*-windows-x64.zip</code> and <code>RECFrame-QY-v*.exe</code> contain that signed binary. Nothing is built or signed outside the public repository's CI workflow.</p>
+
+<h2>Source and build</h2>
+<ul>
+<li>Source repository: <a href="https://github.com/sysyqy/recframe">github.com/sysyqy/recframe</a></li>
+<li>Build system: GitHub Actions (<code>.github/workflows/release-windows.yml</code>)</li>
+<li>License: GPL-3.0-only, no proprietary components and no commercial dual-licensing</li>
+<li>Each release signing request is manually approved by the approver before it is submitted to SignPath.io.</li>
+</ul>
+
+<h2>Team roles and members</h2>
+<ul>
+<li>Committers and reviewers: <a href="https://github.com/sysyqy">SYSYQY (@sysyqy)</a>, repository owner and sole maintainer.</li>
+<li>Approvers: <a href="https://github.com/sysyqy">SYSYQY (@sysyqy)</a>.</li>
+</ul>
+
+<h2>Privacy policy</h2>
+<p>See the <a href="./privacy.html">RECFrame QY privacy policy</a>. RECFrame does not collect or upload personal data, has no accounts, telemetry, or analytics, and does not transfer information to other networked systems except the GitHub Releases update check described in the privacy policy.</p>
+
+<h2>Verifying signatures</h2>
+<p>Each release also publishes <code>SHA256SUMS.txt</code>. Once a signed release is published, the Authenticode signature can be inspected in Windows file Properties → Digital Signatures or with <code>Get-AuthenticodeSignature RECFrame.exe</code>.</p>
+</main>
+</body>
+</html>

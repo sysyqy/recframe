@@ -84,7 +84,9 @@ jobs:
             "- 单文件 exe：$exeName（$exeSize 字节）",
             "- 便携 zip：$zipName",
             "- 强制更新：$force",
-            "- SHA-256：见 SHA256SUMS.txt"
+            "- SHA-256：见 SHA256SUMS.txt",
+            "",
+            "Code signing policy: https://sysyqy.github.io/recframe/code-signing.html"
           ) -join "`n"
           [System.IO.File]::WriteAllText($notesPath, "$notes`n", [System.Text.UTF8Encoding]::new($false))
 

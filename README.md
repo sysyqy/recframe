@@ -54,6 +54,15 @@ cargo build --release
 
 Rust toolchain plus the Windows SDK (`rc.exe`) for the icon and version resource.
 
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+- Committers and reviewers: [SYSYQY (@sysyqy)](https://github.com/sysyqy), repository owner and sole maintainer
+- Approvers: [SYSYQY (@sysyqy)](https://github.com/sysyqy)
+- Privacy policy: [web/privacy.html](web/privacy.html) and [PRIVACY.md](PRIVACY.md)
+- Full policy: https://sysyqy.github.io/recframe/code-signing.html
+
 ## License
 
 GPL-3.0-only, see `LICENSE` and `NOTICE`. "RECFrame", "RECFrame QY" and the logo belong to SYSYQY; see `NOTICE` for the trademark note.

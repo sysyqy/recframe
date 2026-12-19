@@ -52,6 +52,15 @@ cargo build --release
 
 需要 Rust 工具链和 Windows SDK（`rc.exe`，用于图标和版本信息）。
 
+## 代码签名政策（Code signing policy）
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+- 提交者与审核者：SYSYQY（@sysyqy，仓库所有者、唯一维护者）
+- 批准者：SYSYQY（@sysyqy）
+- 隐私说明：[web/privacy.html](web/privacy.html) 与 [PRIVACY.md](PRIVACY.md)
+- 完整政策：https://sysyqy.github.io/recframe/code-signing.html
+
 ## 协议
 
 GPL-3.0-only，见 `LICENSE` 和 `NOTICE`。“RECFrame”“RECFrame QY”和图标归 SYSYQY，商标说明见 `NOTICE`。

@@ -106,7 +106,7 @@ window.RECFRAME_TEXT_EN = {
   "Linux · 开发中": "Linux · In development",
   "历史版本与校验码 →": "Older releases and checksums →",
   "反馈问题 / 提需求 →": "Report a bug / request a feature →",
-  "隐私说明 →": "Privacy →",
+  "隐私说明 →": "Privacy policy →",
   "最近更新": "Recent changes",
   "画面预设补到 8K 和 360 帧": "8K and 360 FPS presets",
   "分辨率预设新增 4320p（8K），帧率预设新增 360 FPS；更高刷新率继续用“跟随显示器刷新率”。": "Added a 4320p (8K) resolution preset and a 360 FPS preset; use \"Follow display refresh rate\" for anything higher.",
@@ -174,7 +174,7 @@ window.RECFRAME_TEXT_EN = {
   "默认不会。红框和计时是独立的置顶窗口，带窗口排除属性。设置里也可以把红框和时间码改为录入成片，这时采集真正开始的一刻会重播一次展开动画。": "Not by default. They are separate topmost windows excluded from capture. You can turn \"burn frame and timer into video\" on in Settings; once the first captured frames arrive, the unfold animation replays so the beginning is included.",
   "程序会不会偷偷上传我的录像或隐私数据？": "Does it upload recordings or private data?",
   "不会。录像只写到本机你选的目录，日志也只存在本机。唯一联网是启动时和每 6 小时读取 GitHub 的 update.json 检查更新，只有你确认安装才下载新版本并校验 SHA-256。软件里没有统计 SDK，也没有账号。完整说明见": "No. Recordings are written only to the folder you choose and logs stay on your PC. The only network access reads update.json from GitHub on launch and every 6 hours; a new build is downloaded and SHA-256 verified only when you confirm. No analytics SDK, no account. Full details:",
-  "隐私说明": "Privacy",
+  "隐私说明": "Privacy policy",
   "录着录着误触停止键怎么办？": "What if I hit stop by accident while recording?",
   "设置里把“停止键”改成“长按确认”，可选 0.5、0.8、1.2 秒；长按期间不会重复触发，按一下不会中断。默认是按一下结束，连按也有防抖。": "Set \"Stop key\" to hold-to-confirm in Settings: 0.5, 0.8 or 1.2 s. Holding does not repeat, and a tap does not stop. Tap-to-stop remains the default, with repeat-press debounce.",
   "录完怎么知道文件保存在哪？": "How do I know where the file was saved?",
@@ -219,5 +219,6 @@ window.RECFRAME_TEXT_EN = {
   "0.5 秒": "0.5 s",
   "0.8 秒": "0.8 s",
   "1.2 秒": "1.2 s",
-  "当前提供 Windows 10（2004+）/ Windows 11 · x64；macOS 与 Linux 正在开发中。下载后双击": "Currently Windows 10 (2004+) / Windows 11 x64; macOS and Linux are in development. Download and double-click"
+  "当前提供 Windows 10（2004+）/ Windows 11 · x64；macOS 与 Linux 正在开发中。下载后双击": "Currently Windows 10 (2004+) / Windows 11 x64; macOS and Linux are in development. Download and double-click",
+  "；签名政策见 ": "; see "
 };

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy policy — RECFrame QY</title>
+<link rel="stylesheet" href="./site-policy.css">
+</head>
+<body>
+<main>
+<a class="back" href="./">← RECFrame QY</a>
+<h1>Privacy policy</h1>
+<p class="muted">RECFrame QY · Last updated 2026-12-19</p>
+
+<h2>Application</h2>
+<p>RECFrame QY does not collect or upload personal data. It has no account system, telemetry, or usage analytics.</p>
+<ul>
+<li>Recorded videos are written only to the output folder selected by the user, with names of the form <code>RECFrame QY_YYYYMMDD_HHMMSS.mp4</code>.</li>
+<li>Settings are stored locally at <code>%LOCALAPPDATA%\RECFrame\settings.ini</code>.</li>
+<li>Logs are stored locally at <code>%LOCALAPPDATA%\RECFrame\logs</code>. They record startup, hotkeys, recording parameters, frame statistics, and errors; they do not record screen content, key contents, or clipboard history.</li>
+<li>The only network request is the update check: on startup and every 6 hours the app requests <code>https://github.com/sysyqy/recframe/releases/latest/download/update.json</code>. The request carries no local data. A new version is downloaded only after the user confirms, and is verified against the SHA-256 value in the manifest.</li>
+</ul>
+<p>This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The update check described above contacts GitHub Releases and sends no information beyond a standard HTTPS request.</p>
+
+<h2>Website</h2>
+<ul>
+<li>The website loads no external fonts, analytics scripts, or advertising scripts, and sets no cookies.</li>
+<li>The page requests the GitHub API (<code>api.github.com</code>) to read the latest version and download links; GitHub receives the visitor's IP address and browser information as part of that request. Downloads are served directly by GitHub Releases.</li>
+<li>Theme and language choices are stored in the browser's <code>localStorage</code> and are not uploaded.</li>
+</ul>
+
+<h2>Contact</h2>
+<p>Questions or reports: <a href="https://github.com/sysyqy/recframe/issues">github.com/sysyqy/recframe/issues</a>.</p>
+</main>
+</body>
+</html>
