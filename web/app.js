@@ -4,9 +4,9 @@
   const btnPause = document.getElementById("demo-pause-btn");
   const tallyLabel = document.getElementById("tally-label");
   const tallyTime = document.getElementById("tally-time");
-  const modeStatus = document.getElementById("stage-mode-status");
+  const statusEl = document.getElementById("stage-status");
 
-  let state = "idle"; // idle | recording | paused
+  let mode = "idle"; // idle | recording | paused
   let elapsed = 0;
   let timer = null;
 
@@ -16,101 +16,70 @@
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   };
 
-  const render = () => {
+  const sync = () => {
     if (!stage) return;
-    stage.classList.toggle("is-recording", state === "recording");
-    stage.classList.toggle("is-paused", state === "paused");
-    if (tallyLabel) tallyLabel.textContent = state === "paused" ? "PAUSED" : "REC";
+    stage.classList.toggle("is-recording", mode === "recording");
+    stage.classList.toggle("is-paused", mode === "paused");
+    if (tallyLabel) tallyLabel.textContent = mode === "paused" ? "PAUSED" : "REC";
     if (tallyTime) tallyTime.textContent = fmt(elapsed);
     if (btnRec) {
       btnRec.innerHTML =
-        state === "idle"
-          ? "<kbd>PrtSc</kbd> 模拟开始"
-          : "<kbd>PrtSc</kbd> 停止保存";
+        mode === "idle"
+          ? "<kbd>PrtSc</kbd> 展开红框并开录"
+          : "<kbd>PrtSc</kbd> 收束停止";
     }
     if (btnPause) {
-      btnPause.disabled = state === "idle";
-      btnPause.style.opacity = state === "idle" ? "0.45" : "1";
+      btnPause.disabled = mode === "idle";
+      btnPause.style.opacity = mode === "idle" ? "0.42" : "1";
       btnPause.innerHTML =
-        state === "paused"
+        mode === "paused"
           ? "<kbd>Shift + PrtSc</kbd> 继续"
           : "<kbd>Shift + PrtSc</kbd> 暂停";
     }
-    if (modeStatus) {
-      modeStatus.textContent =
-        state === "idle"
-          ? "待机 · 零后台采集"
-          : state === "recording"
-          ? "录制中 · 红框即时点亮"
-          : "已暂停 · 时间轴冻结";
+    if (statusEl) {
+      statusEl.textContent =
+        mode === "idle"
+          ? "待机 · 零采集 · 0 KB 帧缓冲"
+          : mode === "recording"
+          ? "录制中 · 纯直角红边可随时打断"
+          : "已暂停 · 阻尼平滑切为琥珀色";
     }
   };
 
-  const startTimer = () => {
-    if (timer) clearInterval(timer);
-    timer = setInterval(() => {
-      if (state === "recording") {
-        elapsed += 1;
-        if (tallyTime) tallyTime.textContent = fmt(elapsed);
+  const toggleRec = () => {
+    if (mode === "idle") {
+      mode = "recording";
+      elapsed = 0;
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => {
+        if (mode === "recording") {
+          elapsed += 1;
+          if (tallyTime) tallyTime.textContent = fmt(elapsed);
+        }
+      }, 1000);
+    } else {
+      mode = "idle";
+      elapsed = 0;
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
       }
-    }, 1000);
+    }
+    sync();
   };
 
-  if (btnRec) {
-    btnRec.addEventListener("click", () => {
-      if (state === "idle") {
-        state = "recording";
-        elapsed = 0;
-        startTimer();
-      } else {
-        state = "idle";
-        elapsed = 0;
-        if (timer) {
-          clearInterval(timer);
-          timer = null;
-        }
-      }
-      render();
-    });
-  }
+  const togglePause = () => {
+    if (mode === "recording") mode = "paused";
+    else if (mode === "paused") mode = "recording";
+    sync();
+  };
 
-  if (btnPause) {
-    btnPause.addEventListener("click", () => {
-      if (state === "recording") {
-        state = "paused";
-      } else if (state === "paused") {
-        state = "recording";
-      }
-      render();
-    });
-  }
+  if (btnRec) btnRec.addEventListener("click", toggleRec);
+  if (btnPause) btnPause.addEventListener("click", togglePause);
+  sync();
 
-  render();
-
-  // Spotlight radial glow on bento cards
-  document.querySelectorAll(".card").forEach((card) => {
-    card.addEventListener("pointermove", (e) => {
-      const rect = card.getBoundingClientRect();
-      card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-      card.style.setProperty("--my", `${e.clientY - rect.top}px`);
-    });
-  });
-
-  // Subtle 3D tilt on hero stage when motion is allowed
+  // Interruptible reveal on scroll
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (stage && !reduced) {
-    stage.addEventListener("pointermove", (e) => {
-      const rect = stage.getBoundingClientRect();
-      const px = (e.clientX - rect.left) / rect.width - 0.5;
-      const py = (e.clientY - rect.top) / rect.height - 0.5;
-      stage.style.transform = `rotateY(${(px * 3.5).toFixed(2)}deg) rotateX(${(-py * 2.5).toFixed(2)}deg)`;
-    });
-    stage.addEventListener("pointerleave", () => {
-      stage.style.transform = "";
-    });
-  }
-
-  // Scroll-reveal observer
   const reveals = document.querySelectorAll(".reveal");
   if ("IntersectionObserver" in window && !reduced) {
     const io = new IntersectionObserver(
@@ -122,7 +91,7 @@
           }
         });
       },
-      { threshold: 0.14 }
+      { threshold: 0.12 }
     );
     reveals.forEach((el) => io.observe(el));
   } else {

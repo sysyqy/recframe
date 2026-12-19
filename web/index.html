@@ -4,23 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>RecFrame — 轻量极速的 Windows 原生录屏工具（Rust + WGC + HEVC）</title>
-  <meta name="description" content="RecFrame v0.3.0：按一下 PrtSc 即刻开录的开源 Windows 原生录屏工具。GPU NV12 直出、智能画质 VBR、H.264/HEVC 可选、索尼电影机取景红框与 Tally 时间码、默认自动释放闲置内存。">
-  <meta name="keywords" content="RecFrame, Windows screen recorder, Rust, WGC, Media Foundation, HEVC, H264, lightweight screen recorder, 开源录屏, 轻量录屏">
+  <title>RecFrame — 568 KB 极轻 Windows 原生录屏（Rust + WGC + HEVC）</title>
+  <meta name="description" content="RecFrame v0.4.0：仅 567.5 KB 单文件、约 39 MB 私有内存、录后工作集自动收窄至 0.2 MB 的开源 Windows 原生录屏工具。按下 PrtSc 即刻展开纯直角索尼红框，GPU NV12 直出、智能画质 VBR 与 H.265/HEVC 让成片锐利又小巧。">
+  <meta name="keywords" content="RecFrame, Windows screen recorder, lightweight screen recorder, Rust, WGC, Media Foundation, HEVC, H264, portable, 开源录屏, 轻量录屏, 无感录屏">
   <meta name="author" content="sysyqy">
   <meta name="robots" content="index,follow">
-  <meta name="theme-color" content="#08090c">
+  <meta name="theme-color" content="#121110">
   <link rel="canonical" href="https://sysyqy.github.io/recframe/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="RecFrame">
   <meta property="og:locale" content="zh_CN">
-  <meta property="og:title" content="RecFrame v0.3.0 — 按一下 PrtSc，电影机质感极速录屏">
-  <meta property="og:description" content="开源 Windows 原生录屏：1080p60 仅 0.6%–1.0% 整机 CPU、47–60 MB 私有内存、智能画质 VBR 与 HEVC 让体积骤降 80%。">
+  <meta property="og:title" content="RecFrame v0.4.0 — 568 KB，按下 PrtSc 极轻录屏">
+  <meta property="og:description" content="开源 Windows 原生录屏：单文件 567.5 KB、录制约 39.4–40.0 MB 私有内存、0 KB 取景框位图缓存、纯直角索尼红框可打断动效、智能画质 VBR 与 H.265/HEVC。">
   <meta property="og:url" content="https://sysyqy.github.io/recframe/">
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="RecFrame v0.3.0 — 轻量极速 Windows 原生录屏">
-  <meta name="twitter:description" content="Rust + Windows.Graphics.Capture + GPU NV12 + H.264/HEVC Smart Quality VBR. Portable, zero bloat, GPL-3.0.">
+  <meta property="og:image" content="https://sysyqy.github.io/recframe/assets/preview-viewfinder.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="RecFrame v0.4.0 — 568 KB Windows Native Screen Recorder">
+  <meta name="twitter:description" content="Rust + Windows.Graphics.Capture + GPU NV12 + H.264/HEVC Smart Quality VBR + interruptible Sony-style pure red frame. GPL-3.0.">
+  <meta name="twitter:image" content="https://sysyqy.github.io/recframe/assets/preview-viewfinder.png">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script type="application/ld+json">
   {
@@ -28,11 +33,13 @@
     "@type": "SoftwareApplication",
     "name": "RecFrame",
     "url": "https://sysyqy.github.io/recframe/",
-    "description": "开源轻量级 Windows 原生录屏工具，基于 Rust、Windows.Graphics.Capture 与 Media Foundation 硬件编码管线。",
+    "description": "开源极轻 Windows 原生录屏工具，567.5 KB 单文件，基于 Rust、Windows.Graphics.Capture 与 Media Foundation GPU NV12 硬件编码管线。",
     "applicationCategory": "UtilitiesApplication",
-    "operatingSystem": "Windows 10 (2004 or later), x64",
-    "softwareVersion": "0.3.0",
-    "downloadUrl": "https://github.com/sysyqy/recframe/releases/tag/v0.3.0",
+    "operatingSystem": "Windows 10 (2004 or later), Windows 11, x64",
+    "softwareVersion": "0.4.0",
+    "fileSize": "568KB",
+    "downloadUrl": "https://github.com/sysyqy/recframe/releases/tag/v0.4.0",
+    "screenshot": "https://sysyqy.github.io/recframe/assets/preview-viewfinder.png",
     "license": "https://www.gnu.org/licenses/gpl-3.0.html",
     "offers": {
       "@type": "Offer",
@@ -48,156 +55,173 @@
   </script>
 </head>
 <body>
-  <div class="bg-grid" aria-hidden="true"></div>
-
   <header class="nav-bar">
     <div class="wrap nav-inner">
       <a class="brand" href="#top" aria-label="RecFrame">
-        <span class="brand-mark" aria-hidden="true"><span class="brand-dot"></span></span>
+        <span class="brand-dot" aria-hidden="true"></span>
         <span>RecFrame</span>
       </a>
       <nav class="nav-links" aria-label="主导航">
+        <a href="#preview">界面与原理</a>
         <a href="#features">特性</a>
-        <a href="#benchmarks">实测</a>
         <a href="#compare">对比</a>
         <a href="#releases">更新日志</a>
         <a href="https://github.com/sysyqy/recframe">GitHub</a>
       </nav>
-      <a class="nav-cta" href="https://github.com/sysyqy/recframe/releases/tag/v0.3.0">下载 v0.3.0</a>
+      <a class="nav-cta" href="https://github.com/sysyqy/recframe/releases/tag/v0.4.0">下载 v0.4.0</a>
     </div>
   </header>
 
   <main id="top" class="wrap">
     <section class="hero">
-      <div class="pill-badge">
-        <span class="pill-dot" aria-hidden="true"></span>
-        <span>V0.3.0 已发布 · 智能画质 VBR · H.265/HEVC · 无声零打扰</span>
+      <div class="eyebrow-pill">
+        <span class="eyebrow-dot" aria-hidden="true"></span>
+        <span>v0.4.0 · 567.5 KB 单文件 · ~39 MB 内存 · 零打扰</span>
       </div>
-      <h1 class="hero-title">按下 PrtSc，<br>即刻开录。</h1>
-      <p class="hero-sub">专为追求极致轻快与清晰画质打造的 Windows 原生录屏工具。Rust 编写、GPU NV12 直出编码、锐利文字不发糊、电影机红框即刻响应，录完自动释放内存与缓存。</p>
+      <h1 class="hero-title">轻若无物，<br><em>按下即录。</em></h1>
+      <p class="hero-sub">专为追求极致小巧、极低占用与清晰文字打造的 Windows 原生录屏工具。Rust 编写，GPU NV12 直出硬件编码，纯直角索尼红框与可打断阻尼动效，比系统录屏更无感。</p>
 
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/sysyqy/recframe/releases/tag/v0.3.0">下载便携版 v0.3.0（x64）</a>
+        <a class="btn btn-primary" href="https://github.com/sysyqy/recframe/releases/tag/v0.4.0">下载便携版 v0.4.0（x64）</a>
         <a class="btn" href="https://github.com/sysyqy/recframe">查看源码 · Star</a>
       </div>
-      <p class="hero-meta">GPL-3.0 开源 · 单文件解压即用 · Windows 10 2004+ / Windows 11 · 无账号、无广告、无后台常驻采集</p>
+      <p class="hero-facts">GPL-3.0 开源 · 567.5 KB 绿色单文件 · Windows 10 2004+ / Windows 11 · 点击托盘开设置，绝不误触开录</p>
 
-      <!-- Interactive Cinema Viewfinder Stage -->
+      <!-- Interactive Pure Sony 4-Edge Viewfinder Stage -->
       <div class="stage-wrap reveal">
         <div class="stage-shell" id="demo-stage">
           <div class="stage-screen">
-            <div class="mock-desktop-card">
-              <div class="mock-win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-              <pre class="mock-code"><span class="c">// GPU NV12 → D3D11 Hardware Async MFT</span>
-<span class="k">codec</span>: <span class="s">H.264 High / H.265 HEVC</span>
-<span class="k">mode</span>:  <span class="s">Quality VBR (Q80) + CABAC</span>
-<span class="k">color</span>: <span class="s">BT.709 · AutoProcessing OFF</span>
-<span class="k">fps</span>:   <span class="n">60 / 120 / 240</span> <span class="c">// Smart VFR</span></pre>
+            <div class="mock-card">
+              <div class="mock-title">PIPELINE · ZERO-COPY GPU NV12</div>
+              <pre class="mock-code"><span class="c">// 2-slot WGC → D3D11 VideoProcessor → Async HW MFT</span>
+<span class="k">binary</span>:  <span class="s">567.5 KB</span> <span class="c">// opt-level="z", LTO, abort</span>
+<span class="k">overlay</span>: <span class="s">4 solid HWND edges</span> <span class="c">// 0 KB DIB buffer</span>
+<span class="k">codec</span>:   <span class="s">H.264 High / H.265 HEVC</span>
+<span class="k">color</span>:   <span class="s">BT.709 · AutoProcessing OFF</span></pre>
             </div>
-            <div class="stage-side">
+            <div class="stage-stats">
               <div class="stage-stat">
-                <div class="stage-stat-label">10s 1080p60 体积（H.264 → HEVC）</div>
-                <div class="stage-stat-val">4.31 → 3.42 MB*</div>
+                <div class="stage-stat-label">1080p60 录制私有内存</div>
+                <div class="stage-stat-val num">39.4 – 40.0 MB</div>
               </div>
               <div class="stage-stat">
-                <div class="stage-stat-label">整机 CPU 占用（16 线程）</div>
-                <div class="stage-stat-val">0.6% – 1.0%</div>
+                <div class="stage-stat-label">录后工作集自动收窄</div>
+                <div class="stage-stat-val num">0.2 MB</div>
               </div>
             </div>
 
-            <div class="viewfinder" aria-hidden="true"><span class="vf-corners"></span></div>
+            <div class="sony-edge top" aria-hidden="true"></div>
+            <div class="sony-edge right" aria-hidden="true"></div>
+            <div class="sony-edge bottom" aria-hidden="true"></div>
+            <div class="sony-edge left" aria-hidden="true"></div>
             <div class="tally-pill" aria-hidden="true">
               <span class="tally-dot"></span>
               <span id="tally-label">REC</span>
               <span class="tally-sep"></span>
-              <span class="tally-time" id="tally-time">00:00</span>
+              <span id="tally-time">00:00</span>
             </div>
           </div>
 
           <div class="stage-controls">
             <div class="key-triggers">
-              <button type="button" class="key-btn primary" id="demo-rec-btn"><kbd>PrtSc</kbd> 模拟开始</button>
+              <button type="button" class="key-btn primary" id="demo-rec-btn"><kbd>PrtSc</kbd> 展开红框并开录</button>
               <button type="button" class="key-btn" id="demo-pause-btn"><kbd>Shift + PrtSc</kbd> 暂停</button>
             </div>
-            <span class="stage-hint" id="stage-mode-status">待机 · 零后台采集</span>
+            <span class="stage-status" id="stage-status">待机 · 零采集 · 0 KB 帧缓冲</span>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="features">
-      <header class="section-head reveal">
-        <p class="eyebrow">Architecture</p>
-        <h2 class="section-title">小体积、锐文字、零打扰。</h2>
-        <p class="section-desc">从采集到封装每一步都为桌面文字与低开销调优，不套用沉重跨平台框架，也不做画蛇添足的功能堆砌。</p>
-      </header>
-
-      <div class="bento">
-        <article class="card card-wide reveal">
-          <div class="card-icon">VBR</div>
-          <h3>智能画质 VBR + H.265/HEVC，体积暴降 80%+</h3>
-          <p>默认采用 <code>eAVEncCommonRateControlMode_Quality (Q80)</code>、CABAC 熵编码与 4 秒关键帧间隔，并可选硬件 HEVC 编码。静止屏幕自动省码率，滚动与游戏动态依然锐利。实测 1080p60 10 秒体积从 V0.1 的 21.6 MB 一路压到 4.31 MB（H.264）/ 折合 3.42 MB（HEVC）。</p>
-        </article>
-        <article class="card reveal">
-          <div class="card-icon">BT7</div>
-          <h3>关闭驱动柔化，文字不发糊</h3>
-          <p>显式禁用 <code>VideoProcessorSetStreamAutoProcessingMode</code> 与补全 BT.709 色彩元数据，消除 GPU 驱动针对电影画面的自动降噪平滑，代码与 UI 细字边缘清晰。</p>
-        </article>
-        <article class="card reveal">
-          <div class="card-icon">0ms</div>
-          <h3>按下即亮红框，后台预热 MF</h3>
-          <p>托盘启动时异步预热 Media Foundation，按下快捷键主线程立即点亮红框与 Tally 时间码，器材级提示音与编码器初始化并行，告别等待一秒多的卡顿感。</p>
-        </article>
-        <article class="card reveal">
-          <div class="card-icon">REC</div>
-          <h3>电影机取景框 + 迷你 Tally</h3>
-          <p>抛弃臃肿顶部操作条，只保留锐利贴边红框、四角取景标与右上角迷你 <code>REC 00:12</code> 药丸。默认鼠标穿透且通过 <code>WDA_EXCLUDEFROMCAPTURE</code> 排除在成片之外。</p>
-        </article>
-        <article class="card reveal">
-          <div class="card-icon">MEM</div>
-          <h3>自动修剪内存 &amp; 静音通知</h3>
-          <p>录制收尾自动将自身工作集修剪至约 <code>0.2–0.3 MB</code> 并清理 <code>Cache</code> 临时标记（绝不删录像）。正常开始/暂停/保存全部零弹窗无“咚咚”声，仅异常时静音提示。</p>
-        </article>
+    <section class="section" id="benchmarks">
+      <div class="metrics reveal">
+        <div class="metric">
+          <div class="metric-label">Release 单文件体积</div>
+          <div class="metric-val num">567.5 KB</div>
+          <div class="metric-note">较 v0.3.0 再瘦身 44%</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">录制私有内存（较 v0.1）</div>
+          <div class="metric-val num">39.4 MB</div>
+          <div class="metric-note">较 v0.1 下降 89% · 0 丢帧</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">1080p60 默认 10s 体积</div>
+          <div class="metric-val num">4.48 MB</div>
+          <div class="metric-note">H.264 Q80 · HEVC 5s 2.19 MB</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">1080p120 3s 实测</div>
+          <div class="metric-val num">119.8 FPS</div>
+          <div class="metric-note">2.97 MB · 0.87% 整机 CPU</div>
+        </div>
       </div>
+      <p class="hero-facts" style="text-align:left;margin-top:16px;">实测环境：Windows 11 26300、Ryzen 9 5900HX（8C16T）、RTX 3060 Laptop GPU、1920×1080 @ 240 Hz（125% 缩放），<code>v0.4.0</code> release 构建，日志确认 <code>D3D11硬件=是，异步MFT</code>；三组样本均 0 丢帧、0 错误且 <code>ffmpeg</code> 全片解码通过。</p>
     </section>
 
-    <section class="section" id="benchmarks">
+    <section class="section" id="preview">
       <header class="section-head reveal">
-        <p class="eyebrow">Measured · 2026-12-19</p>
-        <h2 class="section-title">本机实测数字，拒绝虚标。</h2>
-        <p class="section-desc">测试平台：Windows 11 26300、Ryzen 9 5900HX（8C16T）、RTX 3060 Laptop GPU、1920×1080 @ 240 Hz、125% 缩放，v0.3.0 release 构建，<code>D3D11硬件=是，异步MFT</code>。</p>
+        <p class="section-kicker">Preview &amp; Architecture</p>
+        <h2 class="section-title">真实界面与零拷贝管线</h2>
+        <p class="section-desc">以下均为 RecFrame v0.4.0 原生 Win32 界面实机渲染截图，没有套壳 WebView，也不依赖任何第三方运行时。</p>
       </header>
 
-      <div class="metrics-grid">
-        <div class="metric-card reveal">
-          <p class="metric-label">1080p60 默认（10s H.264）</p>
-          <p class="metric-val">4.31 MB</p>
-          <span class="metric-delta">较 V0.1 下降 80%</span>
-        </div>
-        <div class="metric-card reveal">
-          <p class="metric-label">1080p60 HEVC（5s 实测）</p>
-          <p class="metric-val">1.71 MB</p>
-          <span class="metric-delta">折合 3.42 MB / 10s*</span>
-        </div>
-        <div class="metric-card reveal">
-          <p class="metric-label">录制中私有内存</p>
-          <p class="metric-val">46.7 MB</p>
-          <span class="metric-delta">HEVC · H.264 为 60.0 MB</span>
-        </div>
-        <div class="metric-card reveal">
-          <p class="metric-label">录后工作集自动收窄</p>
-          <p class="metric-val">0.2 MB</p>
-          <span class="metric-delta">1080p120 亦零丢帧</span>
-        </div>
+      <div class="demo-grid">
+        <figure class="shot-card reveal">
+          <img src="assets/preview-viewfinder.png" alt="RecFrame v0.4.0 纯直角索尼红框与外观设置页预览" loading="lazy">
+          <figcaption class="shot-cap">外观与取景设置页：纯直角贴边红框、右上角迷你 Tally 药丸，默认通过 <code>WDA_EXCLUDEFROMCAPTURE</code> 排除在成片之外。</figcaption>
+        </figure>
+        <figure class="shot-card reveal">
+          <img src="assets/preview-settings.png" alt="RecFrame v0.4.0 录制与画质设置页预览" loading="lazy">
+          <figcaption class="shot-cap">录制与编码设置页：可选 H.264 / H.265 HEVC、智能画质 VBR 或自定义码率、鼠标光标开关与自动清理策略。</figcaption>
+        </figure>
       </div>
-      <p class="hero-meta" style="text-align:left;margin-top:16px;">* 5s HEVC 实测 `1.71 MB`（`2.67 Mbps` 视频码率），`3.42 MB` 为按 5s 比例折算值。120 FPS 实测 3s 仅 `2.10 MB`（`119.5 FPS`、0 丢帧、0 错）；以上均为单次桌面实测，不同显卡/动态内容会有所差异。</p>
+
+      <figure class="arch-box reveal">
+        <img src="assets/architecture.svg" alt="RecFrame v0.4.0 GPU 零拷贝 NV12 硬件编码管线原理图" loading="lazy">
+      </figure>
+    </section>
+
+    <section class="section" id="features">
+      <header class="section-head reveal">
+        <p class="section-kicker">Craft</p>
+        <h2 class="section-title">为极致轻快与清晰而做减法</h2>
+        <p class="section-desc">每一字节与每一兆内存都算得清楚，不常驻采集、不弹“咚咚”通知、不给电脑添负担。</p>
+      </header>
+
+      <div class="pillars reveal">
+        <article class="pillar">
+          <h3>纯直角索尼红框 · 可打断动效</h3>
+          <p>用 4 条独立纯色 Win32 边缘窗口代替全屏位图缓冲，显存与 DIB 内存降为 <code>0 KB</code>。按指数阻尼展开与收束，任意时刻切换暂停（琥珀）或停止都能丝滑打断。</p>
+        </article>
+        <article class="pillar">
+          <h3>567.5 KB 单文件 · 39 MB 内存</h3>
+          <p><code>opt-level = "z"</code>、LTO 与 <code>panic = "abort"</code> 极致裁剪；帧缓冲池收紧到 2 槽，停录即显式释放编码器 <code>sink</code> 并自动修剪工作集至约 <code>0.2 MB</code>。</p>
+        </article>
+        <article class="pillar">
+          <h3>关闭驱动柔化 · 文字不发糊</h3>
+          <p>显式禁用 D3D11 <code>AutoProcessingMode</code> 并补齐 BT.709 色彩元数据；默认智能画质 VBR（Q80）+ CABAC + 可选硬件 HEVC，静态省码率、文字边缘锐利。</p>
+        </article>
+        <article class="pillar">
+          <h3>点击托盘开设置 · 零误触</h3>
+          <p>左键单击托盘图标直接打开设置窗口，彻底移除单击/双击误触发录屏；想开录只认你的专属快捷键（默认 <kbd>PrtSc</kbd>），干净可控。</p>
+        </article>
+        <article class="pillar">
+          <h3>零弹窗静音 · 后台预热 MF</h3>
+          <p>托盘启动后后台预热 Media Foundation 并随即修剪自身工作集；正常开录、暂停、保存不弹系统气泡也没有“咚咚”提示音，仅保留纯内存合成微音效。</p>
+        </article>
+        <article class="pillar">
+          <h3>自动修剪闲置内存与缓存</h3>
+          <p>默认开启闲置内存修剪与临时 <code>Cache</code> 标记清理（绝不删除已保存视频），后台常驻几乎无感，句柄数较上代再降约 30%。</p>
+        </article>
+      </div>
     </section>
 
     <section class="section" id="compare">
       <header class="section-head reveal">
-        <p class="eyebrow">Objective Comparison</p>
-        <h2 class="section-title">轻量原生路线横向对比</h2>
-        <p class="section-desc">基于公开文档与原生架构特性进行的客观对比，帮助你按场景挑选最顺手的工具。RecFrame 为独立 Rust 实现。</p>
+        <p class="section-kicker">Comparison</p>
+        <h2 class="section-title">轻量录屏路线横向对比</h2>
+        <p class="section-desc">基于公开默认特性与架构的客观对比，RecFrame 为独立 Rust 实现，按你的场景选最顺手的工具。</p>
       </header>
 
       <div class="table-wrap reveal">
@@ -205,53 +229,54 @@
           <thead>
             <tr>
               <th>维度</th>
-              <th class="hl">RecFrame v0.3.0</th>
-              <th>WCap（同类轻量工具）</th>
+              <th class="hl">RecFrame v0.4.0</th>
+              <th>Windows 自带录屏</th>
+              <th>WCap（同类轻量）</th>
               <th>OBS Studio</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td>技术栈与定位</td>
-              <td class="hl">Rust · 原生轻快录屏</td>
-              <td>C · 极简托盘录屏</td>
-              <td>C/C++ · 专业直播与多轨录制</td>
+              <td>技术栈与分发体积</td>
+              <td class="hl">Rust · 567.5 KB 单文件</td>
+              <td>系统组件（依赖商店更新）</td>
+              <td>C · 极简便携</td>
+              <td>C/C++ · 专业套装（百 MB 级）</td>
             </tr>
             <tr>
-              <td>电影机取景红框 + 迷你 Tally</td>
-              <td class="hl"><span class="tag-yes">内置</span>（可排除出画面）</td>
-              <td><span class="tag-no">无</span>（仅系统边框）</td>
-              <td><span class="tag-no">无</span></td>
+              <td>索尼纯直角红框 + 迷你 Tally</td>
+              <td class="hl"><span class="yes">内置</span>（0 KB 位图 · 可打断动效）</td>
+              <td><span class="no">无</span>（仅常规面板）</td>
+              <td><span class="no">无</span>（仅系统黄边）</td>
+              <td><span class="no">无</span></td>
             </tr>
             <tr>
-              <td>智能画质 VBR + H.264/HEVC</td>
-              <td class="hl"><span class="tag-yes">默认开启</span> + 自定义码率</td>
-              <td><span class="tag-yes">支持</span></td>
-              <td><span class="tag-yes">全面支持</span>（需手动调参）</td>
+              <td>智能画质 VBR + H.264 / HEVC</td>
+              <td class="hl"><span class="yes">默认 Q80</span> + 自定义 Mbps</td>
+              <td><span class="mid">固定策略</span></td>
+              <td><span class="yes">支持</span></td>
+              <td><span class="yes">全面支持</span>（需调参）</td>
             </tr>
             <tr>
-              <td>防串音微音效 / 暂停恢复</td>
-              <td class="hl"><span class="tag-yes">内置</span>（纯内存合成）</td>
-              <td><span class="tag-no">基础热键为主</span></td>
-              <td><span class="tag-mid">需配置/插件</span></td>
+              <td>关闭驱动柔化 + BT.709</td>
+              <td class="hl"><span class="yes">默认内置</span></td>
+              <td><span class="no">不可控</span></td>
+              <td><span class="mid">视版本实现</span></td>
+              <td><span class="yes">支持</span></td>
             </tr>
             <tr>
-              <td>关闭驱动柔化锐化桌面文字</td>
-              <td class="hl"><span class="tag-yes">默认关闭</span> + BT.709 完整标记</td>
-              <td><span class="tag-mid">视版本实现</span></td>
-              <td><span class="tag-yes">支持</span></td>
+              <td>左键托盘无误触 &amp; 静音零弹窗</td>
+              <td class="hl"><span class="yes">默认内置</span></td>
+              <td><span class="mid">常规系统通知</span></td>
+              <td><span class="mid">基础热键</span></td>
+              <td><span class="mid">需手动配置</span></td>
             </tr>
             <tr>
-              <td>自动修剪闲置内存 / 清理标记</td>
-              <td class="hl"><span class="tag-yes">默认开启</span>（工作集 → 0.2 MB）</td>
-              <td><span class="tag-no">无内置选项</span></td>
-              <td><span class="tag-no">无</span></td>
-            </tr>
-            <tr>
-              <td>图形设置窗口（含即时预览）</td>
-              <td class="hl"><span class="tag-yes">原生无依赖 UI</span></td>
-              <td><span class="tag-mid">基础 Win32 对话框</span></td>
-              <td><span class="tag-yes">完整控制台</span></td>
+              <td>录后自动释放内存与缓存</td>
+              <td class="hl"><span class="yes">默认开启</span>（WS → 0.2 MB）</td>
+              <td><span class="no">无</span></td>
+              <td><span class="no">无内置选项</span></td>
+              <td><span class="no">无</span></td>
             </tr>
           </tbody>
         </table>
@@ -260,50 +285,60 @@
 
     <section class="section" id="releases">
       <header class="section-head reveal">
-        <p class="eyebrow">Changelog</p>
+        <p class="section-kicker">Changelog</p>
         <h2 class="section-title">版本演进</h2>
       </header>
 
       <div class="releases reveal">
-        <details class="rel-item" open>
+        <details class="rel" open>
           <summary>
-            <span class="rel-left">
-              <span class="rel-ver">v0.3.0</span>
-              <span class="rel-badge">最新</span>
-              <span class="rel-title">智能画质 VBR、HEVC、去发糊、秒亮红框与全新工业风 UI</span>
+            <span class="rel-l">
+              <span class="rel-ver">v0.4.0</span>
+              <span class="rel-title">567.5 KB 极致瘦身、纯直角索尼 4 边红框、可打断动效与 39 MB 内存</span>
             </span>
             <span class="rel-date">2026-12-19</span>
           </summary>
           <div class="rel-body">
-            默认切换至 <code>eAVEncCommonRateControlMode_Quality (Q80)</code> + CABAC + 4s 关键帧间隔并新增 H.265/HEVC 硬件编码选项；显式禁用 GPU <code>AutoProcessingMode</code> 并补齐 BT.709 全套色彩元数据消除文字发糊；加入智能 VFR 静态节拍；后台预热 Media Foundation、主线程按下即亮红框、提示音与初始化并行；彻底静音系统通知并精简正常态气泡；重写极简索尼取景红框与右上角迷你 Tally 时间码；全面去暖纸味与冗余小灰字；并合入 D3D11 多线程保护、COM 引用计数纹理池安全回收、WASAPI 双路混音不阻塞与 Overlay GDI 复用。
+            启用 <code>opt-level="z"</code> + LTO + <code>panic="abort"</code> + strip，主程序从 1,021 KB 骤降至 <strong>567.5 KB</strong>；重构取景框为 4 条独立纯色 Win32 边缘窗口（0 KB 全屏位图缓冲），新增可随时打断的指数阻尼展开/收束与红/琥珀/蓝状态色平滑过渡；左键单击托盘改为打开设置并移除双击开录，杜绝误触；帧缓冲池收紧至 2 槽、停录即显式 <code>drop(sink)</code> 并预热后修剪工作集，录制私有内存降至 <strong>39.35–39.99 MB</strong>（句柄 468–495）；同步重构官网为编辑级衬线排版并补齐真实界面截图与架构原理图。
           </div>
         </details>
 
-        <details class="rel-item">
+        <details class="rel">
           <summary>
-            <span class="rel-left">
+            <span class="rel-l">
+              <span class="rel-ver">v0.3.0</span>
+              <span class="rel-title">智能画质 VBR、H.265/HEVC、禁用驱动柔化与零弹窗静音</span>
+            </span>
+            <span class="rel-date">2026-12-19</span>
+          </summary>
+          <div class="rel-body">
+            默认切换至 <code>Quality (Q80)</code> + CABAC + 4s GOP 并新增硬件 HEVC 编码选项；显式禁用 GPU <code>AutoProcessingMode</code> 并补全 BT.709 色彩元数据消除文字发糊；后台预热 Media Foundation、彻底静音系统通知并精简正常态气泡；合入 D3D11 多线程保护与纹理池安全回收。
+          </div>
+        </details>
+
+        <details class="rel">
+          <summary>
+            <span class="rel-l">
               <span class="rel-ver">v0.2.0</span>
-              <span class="rel-badge old">历史</span>
-              <span class="rel-title">GPU NV12 管线、码率/光标开关与自动修剪清理</span>
+              <span class="rel-title">GPU NV12 硬件转换管线与自动修剪清理</span>
             </span>
             <span class="rel-date">2026-12-18</span>
           </summary>
           <div class="rel-body">
-            接入 <code>ID3D11VideoProcessor</code> GPU NV12 硬件转换与 18 槽纹理池，私有内存较 v0.1.0 下降约 84%；新增视频码率控制、鼠标光标开关、纯内存合成提示音，并默认开启闲置内存修剪与临时缓存自动清理。
+            接入 <code>ID3D11VideoProcessor</code> GPU NV12 硬件转换，私有内存较 v0.1.0 下降约 84%；新增码率控制、光标开关、纯内存合成提示音，并默认开启闲置内存修剪与缓存清理。
           </div>
         </details>
 
-        <details class="rel-item">
+        <details class="rel">
           <summary>
-            <span class="rel-left">
+            <span class="rel-l">
               <span class="rel-ver">v0.1.0</span>
-              <span class="rel-badge old">历史</span>
               <span class="rel-title">首个可用版本发布</span>
             </span>
             <span class="rel-date">2026-12-18</span>
           </summary>
           <div class="rel-body">
-            实现常驻托盘、<code>PrtSc</code> 录/停、<code>Shift + PrtSc</code> 暂停/继续、目标选择与区域框选、系统声音与麦克风混音、异常收尾与开机启动项管理。
+            实现常驻托盘、<kbd>PrtSc</kbd> 录/停、<kbd>Shift + PrtSc</kbd> 暂停/继续、目标选择与区域框选、系统声音与麦克风混音及开机自启管理。
           </div>
         </details>
       </div>
@@ -311,9 +346,9 @@
 
     <section class="cta-band reveal">
       <h2>轻到忘记它在运行，锐到细节清晰可见。</h2>
-      <p>解压即用，开源透明。如果觉得 RecFrame 好用，欢迎到 GitHub 点一颗 Star 或提交反馈。</p>
+      <p>567.5 KB 解压即用，开源透明。觉得顺手的话，欢迎到 GitHub 点一颗 Star 或反馈体验。</p>
       <div class="hero-actions" style="margin-top:0;">
-        <a class="btn btn-primary" href="https://github.com/sysyqy/recframe/releases/tag/v0.3.0">下载 RecFrame v0.3.0</a>
+        <a class="btn btn-primary" href="https://github.com/sysyqy/recframe/releases/tag/v0.4.0">下载 RecFrame v0.4.0</a>
         <a class="btn" href="https://github.com/sysyqy/recframe">前往 GitHub 仓库</a>
       </div>
     </section>
