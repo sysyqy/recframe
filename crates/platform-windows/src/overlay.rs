@@ -72,6 +72,8 @@ pub struct ShowSpec {
 enum OverlayCommand {
     Show(ShowSpec),
     Mode(OverlayMode),
+    /// 录制真正开始的那一刻重播一次展开动画，这样「把红框录进成片」时开头能录到它。
+    ReplayIntro,
     Hide,
 }
 
@@ -98,6 +100,12 @@ impl Overlay {
     pub fn set_mode(&self, mode: OverlayMode) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(OverlayCommand::Mode(mode));
+        }
+    }
+
+    pub fn replay_intro(&self) {
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(OverlayCommand::ReplayIntro);
         }
     }
 
@@ -858,6 +866,19 @@ fn handle_command(
                 state.target_progress = 1.0;
                 state.target_alpha = 1.0;
                 state.set_mode(mode);
+            }
+        }
+        OverlayCommand::ReplayIntro => {
+            if let Some(state) = visual.as_mut() {
+                if state.animated {
+                    state.progress = 0.08;
+                    state.target_progress = 1.0;
+                    state.alpha = 0.0;
+                    state.target_alpha = 1.0;
+                    state.exiting = false;
+                    *last_progress = f32::NAN;
+                    *last_alpha = f32::NAN;
+                }
             }
         }
         OverlayCommand::Hide => {

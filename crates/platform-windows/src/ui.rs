@@ -1019,8 +1019,8 @@ pub fn draw_button(
             } else {
                 INK_MUTED
             };
-            canvas.surface.fill_round_rect(pad_rect_x, pad_rect_y, rw, rh, 7.0 * s, bg, 1.0);
-            canvas.surface.stroke_round_rect(pad_rect_x, pad_rect_y, rw, rh, 7.0 * s, 1.0 * s, border, 1.0);
+            canvas.surface.fill_round_rect(pad_rect_x, pad_rect_y, rw, rh, 8.0 * s, bg, 1.0);
+            canvas.surface.stroke_round_rect(pad_rect_x, pad_rect_y, rw, rh, 8.0 * s, 1.0 * s, border, 1.0);
             canvas.flush_pixels();
             canvas.draw_text(
                 font,
@@ -1139,7 +1139,7 @@ pub fn draw_target_card(
     canvas.surface.fill(parent_bg);
 
     let s = scale.max(1.0);
-    let r = 10.0 * s;
+    let r = 8.0 * s;
     let bg = if active {
         if pressed { (212, 225, 238) } else { SELECTED_BG }
     } else if pressed {

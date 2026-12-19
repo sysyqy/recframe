@@ -112,6 +112,8 @@ struct App {
     countdown_left: u32,
     countdown_choice: Option<TargetChoice>,
     pending_stop: bool,
+    /// 按下开始热键的时刻，用来在日志里量「红框出现到采集真正开始」的耗时。
+    start_requested: Option<std::time::Instant>,
     session_last: Option<TargetChoice>,
     last_picker_choice: Option<TargetChoice>,
     suspend_note: Option<String>,
@@ -197,6 +199,7 @@ pub fn run(settings: Settings) -> Result<()> {
                 countdown_left: 0,
                 countdown_choice: None,
                 pending_stop: false,
+        start_requested: None,
                 session_last: None,
                 last_picker_choice: None,
                 suspend_note: None,
@@ -1049,6 +1052,7 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
         if let Some(app) = guard.as_mut() {
             app.state = RecordingState::Starting;
             app.pending_stop = false;
+            app.start_requested = Some(std::time::Instant::now());
             if settings.show_border {
                 if app.overlay_shown {
                     app.overlay.set_mode(OverlayMode::Recording);
@@ -1063,9 +1067,10 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
     let settings = settings.clone();
     let target_handle = Threaded(hwnd);
     thread::spawn(move || {
-        // 提示音与编码器初始化并行执行，仅在开启音频采集前同步等待播完，避免串音且零额外等待。
+        // 只有同时开启系统声音/麦克风时才等开始提示音播完，避免提示音被录进音轨；
+        // 不录音频时提示音直接异步播放，不再让红框、画面和提示音多等将近半秒。
         let start_style = settings.sound_style;
-        let pre_audio_wait = if settings.sound_effects {
+        let pre_audio_wait = if settings.sound_effects && (settings.record_system_audio || settings.record_microphone) {
             thread::Builder::new()
                 .name("recframe-cue".to_string())
                 .spawn(move || {
@@ -1153,10 +1158,18 @@ fn started(hwnd: HWND, ok: bool) {
             let settings = app.settings.clone();
             let rect = app.recorder.as_ref().map(|r| r.target_rect()).unwrap_or_default();
             if app.overlay_shown {
-                app.overlay.set_mode(OverlayMode::Recording);
+                // 采集真正跑起来的时候再把展开动画重播一次：红框被设成录入成片时，开头这一下才录得到。
+                if settings.record_border || settings.record_control_bar {
+                    app.overlay.replay_intro();
+                } else {
+                    app.overlay.set_mode(OverlayMode::Recording);
+                }
             } else if settings.show_border {
                 app.overlay.show(overlay_spec(rect, OverlayMode::Recording, &settings));
                 app.overlay_shown = true;
+            }
+            if let Some(t) = app.start_requested.take() {
+                log::info(format!("录制就绪耗时 {:.0} ms", t.elapsed().as_secs_f64() * 1000.0));
             }
             stop_now = app.pending_stop;
             app.pending_stop = false;

@@ -11,12 +11,12 @@ use recframe_core::settings::{
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, SetBkColor, SetTextColor, UpdateWindow,
+    BeginPaint, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, SetBkColor, SetTextColor, SetWindowRgn, UpdateWindow,
     DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, HGDIOBJ, PAINTSTRUCT,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, ODT_COMBOBOX};
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetKeyState, IsWindowEnabled, RegisterHotKey, TrackMouseEvent, UnregisterHotKey,
@@ -32,9 +32,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetClientRect, GetDlgItem, GetSystemMetrics,
     GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, KillTimer, LoadCursorW, MessageBoxW, RegisterClassExW,
     SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, BS_OWNERDRAW,
-    CBN_SELCHANGE, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_KILLFOCUS,
+    CBN_SELCHANGE, CB_ADDSTRING, CB_GETCURSEL, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_SETCURSEL, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_KILLFOCUS,
     EN_CHANGE, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, IDC_ARROW, IDC_HAND, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG,
     SM_CXICON, SM_CXSMICON, SWP_NOZORDER, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+    CBS_HASSTRINGS, CBS_OWNERDRAWFIXED, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
     WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_PAINT,
     WM_KEYDOWN, WM_SETCURSOR, WM_SETFONT, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
     WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -191,12 +192,12 @@ impl Resources {
     fn new(dpi: i32) -> Self {
         unsafe {
             Self {
-                font_brand: ui::make_font(dpi, 15.0, 700, false),
-                font_page_title: ui::make_font(dpi, 18.0, 700, false),
-                font_card_title: ui::make_font(dpi, 14.0, 700, false),
+                font_brand: ui::make_font(dpi, 15.0, 600, false),
+                font_page_title: ui::make_font(dpi, 20.0, 600, false),
+                font_card_title: ui::make_font(dpi, 13.5, 600, false),
                 font_body: ui::make_font(dpi, 13.0, 400, false),
                 font_sub: ui::make_font(dpi, 11.5, 400, false),
-                font_btn: ui::make_font(dpi, 12.5, 600, false),
+                font_btn: ui::make_font(dpi, 12.5, 500, false),
                 brush_input: CreateSolidBrush(ui::colorref(ui::INPUT)),
                 brush_input_disabled: CreateSolidBrush(ui::colorref(ui::INPUT_DISABLED)),
                 icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::REC_BRAND, false),
@@ -299,7 +300,7 @@ pub fn open(owner: HWND, current: &Settings) {
         };
         let _ = RegisterClassExW(&wc);
 
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         let title = wide("RECFrame 设置");
         let work = ui::monitor_work_rect_under_cursor();
         let hwnd = match CreateWindowExW(
@@ -341,13 +342,16 @@ pub fn open(owner: HWND, current: &Settings) {
         ui::set_window_icons(hwnd, res.icon_small, res.icon_big);
 
         let instance = Some(HINSTANCE(module.0));
-        let owner_btn = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32);
+        let owner_btn = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | WINDOW_STYLE(BS_OWNERDRAW as u32);
         let combo_style = WS_CHILD
             | WS_VISIBLE
             | WS_TABSTOP
             | WS_VSCROLL
-            | WINDOW_STYLE(windows::Win32::UI::WindowsAndMessaging::CBS_DROPDOWNLIST as u32);
-        let edit_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
+            | WS_CLIPSIBLINGS
+            | WINDOW_STYLE(windows::Win32::UI::WindowsAndMessaging::CBS_DROPDOWNLIST as u32)
+            | WINDOW_STYLE(CBS_OWNERDRAWFIXED as u32)
+            | WINDOW_STYLE(CBS_HASSTRINGS as u32);
+        let edit_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
 
         let add = |class: &str, text: &str, st: WINDOW_STYLE, x: i32, y: i32, w: i32, h: i32, id: i32, font: HFONT| -> HWND {
             let class_w = wide(class);
@@ -368,6 +372,22 @@ pub fn open(owner: HWND, current: &Settings) {
             )
             .unwrap_or_default();
             SendMessageW(control, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(0)));
+            if (class == "COMBOBOX" || class == "EDIT") && !control.0.is_null() {
+                // 原生下拉框和输入框默认是直角方框，这里给窗口本身加圆角区域，边缘不再割手。
+                let mut rc = RECT::default();
+                let _ = GetClientRect(control, &mut rc);
+                let (cw, ch) = if class == "COMBOBOX" && rc.bottom > 60 {
+                    // 下拉框的窗口高度包含展开列表，圆角区域按收起时的高度算。
+                    (rc.right, s(28))
+                } else {
+                    (rc.right, rc.bottom)
+                };
+                let r = s(8) * 2;
+                let rgn = CreateRoundRectRgn(0, 0, cw + 1, ch + 1, r, r);
+                if !rgn.0.is_null() {
+                    let _ = SetWindowRgn(control, Some(rgn), true);
+                }
+            }
             control
         };
 
@@ -452,9 +472,9 @@ pub fn open(owner: HWND, current: &Settings) {
         add("BUTTON", "试听", owner_btn, 526, 362, 60, 28, ID_TEST_SOUND, res.font_btn);
         add("BUTTON", "", owner_btn, 598, 362, 46, 28, ID_SOUND_EFFECTS, res.font_btn);
         let border_combo = add("COMBOBOX", "", combo_style, 500, 416, 144, 200, ID_BORDER_WIDTH, res.font_body);
-        add_combo_item(border_combo, "标准（2.5 像素）");
-        add_combo_item(border_combo, "粗（4 像素）");
-        add_combo_item(border_combo, "细（1.5 像素）");
+        add_combo_item(border_combo, "标准（3.5 像素）");
+        add_combo_item(border_combo, "粗（6 像素）");
+        add_combo_item(border_combo, "细（2 像素）");
         let sound_combo = add("COMBOBOX", "", combo_style, 470, 464, 174, 200, ID_SOUND_STYLE, res.font_body);
         add_combo_item(sound_combo, "柔和（默认）");
         add_combo_item(sound_combo, "双音提示");
@@ -604,12 +624,18 @@ unsafe fn apply_page_visibility(hwnd: HWND, active_page: usize) {
     }
 }
 
+unsafe fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
+    if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
+        if IsWindowEnabled(ctrl).as_bool() != enabled {
+            let _ = EnableWindow(ctrl, enabled);
+            let _ = InvalidateRect(Some(ctrl), None, false);
+        }
+    }
+}
+
 unsafe fn sync_enabled(hwnd: HWND) {
     let countdown_on = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.draft.countdown_on)).unwrap_or(false);
-    if let Ok(ctrl) = GetDlgItem(Some(hwnd), ID_COUNTDOWN_EDIT) {
-        let _ = EnableWindow(ctrl, countdown_on);
-        let _ = InvalidateRect(Some(ctrl), None, false);
-    }
+    set_ctrl_enabled(hwnd, ID_COUNTDOWN_EDIT, countdown_on);
     let custom_res = get_combo(hwnd, ID_RESOLUTION) == 5;
     let custom_br = get_combo(hwnd, ID_BITRATE) == (BITRATE_CHOICES.len() as i32 + 1);
     let (mic_on, border_on) = UI
@@ -618,25 +644,12 @@ unsafe fn sync_enabled(hwnd: HWND) {
         .and_then(|g| g.as_ref().map(|s| (s.draft.record_microphone, s.draft.show_border)))
         .unwrap_or((false, true));
 
-    for id in [ID_CUSTOM_W, ID_CUSTOM_H] {
-        if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-            let _ = EnableWindow(ctrl, custom_res);
-            let _ = InvalidateRect(Some(ctrl), None, false);
-        }
-    }
-    if let Ok(ctrl) = GetDlgItem(Some(hwnd), ID_CUSTOM_BITRATE) {
-        let _ = EnableWindow(ctrl, custom_br);
-        let _ = InvalidateRect(Some(ctrl), None, false);
-    }
-    if let Ok(ctrl) = GetDlgItem(Some(hwnd), ID_MIC_DEVICE) {
-        let _ = EnableWindow(ctrl, mic_on);
-    }
-    for id in [ID_RECORD_BORDER, ID_RECORD_BAR] {
-        if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-            let _ = EnableWindow(ctrl, border_on);
-            let _ = InvalidateRect(Some(ctrl), None, false);
-        }
-    }
+    set_ctrl_enabled(hwnd, ID_CUSTOM_W, custom_res);
+    set_ctrl_enabled(hwnd, ID_CUSTOM_H, custom_res);
+    set_ctrl_enabled(hwnd, ID_CUSTOM_BITRATE, custom_br);
+    set_ctrl_enabled(hwnd, ID_MIC_DEVICE, mic_on);
+    set_ctrl_enabled(hwnd, ID_RECORD_BORDER, border_on);
+    set_ctrl_enabled(hwnd, ID_RECORD_BAR, border_on);
 }
 
 fn switch_page(hwnd: HWND, new_page: usize) {
@@ -661,7 +674,8 @@ fn switch_page(hwnd: HWND, new_page: usize) {
         return;
     }
     unsafe {
-        // 先隐藏旧页控件并立刻把新页背景完整画出来，再显示新页控件，避免切换瞬间闪白/闪控件。
+        // 先把所有分页控件藏起来，整窗只画一次背景，再显示新页控件；
+        // 不再在显示控件之后二次重绘父窗口，避免切换分页时整排按钮闪一下。
         let groups = UI
             .lock()
             .ok()
@@ -676,11 +690,24 @@ fn switch_page(hwnd: HWND, new_page: usize) {
         }
         let _ = InvalidateRect(Some(hwnd), None, false);
         let _ = UpdateWindow(hwnd);
-        apply_page_visibility(hwnd, new_page);
+        for (p, ids) in groups.iter().enumerate() {
+            if p != new_page {
+                continue;
+            }
+            for &id in ids {
+                if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
+                    let _ = ShowWindow(ctrl, SW_SHOW);
+                    let _ = InvalidateRect(Some(ctrl), None, false);
+                }
+            }
+        }
         sync_enabled(hwnd);
-        refresh_hints(hwnd);
-        let _ = InvalidateRect(Some(hwnd), None, false);
-        let _ = UpdateWindow(hwnd);
+        if let Ok(mut g) = UI.lock() {
+            if let Some(st) = g.as_mut() {
+                st.draft.key_hint = String::new();
+            }
+        }
+        refresh_hints_without_paint(hwnd);
         for id in [ID_NAV_GENERAL, ID_NAV_HOTKEY, ID_NAV_MEDIA, ID_NAV_OVERLAY] {
             if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
                 let _ = InvalidateRect(Some(ctrl), None, false);
@@ -921,6 +948,19 @@ unsafe fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
         }
     }
     String::new()
+}
+
+unsafe fn refresh_hints_without_paint(hwnd: HWND) {
+    let hint = current_output_hint(hwnd);
+    if let Ok(mut guard) = UI.lock() {
+        if let Some(st) = guard.as_mut() {
+            st.draft.bitrate_hint = hint;
+            let current = st.current.clone();
+            let draft = st.draft.clone();
+            st.draft.key_hint = key_conflict_text(&draft, &current);
+        }
+    }
+    let _ = hwnd;
 }
 
 unsafe fn refresh_hints(hwnd: HWND) {
@@ -1266,6 +1306,71 @@ fn paint_settings_surface(
     }
 }
 
+unsafe fn draw_combo_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
+    let item_id = dis.itemID;
+    let is_field = item_id == u32::MAX;
+    let w = (dis.rcItem.right - dis.rcItem.left).max(1);
+    let h = (dis.rcItem.bottom - dis.rcItem.top).max(1);
+    let Some(mut canvas) = DibCanvas::new(w, h) else { return };
+    let disabled = (dis.itemState.0 & ODS_DISABLED.0) != 0;
+    if is_field {
+        let index = (SendMessageW(
+            dis.hwndItem,
+            CB_GETCURSEL,
+            Some(WPARAM(0)),
+            Some(LPARAM(0)),
+        ).0 as i32).max(0);
+        canvas.surface.fill(if disabled { ui::INPUT_DISABLED } else { ui::INPUT });
+        let text = combo_item_text(dis.hwndItem, index);
+        canvas.surface.fill_round_rect(0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 8.0 * st.scale, if disabled { ui::INPUT_DISABLED } else { ui::INPUT }, 1.0);
+        canvas.surface.stroke_round_rect(0.5, 0.5, w as f32 - 1.0, h as f32 - 1.0, 8.0 * st.scale, 1.0, ui::BORDER_STRONG, 1.0);
+        let fg = if disabled { ui::INK_DISABLED } else { ui::INK };
+        let ax = w as f32 - (13.0 * st.scale);
+        let ay = h as f32 * 0.5;
+        canvas.surface.stroke_segment(ax - 3.6, ay - 1.6, ax, ay + 2.0, 1.5, fg, 0.85);
+        canvas.surface.stroke_segment(ax, ay + 2.0, ax + 3.6, ay - 1.6, 1.5, fg, 0.85);
+        canvas.flush_pixels();
+        canvas.draw_text(
+            st.res.font_body,
+            &text,
+            RECT { left: 10, top: 0, right: w - 22, bottom: h },
+            fg,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+    } else {
+        let selected = (dis.itemState.0 & ODS_SELECTED.0) != 0;
+        canvas.surface.fill(if selected { ui::SELECTED_BG } else { ui::INPUT });
+        let text = combo_item_text(dis.hwndItem, item_id as i32);
+        canvas.flush_pixels();
+        canvas.draw_text(
+            st.res.font_body,
+            &text,
+            RECT { left: 8, top: 0, right: w - 8, bottom: h },
+            if selected { ui::ACCENT_DEEP } else { ui::INK },
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+    }
+    canvas.blit_to(dis.hDC, dis.rcItem.left, dis.rcItem.top);
+}
+
+unsafe fn combo_item_text(combo: HWND, index: i32) -> String {
+    if index < 0 {
+        return String::new();
+    }
+    let len = SendMessageW(combo, CB_GETLBTEXTLEN, Some(WPARAM(index as usize)), Some(LPARAM(0))).0 as i32;
+    if len <= 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u16; len as usize + 1];
+    let copied = SendMessageW(
+        combo,
+        CB_GETLBTEXT,
+        Some(WPARAM(index as usize)),
+        Some(LPARAM(buf.as_mut_ptr() as isize)),
+    ).0 as usize;
+    String::from_utf16_lossy(&buf[..copied.min(buf.len())])
+}
+
 fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
     let id = dis.CtlID as i32;
     let hovered = st.hovered == Some(dis.hwndItem);
@@ -1602,7 +1707,8 @@ unsafe fn toggle_draft_control(hwnd: HWND, id: i32) {
     }
     let _ = SetTimer(Some(hwnd), TIMER_ANIM, ANIM_FRAME_MS, None);
     sync_enabled(hwnd);
-    if page == 2 || page == 3 {
+    // 第 3 页左侧有红框预览，开关一翻就要重画预览；其他页只重画被点的开关本身。
+    if page == 3 {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
@@ -1771,13 +1877,9 @@ unsafe fn save(hwnd: HWND) {
         }
     };
     if settings.output_dir != current.output_dir {
-        let msg = format!(
-            "保存目录将从\n{}\n改为\n{}\n\n之后的录制会写入新目录，确认保存吗？",
-            current.output_dir.display(),
-            settings.output_dir.display()
-        );
+        let msg = format!("保存目录改为\n{}？", settings.output_dir.display());
         let text = wide(&msg);
-        let caption = wide("确认更改保存目录");
+        let caption = wide("更改保存目录");
         let answer = MessageBoxW(
             Some(hwnd),
             PCWSTR(text.as_ptr()),
@@ -1858,9 +1960,9 @@ unsafe fn confirm_close(hwnd: HWND) {
         close(hwnd);
         return;
     }
-    let msg = "有尚未保存的更改。\n\n“是”：保存并关闭\n“否”：不保存直接关闭\n“取消”：返回继续编辑";
+    let msg = "保存更改？";
     let text = wide(msg);
-    let caption = wide("未保存的更改");
+    let caption = wide("未保存");
     let answer = MessageBoxW(
         Some(hwnd),
         PCWSTR(text.as_ptr()),
@@ -1937,7 +2039,11 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let dis = &*(lparam.0 as *const DRAWITEMSTRUCT);
             if let Ok(guard) = UI.lock() {
                 if let Some(st) = guard.as_ref() {
-                    draw_owner_control(dis, st);
+                    if dis.CtlType == ODT_COMBOBOX {
+                        draw_combo_control(dis, st);
+                    } else {
+                        draw_owner_control(dis, st);
+                    }
                     return LRESULT(1);
                 }
             }
@@ -2387,26 +2493,34 @@ fn modifiers_now() -> u32 {
 
 unsafe fn run_animation_frame(hwnd: HWND) {
     let mut need_more = false;
-    let mut dirty = false;
+    let mut changed: Vec<i32> = Vec::new();
+    let mut preview_dirty = false;
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
             let mut any = false;
-            for (_id, (cur, target)) in st.toggle_anim.iter_mut() {
+            for (id, (cur, target)) in st.toggle_anim.iter_mut() {
                 let c = *cur;
                 let t = *target;
                 if (c - t).abs() > 0.01 {
                     *cur = c + (t - c) * 0.28;
-                    dirty = true;
+                    changed.push(*id);
                     any = true;
                 } else if (c - t).abs() > 0.0001 {
                     *cur = t;
-                    dirty = true;
+                    changed.push(*id);
                 }
             }
             need_more = any || st.capture_slot.is_some();
+            preview_dirty = st.page == 3 && !changed.is_empty();
         }
     }
-    if dirty {
+    // 只刷新进度有变化的开关，父窗口带 WS_CLIPCHILDREN，不会再带着整排按钮一起闪。
+    for id in changed {
+        if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
+            let _ = InvalidateRect(Some(ctrl), None, false);
+        }
+    }
+    if preview_dirty {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
     if !need_more {
