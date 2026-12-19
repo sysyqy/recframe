@@ -31,11 +31,17 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
 
+      - name: Install nightly Rust with rust-src
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          components: rust-src
+
       - name: Run workspace tests
         run: cargo test --workspace --locked
 
       - name: Build release binary
-        run: cargo build --release --locked
+        run: cargo build --release --locked -Z build-std=std,panic_abort
 
       - name: Package zip, raw exe, update manifest and checksums
         shell: pwsh
@@ -48,20 +54,20 @@ jobs:
           }
           $version = $tag.TrimStart('v')
           $repo = $env:GITHUB_REPOSITORY
-          $stage = Join-Path $env:RUNNER_TEMP "RECFrame-QY-$tag-windows-x64"
+          $stage = Join-Path $env:RUNNER_TEMP "RECFrame-$tag-windows-x64"
           $dist = Join-Path $PWD 'dist'
           New-Item -ItemType Directory -Force -Path $stage, $dist | Out-Null
 
           Copy-Item 'target\release\RECFrame.exe' $stage
           Copy-Item 'LICENSE', 'NOTICE', 'README.zh-CN.md', 'README.md' $stage
 
-          $zipName = "RECFrame-QY-$tag-windows-x64.zip"
+          $zipName = "RECFrame-$tag-windows-x64.zip"
           $zipPath = Join-Path $dist $zipName
           if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
           Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -CompressionLevel Optimal
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 
-          $exeName = "RECFrame-QY-$tag.exe"
+          $exeName = "RECFrame-$tag.exe"
           $exePath = Join-Path $dist $exeName
           Copy-Item 'target\release\RECFrame.exe' $exePath
           $exeHash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -76,9 +82,16 @@ jobs:
           $rustc = (rustc --version)
           $sha = $env:GITHUB_SHA.Substring(0, 7)
           $notesPath = Join-Path $dist 'RELEASE_NOTES.md'
+          $notesFile = Join-Path $PWD '.github\release-notes.md'
+          $head = if (Test-Path $notesFile) {
+            (Get-Content -Path $notesFile -Raw -Encoding UTF8).Trim()
+          } else {
+            "RECFrame $tag"
+          }
           $notes = @(
-            "RECFrame QY $tag",
+            $head,
             "",
+            "---",
             "- 发布者：SYSYQY",
             "- 提交：$sha（$rustc）",
             "- 单文件 exe：$exeName（$exeSize 字节）",
@@ -98,7 +111,7 @@ jobs:
             sha256 = $exeHash
             size = $exeSize
             force = $force
-            notes = "RECFrame QY $tag"
+            notes = "RECFrame $tag"
           } | ConvertTo-Json -Compress
           [System.IO.File]::WriteAllText($manifestPath, $update, [System.Text.UTF8Encoding]::new($false))
 
