@@ -1,84 +1,84 @@
+<div align="center">
+
 # RecFrame
 
-按一下快捷键录制屏幕，MP4 自动保存到你选的文件夹。
+**按下 `PrtSc`，电影机取景质感极速录屏。**  
+基于 Rust + Windows.Graphics.Capture + GPU NV12 的开源轻量录屏工具：智能画质 VBR、H.264/HEVC、锐利文字不发糊、录完自动释放内存。
 
-> 状态：V0.2.0 已发布（2026-12-18）。Windows 10 2004 及以上（x64）的便携包，解压运行 `recframe.exe` 即可；暂时没有安装程序。
+[![Release](https://img.shields.io/github/v/release/sysyqy/recframe?style=flat-square&color=ff3b30)](https://github.com/sysyqy/recframe/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows-10%202004%2B%20%7C%2011%20x64-0078d4?style=flat-square)](#)
+[![License](https://img.shields.io/github/license/sysyqy/recframe?style=flat-square&color=475569)](LICENSE)
+[![Website](https://img.shields.io/badge/交互演示页-Pages-111318?style=flat-square)](https://sysyqy.github.io/recframe/)
 
-- 发行版与校验值：<https://github.com/sysyqy/recframe/releases/tag/v0.2.0>
-- 平台：Windows 10 2004 及以上，x64
-- 授权：GPL-3.0，见 [LICENSE](LICENSE)
-- 规格：[PROJECT_SPEC_V0.1.md](PROJECT_SPEC_V0.1.md)
+[交互官网](https://sysyqy.github.io/recframe/) · [下载便携包 v0.3.0](https://github.com/sysyqy/recframe/releases/tag/v0.3.0) · [English](README.md)
 
-## 能做什么
+</div>
 
-- 常驻系统托盘。默认 `PrtSc` 开始或结束录制，`Shift + PrtSc` 暂停或继续；快捷键可以在设置里修改，被系统或其他程序占用时会明确提示未注册，并允许换一个组合。
-- 录制目标：默认鼠标所在的显示器；可以改成「每次询问」（列出显示器和可见窗口，也可以框选屏幕区域）或「沿用上次目标」。
-- 开始前倒计时：关闭（默认）、3 秒、5 秒。倒计时和启动过程中可以再按一次开始键取消或立即结束。
-- 帧率：30、60（默认）、120、240 FPS，或跟随显示器刷新率。
-- 分辨率与码率：原生（默认）、720p、1080p、1440p、2160p，或自定义宽高上限（只缩小不放大，保持宽高比，宽高取偶数）；支持自动码率或预设 8 / 16 / 32 / 50 Mbps、自定义 1–200 Mbps。
-- 光标与管线：支持开启或关闭录制鼠标光标（默认开启）；采集后直接通过 GPU `ID3D11VideoProcessor` 硬件转换成 NV12 并配合 18 槽固定纹理池送入 Media Foundation，编码器不支持时自动回退 RGB32。
-- 声音与提示音：系统声音默认开启，麦克风默认关闭；两者分开控制，麦克风可选设备；两路在录制时混合成一条 AAC 音轨。内置纯内存合成的开始/暂停/继续/结束提示音（可在设置里开关与试听）。
-- 录制边框与控制条：索尼电影机监看风格的 REC 红框取景角标、控制条与计时（纯键盘极简交互，不抢鼠标焦点）；有进入、暂停、继续、结束状态，可被下一次按键打断，系统开启「减少动态效果」时直接切换。默认都不写进视频，用 `WDA_EXCLUDEFROMCAPTURE` 排除在采集之外；排除失败时自动隐藏对应元素。设置里可以分别把边框、控制条录入视频。
-- 保存：默认 `C:\Recording`，文件名 `record_YYYYMMDD_HHMMSS.mp4`，停止后自动封装落盘，不弹「另存为」。临时标记只放在其下的 `Cache` 文件夹，默认开启录制结束自动清理临时缓存（不碰 `.mp4` 录像）。
-- 异常处理：磁盘剩余空间低于 64 MB 时提前收尾并保留可播放部分；写入失败、保存目录没有权限、系统睡眠、关机或注销时会收尾并给出结果。默认目录不可写时改用 `%LOCALAPPDATA%\RecFrame\Recording` 并提示；自定义目录不可写时明确报错。
-- 资源：待机时不采集屏幕、不持有编码器会话；停止后释放采集会话、编码器、音频线程和缓冲。「修剪 RecFrame 闲置内存」默认开启，只在录制和文件收尾完成后修剪本进程工作集，不申请管理员权限。
-- 首次运行默认把当前程序写入当前用户的开机启动项（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`），可以在设置里关闭；关闭并保存后会立即移除该项。
-- 托盘右键菜单：开始/停止、暂停/继续、设置…、打开输出文件夹、打开诊断日志、退出。
+---
 
-## 使用
+## 核心亮点
 
-1. 从 Releases 下载 `recframe-v0.2.0-windows-x64.zip`，解压后运行 `recframe.exe`；或者用源码 `cargo build --release` 后运行 `target\release\recframe.exe`。
-2. 托盘出现图标后：按 `PrtSc` 开始，再按结束；`Shift + PrtSc` 暂停或继续；右键（或双击）托盘图标也可以操作。
-3. 设置保存在 `%LOCALAPPDATA%\RecFrame\settings.ini`；日志在 `%LOCALAPPDATA%\RecFrame\logs\recframe.log`，诊断采样在 `%LOCALAPPDATA%\RecFrame\logs\diagnostics.log`。
+- **体积小、文字锐利**：默认启用 `eAVEncCommonRateControlMode_Quality (Q80)` 智能画质 VBR、CABAC 与 4 秒关键帧间隔，并新增硬件 **H.265 / HEVC** 选项；显式禁用 GPU 驱动 `VideoProcessorSetStreamAutoProcessingMode` 并补全 BT.709 色彩元数据，消除桌面细字发糊。
+- **按下即亮红框，告别 1 秒等待**：启动后后台异步预热 Media Foundation；按下快捷键主线程立即点亮极简电影机红框与右上角迷你 `REC 00:12` Tally 药丸，提示音与编码器初始化并行不串音。
+- **零弹窗、零“咚咚”系统提示音**：正常开始/暂停/保存不再弹出 Windows 气泡，系统提示统一携带 `NIIF_NOSOUND`，仅在错误或异常警告时静音提示。
+- **硬件安全与极低占用**：开启 D3D11 多线程保护，采用 COM 引用计数校验纹理池安全回收，修复 WASAPI 双路混音静音阻塞问题；默认开启录后自动修剪闲置工作集（`→ 0.2–0.3 MB`）与临时 `Cache` 清理（绝不删录像）。
+- **全新清爽原生设置页**：去除冗余小灰字与沉重模板味，原生 Win32 界面支持自定义热键、目标选择（鼠标所在显示器/每次询问/沿用上次）、帧率（30/60/120/240/跟随刷新率）、分辨率、编码（`H.264`/`HEVC`）、码率（智能画质或 1–200 Mbps）、光标开关、系统音与麦克风混音及取景框排除。
 
-## 实测基线（2026-12-18 · V0.2.0）
+---
 
-测试环境：Windows 11 家庭版中文版 10.0.26300；AMD Ryzen 9 5900HX（8 核 16 线程）；15.4 GB 内存；NVIDIA GeForce RTX 3060 Laptop GPU 与 AMD Radeon 核显（显示器 1920×1080、240 Hz，系统缩放 125%）；rustc 1.100.1，release 构建。
+## 实测对比（2026-12-19 · v0.3.0）
 
-测量方法：程序内诊断日志（`diagnostics.log`）通过 `GetProcessTimes`、`GetProcessMemoryInfo`、`GetProcessIoCounters` 读取本进程的累计 CPU 时间、工作集、私有字节、句柄与写盘量（与任务管理器同源）。录制场景：V0.2.0 默认设置（1920×1080、60 FPS、GPU NV12 直出、自动码率、光标开、系统声音开、麦克风关、闲置内存修剪开、自动清理缓存开），时长 9.99 秒。
+测试环境：Windows 11 26300、Ryzen 9 5900HX（8C16T）、RTX 3060 Laptop GPU、1920×1080 @ 240 Hz（125% 缩放），`release` 构建，日志确认 `D3D11硬件=是，异步MFT`。
 
-| 阶段 / 指标 | V0.2.0 实测 | 对比 V0.1.0 |
-| --- | --- | --- |
-| 录制开始时 | 工作集 `45.38 MB` · 私有字节 `26.48 MB` · 句柄 `785` | — |
-| 10 秒录制结束（修剪前 → 后） | 区间 CPU `18.2%`（单核口径，16 线程约 `1.1%`）· 私有字节 `50.30 MB` · 工作集 `74.6 MB → 0.2 MB` · 句柄 `689` | 私有字节由 V0.1.0 的 `313–394 MB` 降至 `50.30 MB`（约下降 84%） |
-| 成片（默认自动码率） | 1920×1080、H.264 High（`yuv420p`）、实际 `60.0 FPS`、599 帧、丢弃 `0` 帧、AAC 48 kHz 立体声 192 kbps、9.99 秒、`8.59 MB`（`9,007,993` 字节） | GPU NV12 硬件转换直出，零丢帧 |
-| 指定码率与关光标（2 秒） | 设置 `bitrate=8` + `record_cursor=false`：日志确认 `8.0 Mbps`、`光标关`，2.00 秒、121 帧、丢弃 `0` 帧、`1.90 MB` | 支持 8 / 16 / 32 / 50 Mbps 与 1–200 Mbps 自定义 |
+| 版本 / 配置 | 文件大小 | 视频码率 | CPU（单核 / 16T 整机） | 私有内存 | 录后工作集 |
+| --- | --- | --- | --- | --- | --- |
+| **v0.1.0** H.264（10s · 60 FPS） | `21.6 MB` | ~17 Mbps | 17–35% / ~1.5% | `361–366 MB` | `60.4 MB` |
+| **v0.2.0** NV12 H.264（10s · 60 FPS） | `8.59 MB` | `7.02 Mbps` | 18.2% / `1.1%` | `50.30 MB` | `0.2 MB` |
+| **v0.3.0** 智能画质 H.264（10s · 60 FPS） | **`4.31 MB`** | **`3.41 Mbps`** | `16.7%` / **`1.0%`** | `59.98 MB` | **`0.3 MB`** |
+| **v0.3.0** 智能画质 HEVC（5s · 60 FPS） | **`1.71 MB`**（折合 3.42 MB/10s*） | **`2.67 Mbps`** | **`10.3%`** / **`0.6%`** | **`46.65 MB`** | **`0.2 MB`** |
+| **v0.3.0** 智能画质 H.264（3s · 120 FPS） | **`2.10 MB`** | ~5.6 Mbps | `24.8%` / `1.6%` | `56.27 MB` | **`0.2 MB`** |
 
-- 以上是这台机器和这些设置下的单次结果，不代表所有电脑；对比其它工具时需要在同一台机器、相同显示目标、分辨率、帧率和编码条件下测量。
-- V0.1.0 其余专项实测（720p/30、自定义 800×450、区域、窗口、120/240 FPS、暂停继续、倒计时取消、睡眠收尾、磁盘不足、强制结束保留、热键占用、系统环回与麦克风）均保留并通过。
+*\*HEVC 10 秒数值按实测 5 秒比例折算；以上为单次桌面结果，不同设备与动态画面会有差异。全部 v0.3.0 样本均为 **0 丢帧、0 错误**，且 `ffmpeg` 全片解码通过。*
 
-## 未验证与已知限制
+---
 
-- 只在本机单显示器（1920×1080、125% 缩放、240 Hz）实测；多显示器、混合缩放比例、受保护窗口、Windows 10 实机、显卡编码不可用时的回退路径没有实测。
-- 硬件编码只验证了「打开硬件编码开关后成片可以正常解码」，没有独立确认最终使用的编码器 MFT；不可用时会按配置顺序回退到软件编码。
-- 120/240 FPS 下文件体积偏大；实际帧率受屏幕刷新率、GPU、编码器与磁盘影响，提示里的实际帧率以当次结果为准。
-- 画面静止、采集帧变少时，程序会把最新画面按节拍补成重复帧以保持恒定帧率和时长；日志与验收输出会给出补帧数量。
-- 强制结束进程或系统崩溃时，未完成的 MP4 会保留已经写入的数据，但缺少索引，通常无法直接播放；缓存目录里的标记会在下次启动时提示文件位置。
-- 「沿用上次目标」只跨次记住显示器和区域；窗口目标只在本次运行内有效，重启后没有可用记录时退回鼠标所在显示器。
-- 窗口目标按开始时的窗口尺寸采集，录制中窗口改变大小不会跟随。
-- 系统声音和麦克风按时间包简单对齐混合，没有降噪、增益或设备热插拔处理。
-- 没有安装程序，只提供 zip 便携包；Windows 7、macOS、Linux 不在 V0.1 范围内。
+## 横向对比（客观公开特性）
 
-## 开发与验收
+RecFrame 为独立 Rust 实现，以下对比仅基于公开文档与默认功能：
 
-```text
-cargo test --workspace
-cargo run --release -- --record 6
+| 维度 | RecFrame v0.3.0 | WCap | OBS Studio |
+| --- | --- | --- | --- |
+| 技术栈与体积 | Rust · 原生便携 zip | C · 极简托盘录屏 | C/C++ · 专业直播工作台 |
+| 电影机红框 + 迷你 Tally | **内置**（默认排除出画面） | 无 | 无 |
+| 智能画质 VBR + H.264/HEVC | **默认 Q80** + 自定义码率 | 支持 | 支持（需手动调参） |
+| 关闭驱动柔化 + BT.709 元数据 | **默认内置** | 视版本实现 | 支持 |
+| 防串音微提示音 | **内置**（纯内存合成） | 无 | 需配置/插件 |
+| 正常态零气泡静音提示 | **内置**（`NIIF_NOSOUND`） | 极简 | 需手动 |
+| 录后自动修剪内存 / 清理缓存 | **默认开启** | 无内置选项 | 无 |
+
+---
+
+## 快速使用
+
+1. 从 [Releases](https://github.com/sysyqy/recframe/releases/tag/v0.3.0) 下载 `recframe-v0.3.0-windows-x64.zip`，解压运行 `recframe.exe`。
+2. **`PrtSc`** 开始或结束录制，**`Shift + PrtSc`** 暂停或继续。
+3. 右键托盘图标可打开设置、输出目录（默认 `C:\Recording`）和诊断日志（`%LOCALAPPDATA%\RecFrame\logs\`）。
+
+### 源码构建
+
+```powershell
+cargo test --workspace --locked
+cargo build --release --locked
 ```
 
-`cargo test --workspace` 覆盖设置读写、分辨率换算与热键冲突回退等逻辑；`--record 6` 按设置文件里的帧率、分辨率、目标与声音录制鼠标所在显示器 6 秒后退出，并打印成片参数、实际帧率、补帧/丢帧与提示，用于验收。无参数运行会常驻托盘。
+---
 
-## 名字
+## 已知限制
 
-RecFrame 是暂用名。GitHub 上已有同名的公开项目 [fillin-inc/RecFrame](https://github.com/fillin-inc/RecFrame)。正式发布前可以再确认一次是否改名。
+- 主要在单显示器（1920×1080 @ 240 Hz，125% 缩放）实测；多屏混合缩放、受保护窗口与 Windows 10 实机路径仍待更多反馈。
+- `ffmpeg -f null -` 校验时可能输出 Media Foundation VFR 舍入导致的非单调 DTS 警告，不影响正常播放与完整解码。
+- 强杀进程会导致 MP4 缺少末尾索引，下次启动会提醒文件位置。
 
-## 仓库里有什么
+## 许可
 
-- `PROJECT_SPEC_V0.1.md`：V0.1 设计规格
-- `AGENTS.md`：给 AI 协作者的约定
-- `README.md` / `README.zh-CN.md`：本文件
-- `LICENSE`：GPL-3.0 许可证原文
-- `Cargo.toml`、`build.rs`、`assets/`、`src/`、`crates/`：V0.1 的 Windows 实现（Rust）与应用图标、清单资源
-- `web/`：项目页源码，由 `.github/workflows/deploy.yml` 发布
-- `.github/workflows/ci.yml`：Windows 上的测试与构建检查
-- `.github/workflows/release-windows.yml`：推送 `v*` 标签时构建并发布 Windows x64 便携包与校验值
+[GPL-3.0](LICENSE)

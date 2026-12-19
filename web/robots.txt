@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sysyqy.github.io/recframe/sitemap.xml

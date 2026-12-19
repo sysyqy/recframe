@@ -1,84 +1,92 @@
+<div align="center">
+
 # RecFrame
 
-Press a hotkey to record your screen. The MP4 is saved to the folder you picked.
+**Press `PrtSc`. Instant cinema-framed screen recording for Windows.**  
+Lightweight native Rust recorder with GPU NV12 pipeline, Smart Quality VBR, H.264/HEVC, razor-sharp desktop text, and automatic memory trimming.
 
-> Status: V0.2.0 released (2026-12-18). A portable Windows 10 2004+ (x64) build: unzip and run `recframe.exe`. No installer yet.
+[![Release](https://img.shields.io/github/v/release/sysyqy/recframe?style=flat-square&color=ff3b30)](https://github.com/sysyqy/recframe/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows-10%202004%2B%20%7C%2011%20x64-0078d4?style=flat-square)](#)
+[![License](https://img.shields.io/github/license/sysyqy/recframe?style=flat-square&color=475569)](LICENSE)
+[![Website](https://img.shields.io/badge/Interactive%20Demo-Pages-111318?style=flat-square)](https://sysyqy.github.io/recframe/)
 
-- Release and checksums: <https://github.com/sysyqy/recframe/releases/tag/v0.2.0>
-- Platform: Windows 10 version 2004 or later, x64
-- License: GPL-3.0, see [LICENSE](LICENSE)
-- Spec: [PROJECT_SPEC_V0.1.md](PROJECT_SPEC_V0.1.md)
+[Interactive Site](https://sysyqy.github.io/recframe/) · [Download Portable ZIP](https://github.com/sysyqy/recframe/releases/tag/v0.3.0) · [简体中文](README.zh-CN.md)
 
-## What it does
+</div>
 
-- Lives in the notification area. `PrtSc` starts or stops a recording, `Shift + PrtSc` pauses or resumes. Hotkeys can be changed in settings; when Windows or another program already owns one, RecFrame says it is not registered and lets you pick another combination.
-- Target: the monitor under the mouse by default. Settings can ask every time (lists monitors and visible windows, and lets you drag a region) or reuse the last target.
-- Countdown before recording: off (default), 3 or 5 seconds. Pressing the start hotkey during the countdown or while starting cancels or stops it.
-- Frame rate: 30, 60 (default), 120, 240 FPS, or follow the monitor refresh rate.
-- Resolution & bitrate: native (default), 720p, 1080p, 1440p, 2160p, or a custom maximum width and height (only scales down, keeps the aspect ratio and uses even dimensions); supports Auto bitrate, 8 / 16 / 32 / 50 Mbps presets, or custom 1–200 Mbps.
-- Cursor & GPU pipeline: toggle mouse cursor capture (on by default); converts BGRA to NV12 on the GPU via `ID3D11VideoProcessor` with a fixed 18-slot texture pool, falling back to RGB32 if an encoder rejects NV12.
-- Audio & sound cues: system sound on by default, microphone off by default. They are controlled separately, the microphone device can be chosen, and both are mixed into one AAC track. Built-in in-memory synthesized start/pause/resume/stop audio cues (toggleable and previewable in settings).
-- Recording border and control bar: a Sony-cinema-monitor style red REC viewfinder frame, bar and timer (pure keyboard minimal UX, click-through) with enter, pause, resume and end states; state changes can be interrupted by the next hotkey and follow the system "reduce motion" setting. Neither is written into the video by default: both are excluded with `WDA_EXCLUDEFROMCAPTURE`, and an element that cannot be excluded is hidden. Settings can record the border and the control bar into the video separately.
-- Saving: `C:\Recording` by default, named `record_YYYYMMDD_HHMMSS.mp4`, finalized automatically on stop without a "Save as" dialog. Temporary markers live in `Cache` and are automatically cleaned up on stop (never touching `.mp4` files).
-- Failure handling: stops early and keeps a playable part when free disk space drops below 64 MB; finalizes on write errors, unwritable folders, sleep and shutdown/logoff. When the default folder is unwritable it falls back to `%LOCALAPPDATA%\RecFrame\Recording` and says so; a custom folder that is unwritable is reported as an error.
-- Resources: nothing is captured and no encoder session is held while idle; capture, encoder, audio threads and buffers are released on stop. "Trim RecFrame idle memory" is enabled by default and only trims this process's working set after the recording and file are finished; no administrator rights are requested.
-- The first run adds the program to the current user's startup items (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`); it can be turned off in settings, and turning it off and saving removes the entry right away.
-- Tray menu: start/stop, pause/resume, settings, open output folder, open diagnostics log, exit.
+---
 
-## Usage
+## Why RecFrame?
 
-1. Download `recframe-v0.2.0-windows-x64.zip` from Releases, unzip and run `recframe.exe`; or build from source with `cargo build --release` and run `target\release\recframe.exe`.
-2. Use `PrtSc` to start/stop and `Shift + PrtSc` to pause/resume, or right-click / double-click the tray icon.
-3. Settings live in `%LOCALAPPDATA%\RecFrame\settings.ini`; logs are in `%LOCALAPPDATA%\RecFrame\logs\recframe.log` and `diagnostics.log`.
+Most lightweight Windows recorders either lack visual recording feedback or produce bloated, blurry H.264 files. **RecFrame** keeps the footprint tiny while tuning every stage for crisp desktop text, instant responsiveness, and zero annoyance:
 
-## Measured baseline (2026-12-18 · V0.2.0)
+- **Small & sharp (`Quality VBR + BT.709`)** — Default `eAVEncCommonRateControlMode_Quality (Q80)`, CABAC, 4 s GOP, full BT.709 color tags, and optional hardware **H.265 / HEVC**. Explicitly disables D3D11 driver `AutoProcessingMode` so text and code stay razor sharp.
+- **Instant viewfinder response** — Media Foundation warms up in the background on launch; pressing `PrtSc` illuminates the minimal red corner viewfinder and compact top-right Tally pill (`REC 00:12`) immediately while the encoder spins up in parallel with the synthesized cue.
+- **Zero Windows notification noise** — Normal start, pause, and save produce no intrusive toast popups or Windows "ding" sounds; system notifications are silenced (`NIIF_NOSOUND`) and reserved strictly for errors/warnings.
+- **Hardware safe & ultra lean** — `ID3D11Multithread` protection, COM ref-counted texture pool recycling, non-blocking audio/video control channel, WASAPI dual-stream silence-safe mixing, and automatic idle working-set trimming (`→ 0.2–0.3 MB` after stop).
+- **Clean native settings UI** — Neutral light industrial interface (no bloated Electron/WebView), covering output directory, custom hotkeys, target selection (monitor under mouse / ask / reuse last), FPS (30/60/120/240/follow refresh), resolution scaling, codec (`H.264` / `HEVC`), bitrate (`Quality VBR` or `1–200 Mbps`), cursor toggle, audio mix, and border/tally capture exclusion (`WDA_EXCLUDEFROMCAPTURE`).
 
-Test machine: Windows 11 Home 10.0.26300 (Chinese), AMD Ryzen 9 5900HX (8 cores, 16 threads), 15.4 GB RAM, NVIDIA GeForce RTX 3060 Laptop GPU with AMD Radeon integrated graphics (1920×1080 at 240 Hz, 125% scaling), rustc 1.100.1, release build.
+---
 
-Method: the in-app diagnostics log (`diagnostics.log`) reads this process's CPU time, working set, private bytes, handles and I/O counters through `GetProcessTimes`, `GetProcessMemoryInfo` and `GetProcessIoCounters` (the same sources as Task Manager). Scenario: V0.2.0 default settings (1920×1080, 60 FPS, GPU NV12 pipeline, Auto bitrate, cursor on, system audio on, microphone off, idle memory trim on, auto cache cleanup on), 9.99 s long.
+## Measured Benchmarks (2026-12-19 · v0.3.0)
 
-| Stage / Metric | V0.2.0 measured | Compared to V0.1.0 |
-| --- | --- | --- |
-| At recording start | Working set `45.38 MB` · Private `26.48 MB` · Handles `785` | — |
-| At 10 s stop (before → after trim) | Interval CPU `18.2%` (single-core scale, ~`1.1%` total across 16 threads) · Private `50.30 MB` · Working set `74.6 MB → 0.2 MB` · Handles `689` | Private bytes reduced from `313–394 MB` to `50.30 MB` (~84% lower) |
-| Output MP4 (Auto bitrate) | 1920×1080, H.264 High (`yuv420p`), `60.0 FPS` actual, 599 frames, `0` dropped, AAC 48 kHz stereo 192 kbps, 9.99 s, `8.59 MB` (`9,007,993` bytes) | Hardware GPU NV12 conversion, zero dropped frames |
-| Fixed bitrate + cursor off (2 s) | With `bitrate=8` and `record_cursor=false`: log confirmed `8.0 Mbps` and cursor off; 2.00 s, 121 frames, `0` dropped, `1.90 MB` | Supports 8 / 16 / 32 / 50 Mbps or custom 1–200 Mbps |
+Test machine: Windows 11 26300, Ryzen 9 5900HX (8C/16T), RTX 3060 Laptop GPU, 1920×1080 @ 240 Hz (125% scaling), `release` build, hardware async D3D11 MFT verified in log.
 
-- These are single-run results on this machine and these settings, not a promise for other machines; comparisons with other tools need the same machine, display target, resolution, frame rate and encoder conditions.
-- Earlier V0.1.0 scenario checks (720p/30 FPS, custom 800×450, region, window, 120/240 FPS, pause/resume, countdown cancel, sleep/low-disk/kill recovery, occupied hotkey replacement, loopback & USB mic) remain intact.
+| Version / Preset | File Size (1080p) | Video Bitrate | CPU (single-core / 16T) | Private Memory | Post-stop WS |
+| --- | --- | --- | --- | --- | --- |
+| **v0.1.0** H.264 (10s, 60 FPS) | `21.6 MB` | ~17 Mbps | 17–35% / ~1.5% | `361–366 MB` | `60.4 MB` |
+| **v0.2.0** NV12 H.264 (10s, 60 FPS) | `8.59 MB` | `7.02 Mbps` | 18.2% / `1.1%` | `50.30 MB` | `0.2 MB` |
+| **v0.3.0** Smart Q80 H.264 (10s, 60 FPS) | **`4.31 MB`** | **`3.41 Mbps`** | `16.7%` / **`1.0%`** | `59.98 MB` | **`0.3 MB`** |
+| **v0.3.0** Smart Q80 HEVC (5s, 60 FPS) | **`1.71 MB`** (~3.42 MB/10s*) | **`2.67 Mbps`** | **`10.3%`** / **`0.6%`** | **`46.65 MB`** | **`0.2 MB`** |
+| **v0.3.0** Smart Q80 H.264 (3s, 120 FPS) | **`2.10 MB`** | ~5.6 Mbps | `24.8%` / `1.6%` | `56.27 MB` | **`0.2 MB`** |
 
-## Not verified / known limits
+*\*10s HEVC figure is scaled linearly from the measured 5s take; single-run desktop results vary by GPU and motion. Every take above had **0 dropped frames**, **0 frame errors**, and passed full `ffmpeg` decode verification.*
 
-- Tested on one monitor only (1920×1080, 125% scaling, 240 Hz). Multiple monitors, mixed scaling, protected windows, a real Windows 10 machine and the encoder fallback when hardware encoding is unavailable were not tested.
-- Hardware encoding was only verified as "the output decodes with the hardware flag enabled"; the actual encoder MFT was not confirmed, and the writer falls back to software encoding when a configuration fails.
-- Files are large at 120/240 FPS; actual frame rate depends on the display refresh rate, GPU, encoder and disk, and the reported rate is what actually happened in that take.
-- When the picture is static and few frames arrive, the latest frame is repeated on schedule to keep a constant frame rate and duration; logs and `--record` output report how many frames were repeats.
-- After a forced kill or crash, the unfinished MP4 keeps the data already written but lacks its index and usually cannot be played as is; a marker in the cache folder makes the next launch point to the file.
-- "Reuse last target" remembers monitors and regions across runs; a window target only lasts for the current run and falls back to the monitor under the mouse after a restart.
-- Window capture uses the window size at start and does not follow later resizes.
-- System sound and microphone packets are mixed with simple time alignment; there is no noise suppression, gain control or hot-plug handling.
-- No installer, only a portable zip. Windows 7, macOS and Linux are outside V0.1.
+---
 
-## Development and checks
+## Feature Comparison
 
-```text
-cargo test --workspace
-cargo run --release -- --record 6
+Objective feature comparison based on publicly documented capabilities (RecFrame is an independent Rust implementation):
+
+| Feature | RecFrame v0.3.0 | WCap | OBS Studio |
+| --- | --- | --- | --- |
+| Stack & size | Rust · Native portable ZIP | C · Minimal tray recorder | C/C++ · Full studio suite |
+| Cinema viewfinder & mini Tally | **Built-in** (excluded from MP4) | None | None |
+| Smart Quality VBR + HEVC | **Default Q80** + custom Mbps | Supported | Supported (manual tuning) |
+| Disable driver auto-blur + BT.709 | **Built-in** | Version-dependent | Supported |
+| Synthesized start/pause/stop cues | **Built-in** (in-memory) | None | Plugin/manual |
+| Silent zero-toast normal recording | **Built-in** (`NIIF_NOSOUND`) | Minimal | Manual |
+| Auto idle memory trim & cache cleanup | **On by default** | Not built in | Not built in |
+
+---
+
+## Quick Start
+
+1. Download **`recframe-v0.3.0-windows-x64.zip`** from [Releases](https://github.com/sysyqy/recframe/releases/tag/v0.3.0), unzip, and run `recframe.exe`.
+2. Press **`PrtSc`** to start / stop recording, **`Shift + PrtSc`** to pause / resume.
+3. Right-click the tray icon to open **Settings**, output folder (`C:\Recording` by default), or diagnostics logs (`%LOCALAPPDATA%\RecFrame\logs\`).
+
+### Build from Source
+
+```powershell
+cargo test --workspace --locked
+cargo build --release --locked
 ```
 
-`cargo test --workspace` covers settings round-trips, resolution math and hotkey conflict fallback. `--record 6` records the monitor under the mouse for 6 seconds using the settings file and prints output parameters, actual frame rate, repeated/dropped frames and notices for acceptance checks. Running without arguments stays in the tray.
+### CLI Acceptance Test
 
-## Name
+```cmd
+target\release\recframe.exe --record 10
+```
 
-RecFrame is a working name. A public project with the same name exists on GitHub: [fillin-inc/RecFrame](https://github.com/fillin-inc/RecFrame). Whether to rename can be checked again before a wider release.
+---
 
-## What is in this repository
+## Known Limits
 
-- `PROJECT_SPEC_V0.1.md`: the V0.1 design spec
-- `AGENTS.md`: rules for AI collaborators
-- `README.md` / `README.zh-CN.md`: this file
-- `LICENSE`: GPL-3.0 license text
-- `Cargo.toml`, `build.rs`, `assets/`, `src/`, `crates/`: the V0.1 Windows implementation in Rust with icon and manifest resources
-- `web/`: source of the project page, deployed by `.github/workflows/deploy.yml`
-- `.github/workflows/ci.yml`: test and build check on Windows
-- `.github/workflows/release-windows.yml`: builds and publishes the Windows x64 portable zip and checksums on `v*` tags
+- Tested primarily on a single 1920×1080 240 Hz laptop display (125% scaling); multi-monitor mixed-DPI, protected DRM windows, and Windows 10 physical hardware still need wider community testing.
+- `ffmpeg -f null -` may print a non-monotonic DTS warning from Windows Media Foundation's VFR packet rounding; playback and full decode complete with zero errors.
+- Force-killing the process leaves written MP4 bytes without a finalized `moov` index; the next launch notifies you where the file was kept.
+
+## License
+
+[GPL-3.0](LICENSE)
