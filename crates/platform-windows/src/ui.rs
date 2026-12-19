@@ -160,9 +160,27 @@ pub fn apply_window_chrome(hwnd: HWND) {
     }
 }
 
+static FONT_FACE: std::sync::OnceLock<(&'static str, &'static str)> = std::sync::OnceLock::new();
+
+fn font_faces() -> (&'static str, &'static str) {
+    *FONT_FACE.get_or_init(|| {
+        let windir = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        let fonts = windir.join("Fonts");
+        let has = |names: &[&str]| names.iter().any(|name| fonts.join(name).is_file());
+        let sans = if has(&["NotoSansSC-VF.ttf", "NotoSansSC-Regular.ttf", "NotoSansSC.ttf", "Noto Sans SC (TrueType).otf"]) {
+            "Noto Sans SC"
+        } else {
+            "Microsoft YaHei UI"
+        };
+        let mono = if has(&["CascadiaMono.ttf", "CascadiaCode.ttf"]) { "Cascadia Mono" } else { "Consolas" };
+        (sans, mono)
+    })
+}
+
 pub fn make_font(dpi: i32, px: f32, weight: i32, mono: bool) -> HFONT {
     let height = -((px * dpi.max(96) as f32 / 96.0).round() as i32);
-    let face = wide(if mono { "Consolas" } else { "Microsoft YaHei UI" });
+    let (sans, mono_face) = font_faces();
+    let face = wide(if mono { mono_face } else { sans });
     unsafe {
         CreateFontW(
             height,
@@ -711,7 +729,9 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
     s.clear_transparent();
     let sub = 2i32;
     let sc = size as f32 / 64.0;
-    let stroke = (3.4 * sc).max(1.3);
+    let stroke = 5.0 * sc;
+    let white = (255u8, 255u8, 255u8);
+    let dot_color = if dot == REC_BRAND { white } else { dot };
     for py in 0..size {
         for px in 0..size {
             let mut ar = 0.0f32;
@@ -727,48 +747,48 @@ pub fn render_brand_pixels(size: i32, dot: (u8, u8, u8)) -> Surface {
                     let mut cb = 0.0f32;
                     let mut ca = 0.0f32;
 
-                    let d_bg = sdf_round_rect(fx, fy, 2.0 * sc, 2.0 * sc, 60.0 * sc, 60.0 * sc, 14.0 * sc);
+                    let d_bg = sdf_round_rect(fx, fy, 0.0 * sc, 0.0 * sc, 64.0 * sc, 64.0 * sc, 16.0 * sc);
                     let cov_bg = (0.5 - d_bg).clamp(0.0, 1.0);
                     if cov_bg > 0.0 {
-                        cr = INK.0 as f32;
-                        cg = INK.1 as f32;
-                        cb = INK.2 as f32;
+                        cr = REC_BRAND.0 as f32;
+                        cg = REC_BRAND.1 as f32;
+                        cb = REC_BRAND.2 as f32;
                         ca = cov_bg;
                     }
 
-                    let outer = sdf_round_rect(fx, fy, 13.0 * sc, 17.0 * sc, 38.0 * sc, 30.0 * sc, 5.0 * sc);
+                    let outer = sdf_round_rect(fx, fy, 13.0 * sc, 13.0 * sc, 38.0 * sc, 38.0 * sc, 7.0 * sc);
                     let inner = sdf_round_rect(
                         fx,
                         fy,
                         13.0 * sc + stroke,
-                        17.0 * sc + stroke,
+                        13.0 * sc + stroke,
                         38.0 * sc - 2.0 * stroke,
-                        30.0 * sc - 2.0 * stroke,
-                        (5.0 * sc - stroke).max(1.0),
+                        38.0 * sc - 2.0 * stroke,
+                        (7.0 * sc - stroke).max(1.0),
                     );
                     let cov_f = ((0.5 - outer).clamp(0.0, 1.0) - (0.5 - inner).clamp(0.0, 1.0)).clamp(0.0, 1.0);
                     if cov_f > 0.0 {
                         let inv = 1.0 - cov_f;
                         let out_a = cov_f + ca * inv;
                         if out_a > 1e-6 {
-                            cr = (CANVAS.0 as f32 * cov_f + cr * ca * inv) / out_a;
-                            cg = (CANVAS.1 as f32 * cov_f + cg * ca * inv) / out_a;
-                            cb = (CANVAS.2 as f32 * cov_f + cb * ca * inv) / out_a;
+                            cr = (white.0 as f32 * cov_f + cr * ca * inv) / out_a;
+                            cg = (white.1 as f32 * cov_f + cg * ca * inv) / out_a;
+                            cb = (white.2 as f32 * cov_f + cb * ca * inv) / out_a;
                             ca = out_a;
                         }
                     }
 
                     let dx = fx - 32.0 * sc;
                     let dy = fy - 32.0 * sc;
-                    let d_dot = (dx * dx + dy * dy).sqrt() - 6.4 * sc;
+                    let d_dot = (dx * dx + dy * dy).sqrt() - 8.5 * sc;
                     let cov_d = (0.5 - d_dot).clamp(0.0, 1.0);
                     if cov_d > 0.0 {
                         let inv = 1.0 - cov_d;
                         let out_a = cov_d + ca * inv;
                         if out_a > 1e-6 {
-                            cr = (dot.0 as f32 * cov_d + cr * ca * inv) / out_a;
-                            cg = (dot.1 as f32 * cov_d + cg * ca * inv) / out_a;
-                            cb = (dot.2 as f32 * cov_d + cb * ca * inv) / out_a;
+                            cr = (dot_color.0 as f32 * cov_d + cr * ca * inv) / out_a;
+                            cg = (dot_color.1 as f32 * cov_d + cg * ca * inv) / out_a;
+                            cb = (dot_color.2 as f32 * cov_d + cb * ca * inv) / out_a;
                             ca = out_a;
                         }
                     }
@@ -1038,6 +1058,7 @@ pub fn draw_toggle(
     focused: bool,
     parent_bg: (u8, u8, u8),
     scale: f32,
+    progress: f32,
 ) {
     let w = (rect.right - rect.left).max(1);
     let h = (rect.bottom - rect.top).max(1);
@@ -1051,15 +1072,16 @@ pub fn draw_toggle(
     let ty = ((h as f32 - track_h) * 0.5).max(1.0);
     let tr = track_h * 0.5;
 
-    let track_color = if disabled {
+    let t = progress.clamp(0.0, 1.0);
+    let on_color = if disabled {
         if checked { (167, 194, 245) } else { (226, 230, 237) }
-    } else if checked {
-        if hovered { ACCENT_DEEP } else { ACCENT }
-    } else if hovered {
-        (190, 198, 210)
-    } else {
-        TOGGLE_OFF
-    };
+    } else if hovered { ACCENT_DEEP } else { ACCENT };
+    let off_color = if disabled { (226, 230, 237) } else if hovered { (190, 198, 210) } else { TOGGLE_OFF };
+    let track_color = (
+        (off_color.0 as f32 + (on_color.0 as f32 - off_color.0 as f32) * t).round() as u8,
+        (off_color.1 as f32 + (on_color.1 as f32 - off_color.1 as f32) * t).round() as u8,
+        (off_color.2 as f32 + (on_color.2 as f32 - off_color.2 as f32) * t).round() as u8,
+    );
 
     canvas.surface.fill_round_rect(tx, ty, track_w, track_h, tr, track_color, 1.0);
     if focused && !disabled {
@@ -1067,7 +1089,9 @@ pub fn draw_toggle(
     }
 
     let knob_r = 8.0 * s;
-    let knob_cx = if checked { tx + track_w - 3.0 * s - knob_r } else { tx + 3.0 * s + knob_r };
+    let left = tx + 3.0 * s + knob_r;
+    let right = tx + track_w - 3.0 * s - knob_r;
+    let knob_cx = left + (right - left) * t;
     let knob_cy = ty + track_h * 0.5;
     let knob_color = if disabled { (248, 250, 252) } else { INPUT };
     canvas.surface.fill_circle(knob_cx, knob_cy + 0.6 * s, knob_r + 0.4 * s, (100, 110, 126), 0.16);

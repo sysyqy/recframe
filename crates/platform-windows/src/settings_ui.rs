@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use recframe_core::log;
 use recframe_core::settings::{
     BitrateMode, FpsMode, KeyCombo, ResolutionMode, Settings, TargetMode, VideoCodec, BITRATE_CHOICES, FPS_CHOICES,
-    KEY_CHOICES, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES,
+    MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES,
 };
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -19,21 +19,24 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, IsWindowEnabled, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    EnableWindow, GetKeyState, IsWindowEnabled, RegisterHotKey, TrackMouseEvent, UnregisterHotKey,
+    HOT_KEY_MODIFIERS, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
+    VK_HOME, VK_INSERT, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
+    VK_UP, VK_LWIN, VK_RWIN,
 };
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
-    SIGDN_FILESYSPATH,
+    FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
+    FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetClientRect, GetDlgItem, GetSystemMetrics,
-    GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, LoadCursorW, MessageBoxW, RegisterClassExW,
-    SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, BS_OWNERDRAW,
+    GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, KillTimer, LoadCursorW, MessageBoxW, RegisterClassExW,
+    SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, BS_OWNERDRAW,
     CBN_SELCHANGE, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_KILLFOCUS,
-    EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, IDC_ARROW, IDC_HAND, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG,
+    EN_CHANGE, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, IDC_ARROW, IDC_HAND, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG,
     SM_CXICON, SM_CXSMICON, SWP_NOZORDER, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
     WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_PAINT,
-    WM_SETCURSOR, WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WM_KEYDOWN, WM_SETCURSOR, WM_SETFONT, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
     WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
@@ -46,10 +49,14 @@ use crate::win::wide;
 const SETTINGS_CLASS: &str = "RecFrameSettings";
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
+const TIMER_ANIM: usize = 0x51;
+const HOTKEY_PROBE_ID: i32 = 0x7FFE;
+const ANIM_FRAME_MS: u32 = 16;
 const WIN_W: i32 = 688;
 const WIN_H: i32 = 472;
 const SIDEBAR_W: i32 = 168;
 
+const ID_BRAND: i32 = 1999;
 const ID_NAV_GENERAL: i32 = 2000;
 const ID_NAV_HOTKEY: i32 = 2001;
 const ID_NAV_MEDIA: i32 = 2002;
@@ -71,6 +78,9 @@ const ID_TARGET_MOUSE: i32 = 1101;
 const ID_TARGET_ASK: i32 = 1102;
 const ID_TARGET_LAST: i32 = 1103;
 const ID_COUNTDOWN: i32 = 1201;
+const ID_COUNTDOWN_EDIT: i32 = 1202;
+const ID_CAPTURE_START: i32 = 1210;
+const ID_CAPTURE_PAUSE: i32 = 1211;
 const ID_FPS: i32 = 1301;
 const ID_RESOLUTION: i32 = 1310;
 const ID_CUSTOM_W: i32 = 1311;
@@ -95,8 +105,11 @@ const ID_CLEAN_CACHE_NOW: i32 = 1604;
 #[derive(Clone)]
 struct DraftState {
     target: TargetMode,
+    countdown_on: bool,
     start_mods: u32,
     pause_mods: u32,
+    start_key: u32,
+    pause_key: u32,
     record_cursor: bool,
     record_system_audio: bool,
     record_microphone: bool,
@@ -108,6 +121,8 @@ struct DraftState {
     auto_clean_cache: bool,
     autostart: bool,
     last_target_text: String,
+    bitrate_hint: String,
+    key_hint: String,
 }
 
 impl DraftState {
@@ -118,8 +133,11 @@ impl DraftState {
         };
         Self {
             target: s.target,
+            countdown_on: s.countdown_seconds > 0,
             start_mods: s.start_stop.modifiers & (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN),
             pause_mods: s.pause_resume.modifiers & (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN),
+            start_key: s.start_stop.key,
+            pause_key: s.pause_resume.key,
             record_cursor: s.record_cursor,
             record_system_audio: s.record_system_audio,
             record_microphone: s.record_microphone,
@@ -131,6 +149,8 @@ impl DraftState {
             auto_clean_cache: s.auto_clean_cache,
             autostart: s.autostart,
             last_target_text,
+            bitrate_hint: format_volume_hint(s.bitrate, s.resolution, s.fps.requested(60), s.codec),
+            key_hint: String::new(),
         }
     }
 }
@@ -208,6 +228,10 @@ struct UiState {
     owner_draw_ids: Vec<i32>,
     hovered: Option<HWND>,
     focus_edit: Option<i32>,
+    /// 开关动画进度（0..1），按控件 id 记录当前值和目标值。
+    toggle_anim: std::collections::HashMap<i32, (f32, f32)>,
+    /// 正在等待用户按键的快捷键槽（ID_CAPTURE_START / ID_CAPTURE_PAUSE）。
+    capture_slot: Option<i32>,
 }
 
 unsafe impl Send for UiState {}
@@ -328,6 +352,8 @@ pub fn open(owner: HWND, current: &Settings) {
             control
         };
 
+        // 左上角品牌：点击打开产品官网
+        add("BUTTON", "", owner_btn, 8, 8, 150, 52, ID_BRAND, res.font_brand);
         // 左侧导航
         for (idx, text) in ["常规", "快捷键与目标", "画面与声音", "取景与提示"].iter().enumerate() {
             add("BUTTON", text, owner_btn, 12, 70 + idx as i32 * 42, 144, 36, ID_NAV_GENERAL + idx as i32, res.font_btn);
@@ -342,27 +368,19 @@ pub fn open(owner: HWND, current: &Settings) {
         add("BUTTON", "", owner_btn, 598, 300, 46, 28, ID_AUTO_CLEAN, res.font_btn);
 
         // 页 1：快捷键与目标
-        let key_start = add("COMBOBOX", "", combo_style, 292, 102, 104, 220, ID_KEY_START, res.font_body);
-        for (_, name) in KEY_CHOICES {
-            add_combo_item(key_start, name);
-        }
+        add("BUTTON", "", owner_btn, 292, 102, 104, 28, ID_KEY_START, res.font_btn);
         for (i, (id, text)) in [(ID_START_CTRL, "Ctrl"), (ID_START_ALT, "Alt"), (ID_START_SHIFT, "Shift"), (ID_START_WIN, "Win")].iter().enumerate() {
             add("BUTTON", text, owner_btn, 406 + i as i32 * 61, 102, 55, 28, *id, res.font_btn);
         }
-        let key_pause = add("COMBOBOX", "", combo_style, 292, 140, 104, 220, ID_KEY_PAUSE, res.font_body);
-        for (_, name) in KEY_CHOICES {
-            add_combo_item(key_pause, name);
-        }
+        add("BUTTON", "", owner_btn, 292, 140, 104, 28, ID_KEY_PAUSE, res.font_btn);
         for (i, (id, text)) in [(ID_PAUSE_CTRL, "Ctrl"), (ID_PAUSE_ALT, "Alt"), (ID_PAUSE_SHIFT, "Shift"), (ID_PAUSE_WIN, "Win")].iter().enumerate() {
             add("BUTTON", text, owner_btn, 406 + i as i32 * 61, 140, 55, 28, *id, res.font_btn);
         }
         add("BUTTON", "", owner_btn, 210, 244, 138, 78, ID_TARGET_MOUSE, res.font_btn);
         add("BUTTON", "", owner_btn, 359, 244, 138, 78, ID_TARGET_ASK, res.font_btn);
         add("BUTTON", "", owner_btn, 508, 244, 138, 78, ID_TARGET_LAST, res.font_btn);
-        let countdown = add("COMBOBOX", "", combo_style, 544, 338, 100, 180, ID_COUNTDOWN, res.font_body);
-        for name in ["关闭", "3 秒", "5 秒"] {
-            add_combo_item(countdown, name);
-        }
+        add("BUTTON", "", owner_btn, 536, 338, 76, 28, ID_COUNTDOWN, res.font_btn);
+        add("EDIT", "", edit_style, 618, 343, 44, 18, ID_COUNTDOWN_EDIT, res.font_body);
 
         // 页 2：画面与声音
         let fps = add("COMBOBOX", "", combo_style, 254, 98, 164, 220, ID_FPS, res.font_body);
@@ -420,7 +438,7 @@ pub fn open(owner: HWND, current: &Settings) {
             vec![
                 ID_KEY_START, ID_START_CTRL, ID_START_ALT, ID_START_SHIFT, ID_START_WIN,
                 ID_KEY_PAUSE, ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
-                ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST, ID_COUNTDOWN,
+                ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST, ID_COUNTDOWN, ID_COUNTDOWN_EDIT,
             ],
             vec![
                 ID_FPS, ID_RESOLUTION, ID_CUSTOM_W, ID_CUSTOM_H, ID_CODEC, ID_BITRATE, ID_CUSTOM_BITRATE,
@@ -429,10 +447,10 @@ pub fn open(owner: HWND, current: &Settings) {
             vec![ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND],
         ];
         let owner_draw_ids = vec![
-            ID_NAV_GENERAL, ID_NAV_HOTKEY, ID_NAV_MEDIA, ID_NAV_OVERLAY,
+            ID_BRAND, ID_NAV_GENERAL, ID_NAV_HOTKEY, ID_NAV_MEDIA, ID_NAV_OVERLAY,
             ID_BROWSE, ID_AUTOSTART, ID_TRIM, ID_AUTO_CLEAN, ID_CLEAN_CACHE_NOW,
-            ID_START_CTRL, ID_START_ALT, ID_START_SHIFT, ID_START_WIN,
-            ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
+            ID_KEY_START, ID_START_CTRL, ID_START_ALT, ID_START_SHIFT, ID_START_WIN,
+            ID_KEY_PAUSE, ID_PAUSE_CTRL, ID_PAUSE_ALT, ID_PAUSE_SHIFT, ID_PAUSE_WIN,
             ID_TARGET_MOUSE, ID_TARGET_ASK, ID_TARGET_LAST,
             ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC,
             ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_TEST_SOUND,
@@ -453,13 +471,17 @@ pub fn open(owner: HWND, current: &Settings) {
                 owner_draw_ids,
                 hovered: None,
                 focus_edit: None,
+                toggle_anim: std::collections::HashMap::new(),
+                capture_slot: None,
             });
         }
 
         populate(hwnd, current);
         apply_page_visibility(hwnd, 0);
         sync_enabled(hwnd);
+        refresh_hints(hwnd);
 
+        let _ = SetTimer(Some(hwnd), TIMER_ANIM, ANIM_FRAME_MS, None);
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = UpdateWindow(hwnd);
         let _ = SetForegroundWindow(hwnd);
@@ -472,15 +494,8 @@ unsafe fn add_combo_item(combo: HWND, text: &str) {
 }
 
 unsafe fn populate(hwnd: HWND, settings: &Settings) {
-    set_combo(hwnd, ID_KEY_START, key_index(settings.start_stop.key) as i32);
-    set_combo(hwnd, ID_KEY_PAUSE, key_index(settings.pause_resume.key) as i32);
-
-    let countdown_index = match settings.countdown_seconds {
-        3 => 1,
-        5 => 2,
-        _ => 0,
-    };
-    set_combo(hwnd, ID_COUNTDOWN, countdown_index);
+    let secs = if settings.countdown_seconds > 0 { settings.countdown_seconds } else { 5 };
+    set_edit(hwnd, ID_COUNTDOWN_EDIT, &secs.to_string());
 
     let fps_index = match settings.fps {
         FpsMode::Fixed(30) => 0,
@@ -539,6 +554,11 @@ unsafe fn apply_page_visibility(hwnd: HWND, active_page: usize) {
 }
 
 unsafe fn sync_enabled(hwnd: HWND) {
+    let countdown_on = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.draft.countdown_on)).unwrap_or(false);
+    if let Ok(ctrl) = GetDlgItem(Some(hwnd), ID_COUNTDOWN_EDIT) {
+        let _ = EnableWindow(ctrl, countdown_on);
+        let _ = InvalidateRect(Some(ctrl), None, false);
+    }
     let custom_res = get_combo(hwnd, ID_RESOLUTION) == 5;
     let custom_br = get_combo(hwnd, ID_BITRATE) == (BITRATE_CHOICES.len() as i32 + 1);
     let (mic_on, border_on) = UI
@@ -590,19 +610,32 @@ fn switch_page(hwnd: HWND, new_page: usize) {
         return;
     }
     unsafe {
+        // 先隐藏旧页控件并立刻把新页背景完整画出来，再显示新页控件，避免切换瞬间闪白/闪控件。
+        let groups = UI
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|s| s.page_controls.clone()))
+            .unwrap_or_default();
+        for ids in &groups {
+            for &id in ids {
+                if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
+                    let _ = ShowWindow(ctrl, SW_HIDE);
+                }
+            }
+        }
+        let _ = InvalidateRect(Some(hwnd), None, false);
+        let _ = UpdateWindow(hwnd);
         apply_page_visibility(hwnd, new_page);
         sync_enabled(hwnd);
+        refresh_hints(hwnd);
         let _ = InvalidateRect(Some(hwnd), None, false);
+        let _ = UpdateWindow(hwnd);
         for id in [ID_NAV_GENERAL, ID_NAV_HOTKEY, ID_NAV_MEDIA, ID_NAV_OVERLAY] {
             if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
                 let _ = InvalidateRect(Some(ctrl), None, false);
             }
         }
     }
-}
-
-fn key_index(key: u32) -> usize {
-    KEY_CHOICES.iter().position(|(code, _)| *code == key).unwrap_or(0)
 }
 
 unsafe fn set_combo(hwnd: HWND, id: i32, index: i32) {
@@ -764,6 +797,93 @@ fn draw_overlay_preview_scene(
     );
 }
 
+
+const SITE_URL: &str = "https://sysyqy.github.io/recframe/";
+
+fn format_volume_hint(bitrate: BitrateMode, resolution: ResolutionMode, fps: u32, codec: VideoCodec) -> String {
+    // 以 16:9 为基准估算输出像素，仅用于设置页每分钟体积预估。
+    let (w, h) = match resolution {
+        ResolutionMode::Native => (1920u32, 1080u32),
+        ResolutionMode::Height(v) => {
+            let hh = v.min(4320).max(240);
+            ((hh as u64 * 16 / 9) as u32 & !1, hh & !1)
+        }
+        ResolutionMode::Custom { max_width, max_height } => (max_width, max_height),
+    };
+    let bps = bitrate.target_bps(w.max(2), h.max(2), fps.max(1)) as f64;
+    // 编码器封装与音频开销约 4%，HEVC 同码率下体积按 0.55 估算。
+    let codec_factor = if codec == VideoCodec::Hevc { 0.55 } else { 1.0 };
+    let mb_per_min = bps * 60.0 / 8.0 / 1_000_000.0 * codec_factor + 1.44;
+    if mb_per_min >= 100.0 {
+        format!("约 {mb_per_min:.0} MB/分钟")
+    } else {
+        format!("约 {mb_per_min:.1} MB/分钟")
+    }
+}
+
+unsafe fn current_output_hint(hwnd: HWND) -> String {
+    let fps = match get_combo(hwnd, ID_FPS) {
+        0 => 30, 2 => 120, 3 => 240, 4 => 60, _ => 60,
+    };
+    let resolution = match get_combo(hwnd, ID_RESOLUTION) {
+        1 => ResolutionMode::Height(720),
+        2 => ResolutionMode::Height(1080),
+        3 => ResolutionMode::Height(1440),
+        4 => ResolutionMode::Height(2160),
+        5 => {
+            let w = get_text(hwnd, ID_CUSTOM_W).parse::<u32>().unwrap_or(1920).clamp(320, 16384);
+            let h = get_text(hwnd, ID_CUSTOM_H).parse::<u32>().unwrap_or(1080).clamp(240, 16384);
+            ResolutionMode::Custom { max_width: w, max_height: h }
+        }
+        _ => ResolutionMode::Native,
+    };
+    let codec = if get_combo(hwnd, ID_CODEC) == 1 { VideoCodec::Hevc } else { VideoCodec::H264 };
+    let bitrate = match get_combo(hwnd, ID_BITRATE) {
+        0 => BitrateMode::Auto,
+        idx if idx <= BITRATE_CHOICES.len() as i32 => BitrateMode::FixedMbps(BITRATE_CHOICES[(idx - 1) as usize]),
+        _ => BitrateMode::FixedMbps(get_text(hwnd, ID_CUSTOM_BITRATE).parse::<u32>().unwrap_or(20).clamp(1, 200)),
+    };
+    format_volume_hint(bitrate, resolution, fps, codec)
+}
+
+unsafe fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
+    let start = KeyCombo::new(draft.start_mods | recframe_core::settings::MOD_NOREPEAT, draft.start_key);
+    let pause = KeyCombo::new(draft.pause_mods | recframe_core::settings::MOD_NOREPEAT, draft.pause_key);
+    if start == pause {
+        return format!("冲突：开始/结束与暂停/继续不能同为 {}", start.describe());
+    }
+    if draft.start_mods == 0 && draft.start_key < 0x70 || draft.pause_mods == 0 && draft.pause_key < 0x70 {
+        return "提示：无修饰键的普通按键容易与打字冲突，建议加 Ctrl / Alt / Shift / Win".to_string();
+    }
+    // 现用组合仍在注册状态，跳过探测，避免误报“被占用”。
+    let is_current = |combo: KeyCombo| combo == current.start_stop || combo == current.pause_resume;
+    for combo in [start, pause] {
+        if is_current(combo) {
+            continue;
+        }
+        let ok = RegisterHotKey(None, HOTKEY_PROBE_ID, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok();
+        if ok {
+            let _ = UnregisterHotKey(None, HOTKEY_PROBE_ID);
+        } else {
+            return format!("冲突：{} 已被系统或其他程序占用", combo.describe());
+        }
+    }
+    String::new()
+}
+
+unsafe fn refresh_hints(hwnd: HWND) {
+    let hint = current_output_hint(hwnd);
+    if let Ok(mut guard) = UI.lock() {
+        if let Some(st) = guard.as_mut() {
+            st.draft.bitrate_hint = hint;
+            let current = st.current.clone();
+            let draft = st.draft.clone();
+            st.draft.key_hint = key_conflict_text(&draft, &current);
+        }
+    }
+    let _ = InvalidateRect(Some(hwnd), None, false);
+}
+
 fn paint_settings_surface(
     canvas: &mut DibCanvas,
     page: usize,
@@ -845,7 +965,7 @@ fn paint_settings_surface(
     );
     canvas.draw_text(
         res.font_sub,
-        "v0.4.0",
+        concat!("v", env!("CARGO_PKG_VERSION")),
         RECT { left: si(48), top: si(34), right: si(158), bottom: si(49) },
         ui::INK_SUB,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
@@ -939,6 +1059,13 @@ fn paint_settings_surface(
                 ui::INK_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
+            canvas.draw_text(
+                res.font_sub,
+                &draft.key_hint,
+                RECT { left: si(210), top: si(392), right: si(644), bottom: si(414) },
+                if draft.key_hint.starts_with("冲突") { (190u8, 35u8, 43u8) } else { ui::INK_SUB },
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
         }
         2 => {
             canvas.draw_text(
@@ -1003,6 +1130,13 @@ fn paint_settings_surface(
                 RECT { left: si(532), top: si(206), right: si(644), bottom: si(234) },
                 if custom_br_enabled { ui::INK_MUTED } else { ui::INK_DISABLED },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            canvas.draw_text(
+                res.font_sub,
+                &draft.bitrate_hint,
+                RECT { left: si(210), top: si(240), right: si(644), bottom: si(260) },
+                ui::INK_SUB,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
 
             canvas.draw_text(
@@ -1069,6 +1203,85 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
     let focused = (dis.itemState.0 & ODS_FOCUS.0) != 0;
 
     match id {
+        ID_BRAND => {
+            // 品牌区：与网站一致的红色圆角方块 + 相机取景环白点，点击打开官网。
+            let w = dis.rcItem.right - dis.rcItem.left;
+            let h = dis.rcItem.bottom - dis.rcItem.top;
+            if let Some(mut canvas) = DibCanvas::new(w, h) {
+                canvas.surface.fill(ui::SIDEBAR);
+                let ic = 26i32;
+                let brand = ui::render_brand_pixels(ic, ui::REC_BRAND);
+                let ix = 2i32;
+                let iy = ((h - ic) / 2).max(0);
+                for py in 0..ic {
+                    for px in 0..ic {
+                        let p = brand.pixels[(py * ic + px) as usize];
+                        let a = ((p >> 24) & 0xFF) as f32 / 255.0;
+                        if a > 0.002 {
+                            let c = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
+                            canvas.surface.blend_opaque(ix + px, iy + py, c, a);
+                        }
+                    }
+                }
+                canvas.flush_pixels();
+                let tw = w - ic - 8;
+                canvas.draw_text(
+                    st.res.font_brand,
+                    "RecFrame",
+                    RECT { left: ix + ic + 6, top: 2, right: w - 4, bottom: ic - 6 },
+                    ui::INK,
+                    DT_LEFT | DT_SINGLELINE,
+                );
+                canvas.draw_text(
+                    st.res.font_sub,
+                    &format!("v{}", env!("CARGO_PKG_VERSION")),
+                    RECT { left: ix + ic + 7, top: ic - 12, right: w - 4, bottom: h - 2 },
+                    ui::INK_SUB,
+                    DT_LEFT | DT_SINGLELINE,
+                );
+                canvas.blit_to(dis.hDC, dis.rcItem.left, dis.rcItem.top);
+                let _ = tw;
+            }
+        }
+        ID_KEY_START | ID_KEY_PAUSE => {
+            let (mods, key, capturing) = if id == ID_KEY_START {
+                (st.draft.start_mods, st.draft.start_key, st.capture_slot == Some(ID_CAPTURE_START))
+            } else {
+                (st.draft.pause_mods, st.draft.pause_key, st.capture_slot == Some(ID_CAPTURE_PAUSE))
+            };
+            let combo = KeyCombo::new(mods, key);
+            let label = if capturing { "按下按键…".to_string() } else { combo.describe() };
+            let style = if capturing { ButtonStyle::PillToggle { active: true } } else { ButtonStyle::Secondary };
+            ui::draw_button(
+                dis.hDC,
+                dis.rcItem,
+                &label,
+                st.res.font_btn,
+                style,
+                hovered,
+                pressed,
+                disabled,
+                focused,
+                ui::CARD,
+                st.scale,
+            );
+        }
+        ID_COUNTDOWN => {
+            let on = st.draft.countdown_on;
+            ui::draw_button(
+                dis.hDC,
+                dis.rcItem,
+                if on { "倒计时" } else { "关闭" },
+                st.res.font_btn,
+                ButtonStyle::PillToggle { active: on },
+                hovered,
+                pressed,
+                disabled,
+                focused,
+                ui::CARD,
+                st.scale,
+            );
+        }
         ID_NAV_GENERAL | ID_NAV_HOTKEY | ID_NAV_MEDIA | ID_NAV_OVERLAY => {
             let idx = (id - ID_NAV_GENERAL) as usize;
             let (text, glyph) = match idx {
@@ -1223,7 +1436,8 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                 ID_RECORD_BAR => st.draft.record_control_bar,
                 _ => st.draft.sound_effects,
             };
-            ui::draw_toggle(dis.hDC, dis.rcItem, checked, hovered, disabled, focused, ui::CARD, st.scale);
+            let progress = st.toggle_anim.get(&id).map(|(v, _)| *v).unwrap_or(if checked { 1.0 } else { 0.0 });
+            ui::draw_toggle(dis.hDC, dis.rcItem, checked, hovered, disabled, focused, ui::CARD, st.scale, progress);
         }
         _ => {}
     }
@@ -1258,9 +1472,32 @@ unsafe fn toggle_draft_control(hwnd: HWND, id: i32) {
         }
         st.page
     };
+    let target = {
+        let g = UI.lock().ok();
+        let on = g.as_ref().and_then(|g| g.as_ref().map(|st| match id {
+            ID_AUTOSTART => st.draft.autostart,
+            ID_TRIM => st.draft.trim_memory,
+            ID_AUTO_CLEAN => st.draft.auto_clean_cache,
+            ID_RECORD_CURSOR => st.draft.record_cursor,
+            ID_SOUND_SYSTEM => st.draft.record_system_audio,
+            ID_MIC => st.draft.record_microphone,
+            ID_SHOW_BORDER => st.draft.show_border,
+            ID_RECORD_BORDER => st.draft.record_border,
+            ID_RECORD_BAR => st.draft.record_control_bar,
+            _ => st.draft.sound_effects,
+        }));
+        on.unwrap_or(false)
+    };
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            let cur = st.toggle_anim.get(&id).map(|(v, _)| *v).unwrap_or(if target { 0.0 } else { 1.0 });
+            st.toggle_anim.insert(id, (cur, if target { 1.0 } else { 0.0 }));
+        }
+    }
     if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
         let _ = InvalidateRect(Some(ctrl), None, false);
     }
+    let _ = SetTimer(Some(hwnd), TIMER_ANIM, ANIM_FRAME_MS, None);
     sync_enabled(hwnd);
     if page == 2 || page == 3 {
         let _ = InvalidateRect(Some(hwnd), None, false);
@@ -1304,21 +1541,29 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         .and_then(|g| g.as_ref().map(|s| s.draft.clone()))
         .ok_or_else(|| "窗口状态不可用。".to_string())?;
 
-    let start_key_index = get_combo(hwnd, ID_KEY_START).clamp(0, KEY_CHOICES.len() as i32 - 1) as usize;
-    let pause_key_index = get_combo(hwnd, ID_KEY_PAUSE).clamp(0, KEY_CHOICES.len() as i32 - 1) as usize;
-    let start_stop = KeyCombo::new(draft.start_mods, KEY_CHOICES[start_key_index].0);
-    let pause_resume = KeyCombo::new(draft.pause_mods, KEY_CHOICES[pause_key_index].0);
+    let start_stop = KeyCombo::new(draft.start_mods | recframe_core::settings::MOD_NOREPEAT, draft.start_key);
+    let pause_resume = KeyCombo::new(draft.pause_mods | recframe_core::settings::MOD_NOREPEAT, draft.pause_key);
     if start_stop == pause_resume {
         return Err(format!(
             "开始/结束和暂停/继续不能是同一个组合（{}）。",
             start_stop.describe()
         ));
     }
+    if start_stop.key == 0 || pause_resume.key == 0 {
+        return Err("快捷键还没按下：请点击按钮后按一个键。".to_string());
+    }
 
-    let countdown_seconds = match get_combo(hwnd, ID_COUNTDOWN) {
-        1 => 3,
-        2 => 5,
-        _ => 0,
+    let countdown_seconds = if draft.countdown_on {
+        let text = get_text(hwnd, ID_COUNTDOWN_EDIT);
+        let secs = text
+            .parse::<u32>()
+            .map_err(|_| "倒计时要填 1 到 60 之间的整数秒。".to_string())?;
+        if !(1..=60).contains(&secs) {
+            return Err("倒计时要在 1 到 60 秒之间。".to_string());
+        }
+        secs
+    } else {
+        0
     };
     let fps = match get_combo(hwnd, ID_FPS) {
         0 => FpsMode::Fixed(30),
@@ -1631,6 +1876,29 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     close(hwnd);
                     return LRESULT(0);
                 }
+                ID_BRAND => {
+                    let url = wide(SITE_URL);
+                    let result = ShellExecuteW(
+                        Some(hwnd),
+                        windows::core::w!("open"),
+                        PCWSTR(url.as_ptr()),
+                        PCWSTR::null(),
+                        PCWSTR::null(),
+                        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+                    );
+                    if (result.0 as isize) <= 32 {
+                        log::error("打开官网失败");
+                    }
+                    return LRESULT(0);
+                }
+                ID_KEY_START => {
+                    begin_capture(hwnd, ID_CAPTURE_START);
+                    return LRESULT(0);
+                }
+                ID_KEY_PAUSE => {
+                    begin_capture(hwnd, ID_CAPTURE_PAUSE);
+                    return LRESULT(0);
+                }
                 ID_BROWSE => {
                     browse(hwnd);
                     return LRESULT(0);
@@ -1662,6 +1930,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     if let Ok(c) = GetDlgItem(Some(hwnd), id) {
                         let _ = InvalidateRect(Some(c), None, false);
                     }
+                    refresh_hints(hwnd);
                     return LRESULT(0);
                 }
                 ID_PAUSE_CTRL | ID_PAUSE_ALT | ID_PAUSE_SHIFT | ID_PAUSE_WIN => {
@@ -1679,6 +1948,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     if let Ok(c) = GetDlgItem(Some(hwnd), id) {
                         let _ = InvalidateRect(Some(c), None, false);
                     }
+                    refresh_hints(hwnd);
                     return LRESULT(0);
                 }
                 ID_TARGET_MOUSE | ID_TARGET_ASK | ID_TARGET_LAST => {
@@ -1712,8 +1982,24 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     toggle_draft_control(hwnd, id);
                     return LRESULT(0);
                 }
-                ID_RESOLUTION | ID_BITRATE if code == CBN_SELCHANGE => {
+                ID_RESOLUTION | ID_BITRATE | ID_FPS | ID_CODEC if code == CBN_SELCHANGE => {
                     sync_enabled(hwnd);
+                    refresh_hints(hwnd);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                    return LRESULT(0);
+                }
+                ID_COUNTDOWN => {
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            st.draft.countdown_on = !st.draft.countdown_on;
+                        }
+                    }
+                    sync_enabled(hwnd);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                    return LRESULT(0);
+                }
+                ID_CUSTOM_W | ID_CUSTOM_H | ID_CUSTOM_BITRATE | ID_COUNTDOWN_EDIT if code == EN_CHANGE => {
+                    refresh_hints(hwnd);
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
                 }
@@ -1731,11 +2017,23 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 _ => {}
             }
         }
+        WM_TIMER if wparam.0 == TIMER_ANIM => {
+            run_animation_frame(hwnd);
+            return LRESULT(0);
+        }
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let capturing = UI.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.capture_slot)).is_some();
+            if capturing {
+                handle_capture_key(hwnd, message, wparam, lparam);
+                return LRESULT(0);
+            }
+        }
         WM_CLOSE => {
             close(hwnd);
             return LRESULT(0);
         }
         WM_DESTROY => {
+            let _ = KillTimer(Some(hwnd), TIMER_ANIM);
             if let Ok(mut guard) = UI.lock() {
                 let _ = guard.take();
             }
@@ -1747,7 +2045,143 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
 }
 
 pub fn dispatch_dialog_message(hwnd: HWND, message: &MSG) -> bool {
-    unsafe { IsDialogMessageW(hwnd, message).as_bool() }
+    // 拦截按键捕获态：无论焦点在哪个子控件，都先把这一下按键交给快捷键录制。
+    unsafe {
+        if message.message == windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN
+            || message.message == windows::Win32::UI::WindowsAndMessaging::WM_SYSKEYDOWN
+        {
+            let capturing = UI.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.capture_slot)).is_some();
+            if capturing {
+                handle_capture_key(hwnd, message.message, message.wParam, message.lParam);
+                return true;
+            }
+        }
+        // 捕获态下也吞掉后续字符消息，避免发出“叮”声或写进输入框。
+        if UI.lock().ok().and_then(|g| g.as_ref().and_then(|s| s.capture_slot)).is_some()
+            && (message.message == windows::Win32::UI::WindowsAndMessaging::WM_CHAR
+                || message.message == windows::Win32::UI::WindowsAndMessaging::WM_SYSCHAR)
+        {
+            return true;
+        }
+        IsDialogMessageW(hwnd, message).as_bool()
+    }
+}
+
+unsafe fn begin_capture(hwnd: HWND, slot: i32) {
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            st.capture_slot = Some(slot);
+        }
+    }
+    let id = if slot == ID_CAPTURE_START { ID_KEY_START } else { ID_KEY_PAUSE };
+    if let Ok(c) = GetDlgItem(Some(hwnd), id) {
+        let _ = InvalidateRect(Some(c), None, false);
+    }
+    let _ = SetTimer(Some(hwnd), TIMER_ANIM, ANIM_FRAME_MS, None);
+}
+
+fn key_from_vk(vk: u32) -> Option<u32> {
+    // 只拦截纯修饰键，等待用户按下真正的按键。
+    if matches!(vk as u16, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0x5D | 0xA0..=0xA5 | 0x5F) {
+        return None;
+    }
+    Some(vk & 0xFF)
+}
+
+unsafe fn handle_capture_key(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) {
+    let vk = wparam.0 as u32;
+    let is_sys = msg == windows::Win32::UI::WindowsAndMessaging::WM_SYSKEYDOWN;
+    let scan = ((lparam.0 >> 16) & 0xFF) as u32;
+    let extended = ((lparam.0 >> 24) & 1) != 0;
+    let _ = scan;
+    let _ = extended;
+    if vk == VK_ESCAPE.0 as u32 {
+        if let Ok(mut g) = UI.lock() {
+            if let Some(st) = g.as_mut() {
+                st.capture_slot = None;
+            }
+        }
+        let _ = InvalidateRect(Some(hwnd), None, false);
+        return;
+    }
+    if is_sys && (vk == VK_RETURN.0 as u32 || vk == VK_TAB.0 as u32) {
+        return;
+    }
+    let Some(key) = key_from_vk(vk) else { return };
+    let mods = modifiers_now();
+    // 拒绝没有任何修饰键的普通字母/数字/方向/空格/回车等，避免单按 A 就把快捷键设成 A。
+    let is_edit_key = [
+        VK_SPACE.0 as u32, VK_RETURN.0 as u32, VK_TAB.0 as u32, VK_BACK.0 as u32,
+        VK_UP.0 as u32, VK_DOWN.0 as u32, VK_LEFT.0 as u32, VK_RIGHT.0 as u32,
+        VK_HOME.0 as u32, VK_END.0 as u32, VK_DELETE.0 as u32, VK_INSERT.0 as u32,
+    ]
+    .contains(&key);
+    let is_alnum = (0x30..=0x39).contains(&key) || (0x41..=0x5A).contains(&key);
+    if (is_edit_key || is_alnum) && mods == 0 {
+        return;
+    }
+    let mut accepted = false;
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            if let Some(slot) = st.capture_slot.take() {
+                if slot == ID_CAPTURE_START {
+                    st.draft.start_mods = mods;
+                    st.draft.start_key = key;
+                } else {
+                    st.draft.pause_mods = mods;
+                    st.draft.pause_key = key;
+                }
+                accepted = true;
+            }
+        }
+    }
+    if accepted {
+        refresh_hints(hwnd);
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+}
+
+fn modifiers_now() -> u32 {
+    unsafe {
+        let mut m = 0u32;
+        let down = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| -> bool {
+            (GetKeyState(vk.0 as i32) as u16 & 0x8000) != 0
+        };
+        if down(VK_CONTROL) { m |= MOD_CONTROL; }
+        if down(VK_MENU) { m |= MOD_ALT; }
+        if down(VK_SHIFT) { m |= MOD_SHIFT; }
+        if down(VK_LWIN) || down(VK_RWIN) { m |= MOD_WIN; }
+        m
+    }
+}
+
+unsafe fn run_animation_frame(hwnd: HWND) {
+    let mut need_more = false;
+    let mut dirty = false;
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            let mut any = false;
+            for (_id, (cur, target)) in st.toggle_anim.iter_mut() {
+                let c = *cur;
+                let t = *target;
+                if (c - t).abs() > 0.01 {
+                    *cur = c + (t - c) * 0.28;
+                    dirty = true;
+                    any = true;
+                } else if (c - t).abs() > 0.0001 {
+                    *cur = t;
+                    dirty = true;
+                }
+            }
+            need_more = any || st.capture_slot.is_some();
+        }
+    }
+    if dirty {
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+    if !need_more {
+        let _ = KillTimer(Some(hwnd), TIMER_ANIM);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1865,15 +2299,15 @@ mod tests {
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
                 );
                 ui::draw_button(hdc, RECT { left: 566, top: 114, right: 644, bottom: 146 }, "浏览…", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 196, right: 644, bottom: 224 }, draft.autostart, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 248, right: 644, bottom: 276 }, draft.trim_memory, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 196, right: 644, bottom: 224 }, draft.autostart, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 248, right: 644, bottom: 276 }, draft.trim_memory, false, false, false, ui::CARD, scale, 1.0);
                 ui::draw_button(hdc, RECT { left: 510, top: 300, right: 586, bottom: 328 }, "清理缓存", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 300, right: 644, bottom: 328 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 300, right: 644, bottom: 328 }, draft.auto_clean_cache, false, false, false, ui::CARD, scale, 1.0);
             }
             1 => {
-                render_combo_mock(&mut canvas, RECT { left: 292, top: 102, right: 396, bottom: 130 }, "PrtSc", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 292, top: 140, right: 396, bottom: 168 }, "PrtSc", res.font_body, true);
-                render_combo_mock(&mut canvas, RECT { left: 544, top: 338, right: 644, bottom: 366 }, "关闭", res.font_body, true);
+                ui::draw_button(hdc, RECT { left: 292, top: 102, right: 396, bottom: 130 }, "PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
+                ui::draw_button(hdc, RECT { left: 292, top: 140, right: 396, bottom: 168 }, "Shift + PrtSc", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
+                ui::draw_button(hdc, RECT { left: 536, top: 338, right: 612, bottom: 366 }, "关闭", res.font_btn, ButtonStyle::PillToggle { active: false }, false, false, false, false, ui::CARD, scale);
                 for (i, (label, bit)) in [("Ctrl", MOD_CONTROL), ("Alt", MOD_ALT), ("Shift", MOD_SHIFT), ("Win", MOD_WIN)].iter().enumerate() {
                     let x = 406 + i as i32 * 61;
                     ui::draw_button(hdc, RECT { left: x, top: 102, right: x + 55, bottom: 130 }, label, res.font_btn, ButtonStyle::PillToggle { active: draft.start_mods & bit != 0 }, false, false, false, false, ui::CARD, scale);
@@ -1900,16 +2334,16 @@ mod tests {
                 canvas.draw_text(res.font_body, "1920", RECT { left: 300, top: 139, right: 354, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                 canvas.draw_text(res.font_body, "1080", RECT { left: 396, top: 139, right: 450, bottom: 157 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                 canvas.draw_text(res.font_body, "20", RECT { left: 466, top: 211, right: 516, bottom: 229 }, ui::INK_DISABLED, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 170, right: 644, bottom: 198 }, draft.record_cursor, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 280, right: 644, bottom: 308 }, draft.record_system_audio, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 322, right: 644, bottom: 350 }, draft.record_microphone, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 170, right: 644, bottom: 198 }, draft.record_cursor, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 280, right: 644, bottom: 308 }, draft.record_system_audio, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 322, right: 644, bottom: 350 }, draft.record_microphone, false, false, false, ui::CARD, scale, 1.0);
             }
             _ => {
-                ui::draw_toggle(hdc, RECT { left: 598, top: 218, right: 644, bottom: 246 }, draft.show_border, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 266, right: 644, bottom: 294 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 218, right: 644, bottom: 246 }, draft.show_border, false, false, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 266, right: 644, bottom: 294 }, draft.record_border, false, !draft.show_border, false, ui::CARD, scale, 1.0);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 314, right: 644, bottom: 342 }, draft.record_control_bar, false, !draft.show_border, false, ui::CARD, scale, 1.0);
                 ui::draw_button(hdc, RECT { left: 526, top: 362, right: 586, bottom: 390 }, "试听", res.font_btn, ButtonStyle::Secondary, false, false, false, false, ui::CARD, scale);
-                ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale);
+                ui::draw_toggle(hdc, RECT { left: 598, top: 362, right: 644, bottom: 390 }, draft.sound_effects, false, false, false, ui::CARD, scale, 1.0);
             }
         }
 

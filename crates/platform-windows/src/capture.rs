@@ -731,7 +731,6 @@ struct FrameSinkInner {
     counters: FrameCounters,
     min_interval: i64,
     last_time: Option<i64>,
-    last_real_frame: Option<i64>,
     last_texture: Option<ID3D11Texture2D>,
 }
 
@@ -760,7 +759,6 @@ impl FrameSink {
                 counters: FrameCounters::default(),
                 min_interval,
                 last_time: None,
-                last_real_frame: None,
                 last_texture: None,
             }),
             closed: closed.clone(),
@@ -845,14 +843,12 @@ impl FrameSinkInner {
         let access: IDirect3DDxgiInterfaceAccess = surface.cast().map_err(fail("读取帧表面"))?;
         let texture: ID3D11Texture2D = unsafe { access.GetInterface() }.map_err(fail("读取帧纹理"))?;
         self.last_texture = Some(texture.clone());
-        if let Some(last) = self.last_time {
-            if time - last < self.min_interval * 9 / 10 {
-                return Ok(());
-            }
-        }
+        // 恒定帧率（CFR）：每帧严格对齐上一个槽位 + 1/fps，真实帧略早或略晚都贴合最近槽位，
+        // 绝不产出超过一个槽位的 PTS 空洞（此前静止 5 FPS 心跳会让播放器卡顿）。
         let time = match self.last_time {
-            Some(last) if time <= last => last + self.min_interval / 2,
-            _ => time,
+            Some(last) if time - last < self.min_interval / 2 => return Ok(()),
+            Some(last) => last + self.min_interval,
+            None => time,
         };
         if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
             self.counters.dropped += 1;
@@ -874,7 +870,6 @@ impl FrameSinkInner {
         }
         self.counters.frames += 1;
         self.last_time = Some(time);
-        self.last_real_frame = Some(time);
         Ok(())
     }
 
@@ -885,38 +880,28 @@ impl FrameSinkInner {
         let Some(last) = self.last_time else { return Ok(()) };
         let Some(texture) = self.last_texture.clone() else { return Ok(()) };
         let wall = qpc_to_100ns(qpc_now());
-        // 智能 VFR 节拍：画面超过 250ms 无真实变化时降为 5 FPS 保活心跳，大幅减少重复帧体积与编码负载。
-        const STATIC_AFTER: i64 = 2_500_000;
-        const STATIC_INTERVAL: i64 = 2_000_000;
-        let is_static = self
-            .last_real_frame
-            .map(|real| wall - real >= STATIC_AFTER)
-            .unwrap_or(false);
-        let interval = if is_static {
-            self.min_interval.max(STATIC_INTERVAL)
-        } else {
-            self.min_interval
-        };
-        if wall - last < interval {
+        let slot = self.min_interval;
+        // 恒定帧率补帧：真实画面迟到超过 1.5 个槽位说明漏了一帧，用上一帧盖住这个槽位。
+        if wall - last < slot + slot / 2 {
             return Ok(());
         }
-        let time = if wall - last > interval * 2 { wall } else { last + interval };
+        let time = last + slot;
         if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
             self.counters.dropped += 1;
             return Ok(());
         }
-        let slot = match self.source.acquire() {
+        let slot_buf = match self.source.acquire() {
             Ok(slot) => slot,
             Err(_) => {
                 self.counters.dropped += 1;
                 return Ok(());
             }
         };
-        if !self.source.copy_cached(slot.target())? {
-            self.source.copy_frame(slot.target(), &texture)?;
+        if !self.source.copy_cached(slot_buf.target())? {
+            self.source.copy_frame(slot_buf.target(), &texture)?;
         }
         self.in_flight.fetch_add(1, Ordering::Relaxed);
-        if self.sender.send(Msg::Video(Threaded(slot), time)).is_err() {
+        if self.sender.send(Msg::Video(Threaded(slot_buf), time)).is_err() {
             self.in_flight.fetch_sub(1, Ordering::Relaxed);
             self.counters.dropped += 1;
             return Ok(());

@@ -5,7 +5,7 @@
 **A lightweight, crisp Windows screen recorder.**  
 567.5 KB single file, unzip and run. Small MP4s, sharp text, ~39 MB RAM while recording, zero popups.
 
-[Live Site](https://sysyqy.github.io/recframe/) · [Download v0.4.0 (316 KB ZIP)](https://github.com/sysyqy/recframe/releases/download/v0.4.0/recframe-v0.4.0-windows-x64.zip) · [简体中文](README.zh-CN.md)
+[Live Site](https://sysyqy.github.io/recframe/) · [Download v0.4.5](https://github.com/sysyqy/recframe/releases/download/v0.4.5/recframe-v0.4.5-windows-x64.zip) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -21,7 +21,7 @@
 ## What it fixes
 
 - **Huge, blurry recordings** — Uses Quality VBR (`Q80`) + optional hardware HEVC and disables D3D11 driver auto-blur with full BT.709 color tags. 10 s of 1080p60 is `4.48 MB` (5 s HEVC is `2.19 MB`) with crisp small text.
-- **Heavy recorders eating RAM** — `567.5 KB` native Rust exe (`316 KB` zip), no WebView or extra runtime. Uses ~`39 MB` private RAM while recording and trims back to `0.2 MB` once stopped.
+- **Heavy recorders eating RAM** — `567.5 KB` native Rust exe, no WebView or extra runtime. Uses ~`39 MB` private RAM while recording and trims back to `0.2 MB` once stopped.
 - **Unclear state or ruined clips** — Pure rectangular 4-edge red border lights up immediately on `PrtSc`, turns amber on pause, and stays excluded from the saved MP4 by default.
 - **Annoying toasts & misclicks** — Left-clicking the tray opens Settings instead of accidentally recording. Start, pause, and save run silently with no system balloons or notification sounds.
 
@@ -33,16 +33,16 @@
 
 ## Comparison
 
-| Item | RecFrame v0.4.0 | Windows Built-in | WCap | OBS Studio |
+| Item | RecFrame v0.4.5 | Windows Built-in | WCap | OBS Studio | QQ Screen Recorder |
 | --- | --- | --- | --- | --- |
-| Size | **567.5 KB exe** | OS component | Minimal portable | 100+ MB install |
+| Size | **567.5 KB exe** | OS component | Minimal portable | 100+ MB install | Bundled with QQ, hundreds of MB |
 | Recording indicator | **4-edge red border + timer** | Floating bar | OS yellow border | None |
 | Small sharp video | **Default Q80 + HEVC** | Fixed policy | Supported | Manual tuning |
 | Disable driver blur | **Built-in** | Not exposed | Version-dependent | Supported |
 | Silent & no misclick | **No toasts · left-click opens settings** | System toasts | Basic hotkeys | Manual config |
 | Auto RAM release | **On by default (`→ 0.2 MB`)** | None | None | None |
 
-## Measured Numbers (v0.4.0)
+## Measured Numbers (v0.4.5)
 
 | 1080p Preset | Output | CPU (16T) | Private RAM | Handles | Post-stop WS |
 | --- | --- | --- | --- | --- | --- |
@@ -52,7 +52,7 @@
 
 ## Use it
 
-1. Download [recframe-v0.4.0-windows-x64.zip](https://github.com/sysyqy/recframe/releases/download/v0.4.0/recframe-v0.4.0-windows-x64.zip) (or browse [Releases & checksums](https://github.com/sysyqy/recframe/releases/tag/v0.4.0)), unzip, and run `recframe.exe`.
+1. Download [recframe-v0.4.5-windows-x64.zip](https://github.com/sysyqy/recframe/releases/download/v0.4.5/recframe-v0.4.5-windows-x64.zip) (or browse [Releases & checksums](https://github.com/sysyqy/recframe/releases/tag/v0.4.5)), unzip, and run `recframe.exe`.
 2. **`PrtSc`** starts or stops, **`Shift + PrtSc`** pauses or resumes.
 3. Left-click the tray icon for **Settings**; right-click for output folder (`C:\Recording`) or logs (`%LOCALAPPDATA%\RecFrame\logs\`).
 

@@ -72,8 +72,38 @@ pub fn key_name(key: u32) -> String {
         return (*name).to_string();
     }
     match key {
+        0x08 => "Backspace".to_string(),
+        0x09 => "Tab".to_string(),
         0x20 => "Space".to_string(),
+        0x21 => "PgUp".to_string(),
+        0x22 => "PgDn".to_string(),
+        0x23 => "End".to_string(),
+        0x24 => "Home".to_string(),
+        0x25 => "Left".to_string(),
+        0x26 => "Up".to_string(),
+        0x27 => "Right".to_string(),
+        0x28 => "Down".to_string(),
+        0x2E => "Delete".to_string(),
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(key).unwrap_or('?').to_string(),
+        0x60..=0x69 => format!("Num{}", key - 0x60),
+        0x6A => "Num*".to_string(),
+        0x6B => "Num+".to_string(),
+        0x6D => "Num-".to_string(),
+        0x6E => "Num.".to_string(),
+        0x6F => "Num/".to_string(),
+        0x70..=0x87 => format!("F{}", key - 0x6F),
+        0x90 => "NumLock".to_string(),
+        0xBA => ";".to_string(),
+        0xBB => "=".to_string(),
+        0xBC => ",".to_string(),
+        0xBD => "-".to_string(),
+        0xBE => ".".to_string(),
+        0xBF => "/".to_string(),
+        0xC0 => "`".to_string(),
+        0xDB => "[".to_string(),
+        0xDC => "\\".to_string(),
+        0xDD => "]".to_string(),
+        0xDE => "'".to_string(),
         _ => format!("键码 0x{key:02X}"),
     }
 }
@@ -343,9 +373,7 @@ impl Settings {
             BitrateMode::Auto => BitrateMode::Auto,
             BitrateMode::FixedMbps(mbps) => BitrateMode::FixedMbps(mbps.clamp(1, 200)),
         };
-        if !matches!(self.countdown_seconds, 0 | 3 | 5) {
-            self.countdown_seconds = 0;
-        }
+        self.countdown_seconds = self.countdown_seconds.min(60);
         self.start_stop = normalize_combo(self.start_stop);
         self.pause_resume = normalize_combo(self.pause_resume);
         if self.start_stop.key == 0 {
