@@ -36,5 +36,5 @@ Windows 10 2004 及以上、x64 是当前发布目标。macOS 和 Linux 只做�
 
 ## 授权
 
-GPL-3.0-only（见 `LICENSE`）。版权与商标说明见 `NOTICE`，第三方修改版不得使用 RECFrame 名称与图标。不复制 WCap 的代码或资源。
+Apache-2.0（见 `LICENSE`）。版权与商标说明见 `NOTICE`，第三方修改版不得使用 RECFrame 名称与图标。不复制 WCap 的代码或资源。
 

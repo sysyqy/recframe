@@ -37,6 +37,7 @@ fn main() {
     let res_path = out_dir.join("recframe.res");
     let status = Command::new(&rc_exe)
         .arg("/nologo")
+        .arg("/c65001")
         .arg("/I")
         .arg(&assets_dir)
         .arg("/fo")

@@ -1,6 +1,6 @@
 # RECFrame QY
 
-A screen recorder for Windows: one hotkey to start, one to stop, MP4 out. Single portable exe, no installer, no account, no ads.
+A light, fast, open-source screen recorder for Windows written in Rust: one hotkey to start, one to stop, a red frame shows exactly what is being recorded, and you get an MP4. Single portable exe, no installer, no account, no ads, low memory use, and the finished video can be copied to the clipboard as a file.
 
 [Website](https://sysyqy.github.io/recframe/) · [Releases](https://github.com/sysyqy/recframe/releases) · [简体中文](README.zh-CN.md)
 
@@ -9,7 +9,7 @@ A screen recorder for Windows: one hotkey to start, one to stop, MP4 out. Single
 - Press `PrtSc` to start recording, press it again to stop. `Pause` pauses and resumes.
 - Draws a red frame around the recorded area so you can see what is being captured. The frame is hidden from the saved video by default.
 - Records the whole monitor under the cursor by default; you can also pick a window or drag a region.
-- Saves `RECFrame QY_YYYYMMDD_HHMMSS.mp4` into your chosen folder, copies the file path to the clipboard and shows a Windows notification (both optional).
+- Saves `RECFrame QY_YYYYMMDD_HHMMSS.mp4` into your chosen folder, copies the finished video file itself to the clipboard and shows a Windows notification (both optional).
 - Logs each run to `%LOCALAPPDATA%\RECFrame\logs\RECFrame QY_YYYY-MM-DD.log`.
 
 ## Install and update
@@ -25,7 +25,7 @@ Platforms: Windows is the current target. macOS and Linux are planned, not shipp
 The settings window uses a grouped-card layout with four tabs: General, Hotkeys & Target, Picture & Sound, Viewfinder & Cues.
 
 - General: output folder, autostart, release idle memory after recording, clear temporary cache, copy the video path to the clipboard, save notification, install normal updates automatically, check for updates.
-- Hotkeys & Target: global hotkeys for start/stop and pause/resume with modifier keys, recording target (full screen, choose window or region, reuse last choice), countdown before start, hold-to-confirm stop key (off by default).
+- Hotkeys & Target: global hotkeys for start/stop and pause/resume with modifier keys, recording target (full screen, choose window or region, reuse last choice), countdown before start, hold-to-confirm stop key (press once, or hold 0.5 s to 2.0 s presets, or any 0.3 s to 2.0 s in 0.1 s steps).
 - Picture & Sound: FPS, resolution, custom limit, video codec, cursor, bitrate, system audio, microphone, microphone device, sound style.
 - Viewfinder & Cues: show border and timecode, burn border/timecode into the video, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, preview follows the choice).
 - Every single-choice setting uses one dropdown that applies immediately. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview.
@@ -64,4 +64,4 @@ Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
 ## License
 
-GPL-3.0-only, see `LICENSE` and `NOTICE`. "RECFrame", "RECFrame QY" and the logo belong to SYSYQY; see `NOTICE` for the trademark note.
+Apache-2.0, see `LICENSE` and `NOTICE`. "RECFrame", "RECFrame QY" and the logo are trademarks of SYSYQY; see `NOTICE` for the trademark note. Bundled font subsets are under the SIL Open Font License 1.1 (see `assets/fonts/`).

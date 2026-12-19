@@ -3,7 +3,7 @@ name = "recframe"
 version = "0.5.9"
 edition = "2021"
 publish = false
-license = "GPL-3.0-only"
+license = "Apache-2.0"
 description = "RECFrame 录屏：按一下热键开始和结束的轻量屏幕录制工具"
 
 [workspace]

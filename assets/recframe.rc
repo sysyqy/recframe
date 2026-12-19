@@ -17,13 +17,17 @@ BEGIN
     BLOCK "080404b0"
     BEGIN
       VALUE "CompanyName", "SYSYQY"
-      VALUE "FileDescription", "RECFrame QY Screen Recorder"
+      VALUE "FileDescription", "RECFrame QY — 轻快好省的开源录屏软件"
       VALUE "FileVersion", "0.5.9.0"
-      VALUE "InternalName", "recframe"
-      VALUE "LegalCopyright", "Copyright (C) 2026 SYSYQY. GPL-3.0-only"
+      VALUE "InternalName", "RECFrame"
+      VALUE "LegalCopyright", "Copyright (C) 2026 SYSYQY. Licensed under the Apache License, Version 2.0"
+      VALUE "LegalTrademarks", "RECFrame, RECFrame QY and the logo are trademarks of SYSYQY"
       VALUE "OriginalFilename", "RECFrame.exe"
       VALUE "ProductName", "RECFrame QY"
       VALUE "ProductVersion", "0.5.9.0"
+      VALUE "Comments", "轻·快·好·省：红框提示、MP4 输出、剪贴板复制视频文件、低内存、免安装单文件。Rust 开源录屏软件。官网 https://sysyqy.github.io/recframe/"
+      VALUE "Subject", "Windows 屏幕录制与录屏工具"
+      VALUE "Keywords", "RECFrame;RECFrame QY;录屏;屏幕录制;开源录屏;Rust;红框;MP4;剪贴板;低内存;免安装;screen recorder"
     END
   END
   BLOCK "VarFileInfo"
@@ -31,4 +35,3 @@ BEGIN
     VALUE "Translation", 0x0804, 1200
   END
 END
-

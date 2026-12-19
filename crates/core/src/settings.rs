@@ -399,10 +399,29 @@ impl CameraCorner {
     }
 }
 
-/// 停止键长按阈值：0 表示按一下开、按一下关。
+/// 停止键防误触阈值：0 表示按一下开、按一下关；非 0 表示要按住这么多毫秒才会停止录制。
 pub const HOLD_STOP_NONE: u32 = 0;
 pub const HOLD_STOP_DEFAULT_MS: u32 = 800;
-pub const HOLD_STOP_CHOICES: &[u32] = &[0, 500, 800, 1200];
+/// 长按阈值允许范围与自定义步进（毫秒）。任意 300–2000 之间、按 100 毫秒对齐的值都可保存、读取并用于热键。
+pub const HOLD_STOP_MIN_MS: u32 = 300;
+pub const HOLD_STOP_MAX_MS: u32 = 2000;
+pub const HOLD_STOP_STEP_MS: u32 = 100;
+/// 下拉里预设的长按档位：按一下 / 0.5 / 0.8 / 1.0 / 1.2 / 1.5 / 2.0 秒。预设之外的合法值走“自定义”。
+pub const HOLD_STOP_CHOICES: &[u32] = &[0, 500, 800, 1000, 1200, 1500, 2000];
+
+/// 把长按阈值换成面向用户的短文案：0 -> “按一下”，800 -> “0.8 秒”，1000 -> “1.0 秒”。
+pub fn hold_stop_label(ms: u32) -> String {
+    if ms == 0 {
+        return "按一下".to_string();
+    }
+    let rounded_tenths = (ms + 50) / 100;
+    format!("{}.{} 秒", rounded_tenths / 10, rounded_tenths % 10)
+}
+
+/// 该毫秒值是否正好是下拉里的预设档位（不在预设里则界面显示“自定义”输入）。
+pub fn hold_stop_is_preset(ms: u32) -> bool {
+    HOLD_STOP_CHOICES.contains(&ms)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetMode {
@@ -591,7 +610,8 @@ impl Settings {
             self.camera_device.clear();
         }
         if self.hold_stop_ms != 0 {
-            self.hold_stop_ms = self.hold_stop_ms.clamp(300, 2000);
+            let clamped = self.hold_stop_ms.clamp(HOLD_STOP_MIN_MS, HOLD_STOP_MAX_MS);
+            self.hold_stop_ms = (clamped + HOLD_STOP_STEP_MS / 2) / HOLD_STOP_STEP_MS * HOLD_STOP_STEP_MS;
         }
         self.camera_scale = ((self.camera_scale.clamp(50, 200) + 2) / 5 * 5).min(200);
     }
@@ -971,6 +991,29 @@ mod extra_tests {
         s.camera_scale = 10;
         s.normalize();
         assert_eq!(s.camera_scale, 50);
+    }
+
+    #[test]
+    fn hold_stop_accepts_any_tenth_second_value() {
+        assert_eq!(HOLD_STOP_CHOICES, &[0, 500, 800, 1000, 1200, 1500, 2000]);
+        let mut s = Settings::default();
+        assert_eq!(s.hold_stop_ms, HOLD_STOP_NONE);
+        for (input, expected) in [(0u32, 0u32), (1, 300), (300, 300), (640, 600), (650, 700), (860, 900), (1790, 1800), (2000, 2000), (5000, 2000)] {
+            s.hold_stop_ms = input;
+            s.normalize();
+            assert_eq!(s.hold_stop_ms, expected, "input {input}");
+        }
+        // 任意十分之一秒档位都能原样往返，不被当成非法值重置。
+        s.hold_stop_ms = 900;
+        assert_eq!(Settings::parse(&s.serialize()).hold_stop_ms, 900);
+        assert!(!hold_stop_is_preset(900));
+        assert!(hold_stop_is_preset(1000));
+        assert_eq!(hold_stop_label(0), "按一下");
+        assert_eq!(hold_stop_label(500), "0.5 秒");
+        assert_eq!(hold_stop_label(800), "0.8 秒");
+        assert_eq!(hold_stop_label(1000), "1.0 秒");
+        assert_eq!(hold_stop_label(1500), "1.5 秒");
+        assert_eq!(hold_stop_label(2000), "2.0 秒");
     }
 }
 

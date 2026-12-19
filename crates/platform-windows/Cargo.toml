@@ -3,7 +3,7 @@ name = "recframe-platform-windows"
 version = "0.5.9"
 edition = "2021"
 publish = false
-license = "GPL-3.0-only"
+license = "Apache-2.0"
 description = "RECFrame 的 Windows 平台实现：采集、编码、音频、热键和托盘"
 
 [dependencies]
