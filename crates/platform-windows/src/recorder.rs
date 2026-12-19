@@ -216,6 +216,11 @@ impl Recorder {
         self.target_rect
     }
 
+    /// 采集线程已经收到多少帧，用来等首帧真正到达后再重播展开动画。
+    pub fn captured_frames(&self) -> u64 {
+        self.sink.as_ref().map(|sink| sink.counters().frames).unwrap_or(0)
+    }
+
     pub fn target_title(&self) -> &str {
         &self.target_title
     }

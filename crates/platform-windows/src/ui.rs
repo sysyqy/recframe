@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
     GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
+    BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP,
     DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS,
     SRCCOPY, TRANSPARENT,
@@ -169,11 +169,9 @@ fn font_faces() -> (&'static str, &'static str) {
         let windir = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
         let fonts = windir.join("Fonts");
         let has = |names: &[&str]| names.iter().any(|name| fonts.join(name).is_file());
-        let sans = if has(&["NotoSansSC-VF.ttf", "NotoSansSC-Regular.ttf", "NotoSansSC.ttf", "Noto Sans SC (TrueType).otf"]) {
-            "Noto Sans SC"
-        } else {
-            "Microsoft YaHei UI"
-        };
+        // GDI 对可变字体（NotoSansSC-VF）只会做灰度抗锯齿，笔画和粗体容易糊成一团；
+        // 系统自带的微软雅黑 UI 有 ClearType 专属微调，原生设置页统一用它。
+        let sans = "Microsoft YaHei UI";
         let mono = if has(&["CascadiaMono.ttf", "CascadiaCode.ttf"]) { "Cascadia Mono" } else { "Consolas" };
         (sans, mono)
     })
@@ -196,7 +194,7 @@ pub fn make_font(dpi: i32, px: f32, weight: i32, mono: bool) -> HFONT {
             DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS,
-            ANTIALIASED_QUALITY,
+            CLEARTYPE_QUALITY,
             0,
             PCWSTR(face.as_ptr()),
         )
@@ -916,6 +914,7 @@ pub enum ButtonStyle {
     Secondary,
     PillToggle { active: bool },
     NavItem { active: bool, glyph: GlyphKind },
+    Ghost,
 }
 
 pub fn draw_button(
@@ -1061,6 +1060,21 @@ pub fn draw_button(
                 RECT { left: (38.0 * s) as i32, top: 0, right: w - (8.0 * s) as i32, bottom: h },
                 if active { INK } else { INK_MUTED },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+        }
+        ButtonStyle::Ghost => {
+            let bg = if pressed { HOVER } else if hovered { CARD_ALT } else { parent_bg };
+            canvas.surface.fill_round_rect(0.0, 0.0, w as f32, h as f32, 7.0 * s, bg, 1.0);
+            if focused && !disabled {
+                canvas.surface.stroke_round_rect(1.0, 1.0, w as f32 - 2.0, h as f32 - 2.0, 7.0 * s, 1.2 * s, ACCENT, 0.8);
+            }
+            canvas.flush_pixels();
+            canvas.draw_text(
+                font,
+                text,
+                RECT { left: 0, top: 0, right: w, bottom: h },
+                if disabled { INK_DISABLED } else if hovered { INK } else { INK_SUB },
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             );
         }
     }

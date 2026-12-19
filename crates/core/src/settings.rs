@@ -650,7 +650,7 @@ impl Settings {
         out.push_str(&format!("trim_memory={}\n", self.trim_memory));
         out.push_str(&format!("auto_clean_cache={}\n", self.auto_clean_cache));
         out.push_str(&format!("autostart={}\n", self.autostart));
-        out.push_str(&format!("copy_path={}\n", self.copy_path));
+        out.push_str(&format!("copy_video={}\n", self.copy_path));
         out.push_str(&format!("notify_saved={}\n", self.notify_saved));
         out.push_str(&format!("hold_stop_ms={}\n", self.hold_stop_ms));
         out.push_str(&format!("border_width={}\n", self.border_width.key()));
@@ -775,7 +775,7 @@ impl Settings {
                 "trim_memory" => settings.trim_memory = parse_bool(value, settings.trim_memory),
                 "auto_clean_cache" => settings.auto_clean_cache = parse_bool(value, settings.auto_clean_cache),
                 "autostart" => settings.autostart = parse_bool(value, settings.autostart),
-                "copy_path" => settings.copy_path = parse_bool(value, settings.copy_path),
+                "copy_video" | "copy_path" => settings.copy_path = parse_bool(value, settings.copy_path),
                 "notify_saved" => settings.notify_saved = parse_bool(value, settings.notify_saved),
                 "hold_stop_ms" => {
                     if let Ok(ms) = value.parse::<u32>() {

@@ -1,17 +1,39 @@
 (() => {
   const root = document.documentElement;
+  let lang = "zh";
+  const TITLE_ZH = document.title;
+  const TEXT_EN = window.RECFRAME_TEXT_EN || {};
+  const textOriginals = new WeakMap();
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
 
   // ---------- 提示音：浏览器内实时合成，不加载音频文件 ----------
   let soundOn = true;
   let audioCtx = null;
+  let audioUnlocked = false;
   function ensureAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     if (!audioCtx) audioCtx = new AC();
-    if (audioCtx.state === "suspended") audioCtx.resume();
     return audioCtx;
+  }
+  // 浏览器要求用户手势后才能出声；在页面任意第一次点击/按键时先解锁。
+  function unlockAudioOnce() {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    const ctx = ensureAudio();
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+  }
+  ["pointerdown", "keydown", "touchstart"].forEach((ev) => {
+    document.addEventListener(ev, unlockAudioOnce, { passive: true });
+  });
+  function flashSoundBtn() {
+    const btn = $("#demo-sound-btn");
+    if (!btn) return;
+    btn.classList.remove("is-ringing");
+    void btn.offsetWidth;
+    btn.classList.add("is-ringing");
+    setTimeout(() => btn.classList.remove("is-ringing"), 420);
   }
   // 与应用内 sound.rs 相同的音高关系。[第一声, 第二声, 间隔, 时长]
   const CUE_NOTES = {
@@ -58,9 +80,17 @@
     if (!ctx) return;
     const table = CUE_NOTES[style] || CUE_NOTES.soft;
     const notes = table[kind] || table.start;
-    const t0 = ctx.currentTime + 0.02;
-    bell(ctx, notes[0], t0, notes[3], 0.2);
-    bell(ctx, notes[1], t0 + notes[2], notes[3], 0.17);
+    const schedule = () => {
+      const t0 = ctx.currentTime + 0.015;
+      bell(ctx, notes[0], t0, notes[3], 0.34);
+      bell(ctx, notes[1], t0 + notes[2], notes[3], 0.28);
+      flashSoundBtn();
+    };
+    if (ctx.state === "suspended") {
+      ctx.resume().then(schedule).catch(() => {});
+    } else {
+      schedule();
+    }
   }
 
   // ---------- 主题：自动 / 浅色 / 深色 ----------
@@ -83,8 +113,9 @@
     mode = next;
     const actual = effective(next);
     root.setAttribute("data-theme", actual);
-    if (themeLabel) themeLabel.textContent = labels[next];
-    if (themeBtn) themeBtn.title = next === "auto" ? "跟随系统" : labels[next];
+    const words = lang === "en" ? { auto: "Auto", light: "Light", dark: "Dark" } : labels;
+    if (themeLabel) themeLabel.textContent = words[next];
+    if (themeBtn) themeBtn.title = next === "auto" ? (lang === "en" ? "Follow system" : "跟随系统") : words[next];
     const meta = $('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", actual === "dark" ? "#111316" : "#f4f2ec");
     if (!persist) return;
@@ -124,8 +155,40 @@
   let demoState = "recording";
   let demoSecs = 8;
   const pad = (n) => String(n).padStart(2, "0");
-  let lang = "zh";
   const L = (zh, en) => (lang === "en" ? en : zh);
+  function applyStaticText() {
+    if (!document.body) return;
+    const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA"]);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p || skipTags.has(p.tagName)) return NodeFilter.FILTER_REJECT;
+        if (p.closest("[data-i18n],[data-i18n-html],#feature-mock")) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((node) => {
+      if (!textOriginals.has(node)) textOriginals.set(node, node.nodeValue);
+      const orig = textOriginals.get(node);
+      const key = orig.trim();
+      if (!key) return;
+      if (lang === "en") {
+        const val = TEXT_EN[key];
+        if (val) {
+          const lead = orig.match(/^\s*/)[0];
+          const tail = orig.match(/\s*$/)[0];
+          node.nodeValue = lead + val + tail;
+        }
+      } else {
+        node.nodeValue = orig;
+      }
+    });
+    document.title = lang === "en"
+      ? "RECFrame QY · A light, fast, good screen recorder"
+      : TITLE_ZH;
+  }
   const saveLang = (next) => {
     lang = next;
     root.lang = next === "en" ? "en" : "zh-CN";
@@ -144,6 +207,8 @@
       const v = dict[el.dataset.i18nHtml];
       if (typeof v === "string") el.innerHTML = v;
     });
+    applyStaticText();
+    if (typeof applyTheme === "function" && typeof mode === "string") applyTheme(mode, false);
     try { localStorage.setItem("recframe-lang", next); } catch (e) {}
   };
 
@@ -353,7 +418,7 @@
     quality: {
       index: "02 / 05",
       title: "Sensible defaults, still yours to tune",
-      desc: "1080p, 60 fps, H.264 and smart quality by default. Switch to HEVC, 4K, 8K, higher frame rates or a fixed bitrate; the limit follows your display and encoder.",
+      desc: "1080p, H.264 and smart quality by default. Switch to HEVC, 4K, 8K, higher frame rates or a fixed bitrate; the limit follows your display and encoder.",
       link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
       actions: [{ label: "Reset defaults", act: "qualityReset" }],
     },
@@ -386,7 +451,8 @@
     "开始": "Start", "暂停": "Pause", "结束": "Stop", "红框": "Frame", "时间码": "Timer", "录入成片": "Burn in",
     "红框和时间码都关了，只剩计时在后台走。": "Frame and timer are both off; the timer still runs in the background.",
     "红框和时间码会写进视频；采集就绪的一刻重播展开动画，开头录得到。": "Frame and timer are burned into the video; the unfold animation replays once capture is ready.",
-    "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生": "Native",
+    "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生": "Native", "跟随屏幕": "Display rate",
+    "保持当前占用": "Holding current usage", "已暂停": "Paused", "停在托盘，不占着内存": "Parked in the tray", "停在托盘，不占着内存": "Parked in the tray",
     "智能画质": "Smart", "固定码率": "Fixed", "当前组合": "Current setup",
     "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
     "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
@@ -411,10 +477,11 @@
     nodes.forEach((node) => {
       const raw = node.nodeValue;
       const key = raw.trim();
-      if (MOCK_EN[key]) {
+      const val = MOCK_EN[key] || TEXT_EN[key];
+      if (val) {
         const lead = raw.match(/^\s*/)[0];
         const tail = raw.match(/\s*$/)[0];
-        node.nodeValue = lead + MOCK_EN[key] + tail;
+        node.nodeValue = lead + val + tail;
       }
     });
   }
@@ -535,9 +602,9 @@
         screen.classList.toggle("no-border", !hasBorder);
         screen.classList.toggle("no-bar", !hasBar);
         screen.classList.toggle("is-burn", burn);
-        if (!hasBorder && !hasBar) note.textContent = "红框和时间码都关了，只剩计时在后台走。";
-        else if (burn) note.textContent = "红框和时间码会写进视频；采集就绪的一刻重播展开动画，开头录得到。";
-        else note.textContent = "点「开始」看红框展开；红框和时间码只显示，不写进成片。";
+        if (!hasBorder && !hasBar) note.textContent = L("红框和时间码都关了，只剩计时在后台走。", "Frame and timer are both off; the timer still runs in the background.");
+        else if (burn) note.textContent = L("红框和时间码会写进视频；采集首帧到达后重播展开动画，开头录得到。", "Frame and timer are burned into the video; the unfold animation replays once the first captured frames arrive.");
+        else note.textContent = L("点「开始」看红框展开；红框和时间码只显示，不写进成片。", "Press Start to unfold the red frame. Frame and timer are display-only unless burned in.");
       };
       $$(".opt-chip", stage).forEach((chip) => chip.addEventListener("click", () => {
         chip.classList.toggle("is-on");
@@ -703,7 +770,7 @@
         if (holdMs === 0) { succeed(); return; }
         pressing = true;
         startedAt = performance.now();
-        holdLabel.textContent = "继续按住…";
+        holdLabel.textContent = L("继续按住…", "Keep holding…");
         holdBtn.setPointerCapture(e.pointerId);
         raf = requestAnimationFrame(step);
       });
@@ -732,7 +799,7 @@
         checkedAuto = !checkedAuto;
         sw.classList.toggle("is-on", checkedAuto);
         sw.setAttribute("aria-pressed", checkedAuto ? "true" : "false");
-        autoText.textContent = checkedAuto ? "自动安装，也可以关掉" : "只提示，不自动装";
+        autoText.textContent = checkedAuto ? L("自动安装，也可以关掉", "Auto-install, can be turned off") : L("只提示，不自动装", "Notify only, no auto-install");
       });
       let checkTimer = 0;
       mockHooks.updateCheck = () => {
@@ -742,7 +809,7 @@
         checkTimer = setTimeout(() => {
           checkBox.classList.remove("is-busy");
           checkBox.classList.add("is-ok");
-          checkText.textContent = L("已是最新版本 v0.5.5（演示，不联网）", "Up to date — v0.5.7 (demo, offline)");
+          checkText.textContent = L("已是最新版本 v0.5.8（演示，不联网）", "Up to date — v0.5.8 (demo, offline)");
         }, 750);
       };
       cleanups.push(() => clearTimeout(checkTimer));

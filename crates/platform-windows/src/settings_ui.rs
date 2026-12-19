@@ -9,9 +9,10 @@ use recframe_core::settings::{
     MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES,
 };
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, SetBkColor, SetTextColor, SetWindowRgn, UpdateWindow,
+    BeginPaint, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, RedrawWindow, ScreenToClient, SetBkColor, SetTextColor, SetWindowRgn, UpdateWindow,
+    RDW_INVALIDATE, RDW_ALLCHILDREN, RDW_UPDATENOW,
     DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, HBRUSH, HDC, HFONT, HGDIOBJ, PAINTSTRUCT,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
@@ -25,9 +26,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_UP, VK_LWIN, VK_RWIN,
 };
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
+    FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
     FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetClientRect, GetDlgItem, GetSystemMetrics,
     GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, KillTimer, LoadCursorW, MessageBoxW, RegisterClassExW,
@@ -36,9 +38,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EN_CHANGE, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, IDC_ARROW, IDC_HAND, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MSG,
     SM_CXICON, SM_CXSMICON, SWP_NOZORDER, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
     CBS_HASSTRINGS, CBS_OWNERDRAWFIXED, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_PAINT,
-    WM_KEYDOWN, WM_SETCURSOR, WM_SETFONT, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCHITTEST, WM_PAINT,
+    WM_KEYDOWN, WM_SETCURSOR, WM_SETFONT, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_POPUP, WS_CHILD, WS_MINIMIZEBOX,
+    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL, HTCLIENT, HTCAPTION,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_NOREDRAW, SWP_HIDEWINDOW, SWP_SHOWWINDOW,
 };
 
 use crate::audio;
@@ -108,6 +111,8 @@ const ID_COPY_PATH: i32 = 1605;
 const ID_NOTIFY_SAVED: i32 = 1606;
 const ID_AUTO_UPDATE: i32 = 1607;
 const ID_CHECK_UPDATE: i32 = 1608;
+const ID_IMPORT_CONFIG: i32 = 1609;
+const ID_CLOSE_WINDOW: i32 = 1610;
 
 #[derive(Clone)]
 struct DraftState {
@@ -305,11 +310,12 @@ pub fn open(owner: HWND, current: &Settings) {
         };
         let _ = RegisterClassExW(&wc);
 
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-        let title = wide("设置");
+        // 无原生标题栏：顶部 46 像素由自绘页面标题和右上角关闭按钮接管，拖动走 WM_NCHITTEST。
+        let style = WS_POPUP | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+        let title = wide("RECFrame");
         let work = ui::monitor_work_rect_under_cursor();
         // WS_EX_COMPOSITED 把父窗口和所有子控件合成一次再上屏，切页或后台刷新时不再一层层闪。
-        let ex_style = WINDOW_EX_STYLE(0x0200_0000);
+        let ex_style = WINDOW_EX_STYLE(0x0200_0000 | 0x00040000); // WS_EX_COMPOSITED | WS_EX_APPWINDOW
         let hwnd = match CreateWindowExW(
             ex_style,
             PCWSTR(class.as_ptr()),
@@ -480,6 +486,9 @@ pub fn open(owner: HWND, current: &Settings) {
         add("BUTTON", "", owner_btn, 500, 416, 144, 28, ID_BORDER_WIDTH, res.font_btn);
         add("BUTTON", "", owner_btn, 470, 464, 174, 28, ID_SOUND_STYLE, res.font_btn);
 
+        // 无边框窗口自己画关闭按钮，底栏左侧放导入配置。
+        add("BUTTON", "", owner_btn, 632, 16, 30, 28, ID_CLOSE_WINDOW, res.font_btn);
+        add("BUTTON", "导入配置", owner_btn, 192, 516, 88, 32, ID_IMPORT_CONFIG, res.font_btn);
         // 底栏按钮
         add("BUTTON", "取消", owner_btn, 476, 516, 88, 32, 2, res.font_btn);
         add("BUTTON", "保存", owner_btn, 576, 516, 88, 32, 1, res.font_btn);
@@ -513,7 +522,7 @@ pub fn open(owner: HWND, current: &Settings) {
             ID_RECORD_CURSOR, ID_SOUND_SYSTEM, ID_MIC,
             ID_SHOW_BORDER, ID_RECORD_BORDER, ID_RECORD_BAR, ID_SOUND_EFFECTS, ID_CHECK_UPDATE,
             ID_HOLD_STOP, ID_COPY_PATH, ID_NOTIFY_SAVED, ID_AUTO_UPDATE, ID_BORDER_WIDTH, ID_SOUND_STYLE,
-            1, 2,
+            ID_IMPORT_CONFIG, ID_CLOSE_WINDOW, 1, 2,
         ];
 
         let draft = DraftState::from_settings(current);
@@ -658,30 +667,19 @@ fn switch_page(hwnd: HWND, new_page: usize) {
         return;
     }
     unsafe {
-        // 先把所有分页控件藏起来，整窗只画一次背景，再显示新页控件；
-        // 不再在显示控件之后二次重绘父窗口，避免切换分页时整排按钮闪一下。
+        // 所有子控件一起换可见性，禁用逐控件重绘，最后整窗一次性刷新，
+        // 切页和后台状态下不会出现按钮一个个闪现。
         let groups = UI
             .lock()
             .ok()
             .and_then(|g| g.as_ref().map(|s| s.page_controls.clone()))
             .unwrap_or_default();
-        for ids in &groups {
-            for &id in ids {
-                if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-                    let _ = ShowWindow(ctrl, SW_HIDE);
-                }
-            }
-        }
-        let _ = InvalidateRect(Some(hwnd), None, false);
-        let _ = UpdateWindow(hwnd);
+        let base = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
         for (p, ids) in groups.iter().enumerate() {
-            if p != new_page {
-                continue;
-            }
+            let flags = if p == new_page { base | SWP_SHOWWINDOW } else { base | SWP_HIDEWINDOW };
             for &id in ids {
                 if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-                    let _ = ShowWindow(ctrl, SW_SHOW);
-                    let _ = InvalidateRect(Some(ctrl), None, false);
+                    let _ = SetWindowPos(ctrl, None, 0, 0, 0, 0, flags);
                 }
             }
         }
@@ -692,11 +690,7 @@ fn switch_page(hwnd: HWND, new_page: usize) {
             }
         }
         refresh_hints_without_paint(hwnd);
-        for id in [ID_NAV_GENERAL, ID_NAV_HOTKEY, ID_NAV_MEDIA, ID_NAV_OVERLAY] {
-            if let Ok(ctrl) = GetDlgItem(Some(hwnd), id) {
-                let _ = InvalidateRect(Some(ctrl), None, false);
-            }
-        }
+        let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     }
 }
 
@@ -1074,7 +1068,7 @@ fn paint_settings_surface(
             );
             canvas.draw_text(
                 res.font_body,
-                "录完把文件路径复制到剪贴板",
+                "录完把视频复制到剪贴板",
                 RECT { left: si(210), top: si(350), right: si(580), bottom: si(382) },
                 ui::INK,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
@@ -1569,6 +1563,36 @@ fn draw_owner_control(dis: &DRAWITEMSTRUCT, st: &UiState) {
                 st.scale,
             );
         }
+        ID_IMPORT_CONFIG => {
+            ui::draw_button(
+                dis.hDC,
+                dis.rcItem,
+                "导入配置",
+                st.res.font_btn,
+                ButtonStyle::Secondary,
+                hovered,
+                pressed,
+                disabled,
+                focused,
+                ui::CANVAS,
+                st.scale,
+            );
+        }
+        ID_CLOSE_WINDOW => {
+            ui::draw_button(
+                dis.hDC,
+                dis.rcItem,
+                "×",
+                st.res.font_btn,
+                ButtonStyle::Ghost,
+                hovered,
+                pressed,
+                disabled,
+                focused,
+                ui::CANVAS,
+                st.scale,
+            );
+        }
         ID_START_CTRL | ID_START_ALT | ID_START_SHIFT | ID_START_WIN => {
             let (label, bit) = match id {
                 ID_START_CTRL => ("Ctrl", MOD_CONTROL),
@@ -1959,6 +1983,58 @@ unsafe fn browse(hwnd: HWND) {
     }
 }
 
+unsafe fn import_config(hwnd: HWND) {
+    let result: windows::core::Result<IFileOpenDialog> =
+        CoCreateInstance(&FileOpenDialog, None::<&windows::core::IUnknown>, CLSCTX_ALL);
+    let Ok(dialog) = result else { return };
+    if let Ok(options) = dialog.GetOptions() {
+        let _ = dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    }
+    let filter_name = wide("RECFrame 配置 (*.ini)");
+    let filter_spec = wide("*.ini");
+    let filters = [COMDLG_FILTERSPEC {
+        pszName: PCWSTR(filter_name.as_ptr()),
+        pszSpec: PCWSTR(filter_spec.as_ptr()),
+    }];
+    let _ = dialog.SetFileTypes(&filters);
+    if dialog.Show(Some(hwnd)).is_err() {
+        return;
+    }
+    let Ok(item) = dialog.GetResult() else { return };
+    let item: IShellItem = item;
+    let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) else { return };
+    if name.0.is_null() {
+        return;
+    }
+    let path = name.to_string().unwrap_or_default();
+    CoTaskMemFree(Some(name.0 as *const c_void));
+    if path.is_empty() {
+        return;
+    }
+    let path = std::path::PathBuf::from(path);
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let looks_valid = text.lines().any(|line| {
+        let key = line.split('=').next().unwrap_or("").trim();
+        matches!(key, "output_dir" | "fps" | "resolution" | "codec" | "copy_video" | "copy_path")
+    });
+    if !looks_valid {
+        show_info(hwnd, "导入配置", "这个文件不是 RECFrame 的 ini 配置，没有改动当前设置。");
+        return;
+    }
+    let imported = Settings::load_from(&path);
+    if let Ok(mut guard) = UI.lock() {
+        if let Some(st) = guard.as_mut() {
+            st.draft = DraftState::from_settings(&imported);
+        }
+    }
+    populate(hwnd, &imported);
+    sync_enabled(hwnd);
+    refresh_hints(hwnd);
+    let _ = InvalidateRect(Some(hwnd), None, false);
+    let _ = UpdateWindow(hwnd);
+    show_info(hwnd, "导入配置", "配置已读入，点「保存」后生效。");
+}
+
 unsafe fn close(hwnd: HWND) {
     let _ = DestroyWindow(hwnd);
 }
@@ -2169,6 +2245,17 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 return LRESULT(0);
             }
         }
+        WM_NCHITTEST => {
+            let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+            let mut pt = POINT { x, y };
+            let _ = ScreenToClient(hwnd, &mut pt);
+            let scale = ui::dpi_for_window(hwnd) as f32 / 96.0;
+            if pt.y >= 0 && pt.y < (46.0 * scale) as i32 {
+                return LRESULT(HTCAPTION as isize);
+            }
+            return LRESULT(HTCLIENT as isize);
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as i32;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
@@ -2179,6 +2266,14 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 }
                 2 => {
                     confirm_close(hwnd);
+                    return LRESULT(0);
+                }
+                ID_CLOSE_WINDOW => {
+                    confirm_close(hwnd);
+                    return LRESULT(0);
+                }
+                ID_IMPORT_CONFIG => {
+                    import_config(hwnd);
                     return LRESULT(0);
                 }
                 ID_BRAND => {
@@ -2638,6 +2733,32 @@ mod tests {
                 scale,
             );
         }
+        ui::draw_button(
+            hdc,
+            RECT { left: 192, top: 516, right: 280, bottom: 548 },
+            "导入配置",
+            res.font_btn,
+            ButtonStyle::Secondary,
+            false,
+            false,
+            false,
+            false,
+            ui::CANVAS,
+            scale,
+        );
+        ui::draw_button(
+            hdc,
+            RECT { left: 632, top: 16, right: 662, bottom: 44 },
+            "×",
+            res.font_btn,
+            ButtonStyle::Ghost,
+            false,
+            false,
+            false,
+            false,
+            ui::CANVAS,
+            scale,
+        );
         ui::draw_button(
             hdc,
             RECT { left: 476, top: 516, right: 564, bottom: 548 },

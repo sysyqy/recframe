@@ -2978,3 +2978,13 @@ html, body {
   .feature-copy h3, .feature-copy p { height: auto; min-height: 0; overflow: visible; }
   .thanks-list li { grid-template-columns: 1fr; gap: 2px; padding: 12px 2px; }
 }
+
+/* ============================================================
+   v0.5.8 官网：提示音视觉反馈、首屏预览略放大
+   ============================================================ */
+.tool-sound { transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.2s ease; }
+.tool-sound.is-ringing { transform: scale(0.95); box-shadow: 0 0 0 3px var(--accent-soft); }
+@media (min-width: 981px) {
+  .hero-inner { grid-template-columns: minmax(0, 40%) minmax(0, 56%); gap: 4%; }
+  .hero-demo { max-width: 680px; }
+}
