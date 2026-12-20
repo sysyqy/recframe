@@ -2037,6 +2037,26 @@ unsafe fn refresh_dirty(hwnd: HWND) {
     }
 }
 
+unsafe fn invalidate_anim(hwnd: HWND, st: &UiState) {
+    let save = save_rect(st.logical_h);
+    let brand = brand_rect();
+    let sr = RECT {
+        left: save.x - 2,
+        top: save.y - 8,
+        right: save.right() + 2,
+        bottom: save.bottom() + 4,
+    };
+    let br = RECT {
+        left: brand.x - 2,
+        top: brand.y - 2,
+        right: brand.right() + 2,
+        bottom: brand.bottom() + 2,
+    };
+    let _ = InvalidateRect(Some(hwnd), Some(&sr as *const RECT), false);
+    let _ = InvalidateRect(Some(hwnd), Some(&br as *const RECT), false);
+    let _ = UpdateWindow(hwnd);
+}
+
 unsafe fn anim_step(hwnd: HWND) {
     let mut settled = true;
     if let Ok(mut g) = UI.lock() {
@@ -2055,11 +2075,12 @@ unsafe fn anim_step(hwnd: HWND) {
             } else {
                 st.egg_anim = 0.0;
             }
+            if !settled {
+                invalidate_anim(hwnd, st);
+            }
         }
     }
-    if !settled {
-        invalidate(hwnd);
-    } else {
+    if settled {
         let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
     }
 }
