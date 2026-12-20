@@ -8,7 +8,7 @@ use recframe_core::settings::{
     BitrateMode, FpsMode, KeyCombo, ResolutionMode, Settings, TargetMode, VideoCodec, BITRATE_CHOICES, BorderWidth,
     FPS_CHOICES, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RESOLUTION_CHOICES, SoundStyle,
 };
-use windows::core::PCWSTR;
+use windows::core::{BOOL, PCWSTR};
 
 #[link(name = "user32")]
 extern "system" {
@@ -37,14 +37,15 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetClientRect, GetDlgItem, GetSystemMetrics, GetWindowTextLengthW,
     GetWindowTextW, IsDialogMessageW, LoadCursorW, RegisterClassExW, SendMessageW, SetCursor,
-    SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_CHANGE,
+    SetForegroundWindow, SetTimer, KillTimer, SetWindowPos, SetWindowTextW, ShowWindow, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_CHANGE,
     EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, HTCAPTION, HTCLIENT, IDC_ARROW, IDC_HAND, MSG,
     SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND,
     WM_CAPTURECHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR,
-    WM_SYSKEYDOWN, WNDCLASSEXW,
+    WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW,
     WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_POPUP, WS_TABSTOP,
 };
+use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
 
 use crate::audio;
 use crate::modal::{self, ModalAction, ModalRole};
@@ -128,14 +129,37 @@ pub(crate) fn border_preview_px(width: BorderWidth, scale: f32) -> f32 {
     width.px() * scale.max(1.0)
 }
 
-pub(crate) fn brand_opens_on_double(
-    last: Option<std::time::Duration>,
-    now: std::time::Duration,
-    double_click_ms: u32,
-) -> bool {
-    match last {
-        Some(last) => now.saturating_sub(last) <= std::time::Duration::from_millis(double_click_ms.max(1) as u64),
-        None => false,
+const TIMER_UI_ANIM: usize = 101;
+const TIMER_BRAND_CLICK: usize = 102;
+const SAVE_ANIM_MS: f32 = 160.0;
+const EGG_ANIM_MS: f32 = 350.0;
+
+fn reduce_motion() -> bool {
+    unsafe {
+        let mut animate = BOOL(1);
+        let ok = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut animate as *mut BOOL as *mut c_void),
+            Default::default(),
+        );
+        ok.is_ok() && !animate.as_bool()
+    }
+}
+
+fn move_toward(v: f32, target: f32, step: f32) -> f32 {
+    if v < target {
+        (v + step).min(target)
+    } else {
+        (v - step).max(target)
+    }
+}
+
+fn settle_save_anim(dirty: bool, reduced_motion: bool, current: f32) -> f32 {
+    if reduced_motion {
+        if dirty { 1.0 } else { 0.0 }
+    } else {
+        current
     }
 }
 
@@ -185,6 +209,7 @@ const EDIT_IDS: [i32; 6] = [
     ID_HOLD_STOP_EDIT,
 ];
 
+#[cfg(test)]
 pub(crate) fn dropdown_option_count(id: i32, mic_count: usize) -> usize {
     match id {
         ID_FPS => FPS_CHOICES.len() + 1,
@@ -431,7 +456,6 @@ enum Action {
     Toggle(i32),
     Edit(i32),
     KeyCapture(i32),
-    Modifier(bool, u32),
     Browse,
     CleanCache,
     CheckUpdate,
@@ -458,6 +482,9 @@ struct UiState {
     dirty: bool,
     suppress_change: bool,
     target_thumb: Option<crate::targets::Thumb>,
+    save_anim: f32,
+    egg_anim: f32,
+    brand_armed: bool,
 }
 
 unsafe impl Send for UiState {}
@@ -636,6 +663,7 @@ fn dropdown_rect(page: usize, id: i32, w: i32) -> Option<Frame> {
     }
 }
 
+#[allow(dead_code)]
 fn toggle_checked(draft: &DraftState, id: i32) -> bool {
     match id {
         ID_AUTOSTART => draft.autostart,
@@ -872,7 +900,7 @@ pub fn open(owner: HWND, current: &Settings) {
             .or_else(|| match current.target {
                 TargetMode::Mouse => crate::targets::capture_cursor_monitor_thumb(),
                 TargetMode::Last => current.last_target.and_then(crate::targets::capture_saved_thumb),
-                TargetMode::Ask => None,
+                TargetMode::Ask => crate::targets::capture_cursor_monitor_thumb(),
             });
 
         if let Ok(mut guard) = UI.lock() {
@@ -897,6 +925,9 @@ pub fn open(owner: HWND, current: &Settings) {
                 dirty: false,
                 suppress_change: true,
                 target_thumb,
+                save_anim: 0.0,
+                egg_anim: 0.0,
+                brand_armed: false,
             });
         }
         populate_edits(hwnd, current);
@@ -990,6 +1021,7 @@ fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
     String::new()
 }
 
+#[allow(dead_code)]
 fn dropdown_value(st: &UiState, id: i32) -> String {
     let d = &st.draft;
     match id {
@@ -1222,7 +1254,7 @@ fn secondary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bo
     stroke_round(sf, f, 8, 1.0, ui::BORDER_STRONG, 1.0, s);
 }
 
-fn primary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, s: f32) {
+fn primary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, alpha: f32, s: f32) {
     let bg = if pressed {
         ui::PRIMARY_PRESSED
     } else if hovered {
@@ -1230,7 +1262,7 @@ fn primary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool
     } else {
         ui::PRIMARY_BG
     };
-    fill_round(sf, f, 8, bg, 1.0, s);
+    fill_round(sf, f, 8, bg, alpha.clamp(0.0, 1.0), s);
 }
 
 fn toggle_shape(
@@ -1415,10 +1447,13 @@ struct View<'a> {
     hover: Option<Action>,
     pressed: Option<Action>,
     open_dropdown: Option<i32>,
+    #[allow(dead_code)]
     dropdown_highlight: usize,
     capture_slot: Option<i32>,
     focus_edit: Option<i32>,
     dirty: bool,
+    save_anim: f32,
+    egg_anim: f32,
     mic_names: &'a [String],
     preview: Option<&'a PreviewFields>,
     target_thumb: Option<&'a crate::targets::Thumb>,
@@ -1441,6 +1476,16 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         let icon_x = (18.0 * s).round() as i32;
         let icon_y = (22.0 * s).round() as i32;
         draw_brand_pixels(sf, icon_x, icon_y, (28.0 * s).round().max(16.0) as i32);
+        if view.egg_anim > 0.002 {
+            fill_round(sf, brand_rect(), 10, ui::ACCENT, 0.12 * view.egg_anim, s);
+            sf.fill_circle(
+                px(icon_x + 24, s),
+                px(icon_y + 4, s),
+                2.5 * s,
+                ui::ACCENT,
+                view.egg_anim,
+            );
+        }
 
         for i in 0..4 {
             let f = nav_rect(i);
@@ -1458,13 +1503,20 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             draw_nav_icon(sf, i, f, s, if active { ui::ACCENT } else { ui::ACCENT_DEEP }, if active { 1.0 } else { 0.78 });
         }
 
-        if view.dirty {
-            let sv = save_rect(lh);
+        if view.dirty || view.save_anim > 0.002 {
+            let base = save_rect(lh);
+            let sv = Frame::new(
+                base.x,
+                base.y + ((1.0 - view.save_anim) * 5.0).round() as i32,
+                base.w,
+                base.h,
+            );
             primary_button_shape(
                 sf,
                 sv,
                 view.hover == Some(Action::Save),
                 view.pressed == Some(Action::Save),
+                view.save_anim,
                 s,
             );
         }
@@ -1545,7 +1597,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 divider_shape(sf, CONTENT_X + PAD_R, 116, cw - PAD_R * 2, s);
                 field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
                 dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
-                let pv = Frame::new(CONTENT_X + PAD_R, 88, 150, 68);
+                let pv = Frame::new(CONTENT_X + PAD_R, 88, 144, 81);
                 fill_round(sf, pv, 6, ui::CARD_ALT, 1.0, s);
                 stroke_round(sf, pv, 6, 1.0, ui::BORDER, 1.0, s);
 
@@ -1610,14 +1662,14 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             canvas.draw_bitmap(
                 px(CONTENT_X + PAD_R, s) as i32,
                 px(88, s) as i32,
-                px(150, s) as i32,
-                px(68, s) as i32,
+                px(144, s) as i32,
+                px(81, s) as i32,
                 &thumb.pixels,
                 thumb.w,
                 thumb.h,
             );
         } else {
-            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 88, 150, 68), ui::INK_MUTED, s);
+            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 88, 144, 81), ui::INK_MUTED, s);
         }
     }
 
@@ -1976,7 +2028,39 @@ unsafe fn refresh_dirty(hwnd: HWND) {
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
             st.dirty = new_dirty;
+            let reduced = reduce_motion();
+            st.save_anim = settle_save_anim(new_dirty, reduced, st.save_anim);
+            if !reduced {
+                let _ = SetTimer(Some(hwnd), TIMER_UI_ANIM, 16, None);
+            }
         }
+    }
+}
+
+unsafe fn anim_step(hwnd: HWND) {
+    let mut settled = true;
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            let target = if st.dirty { 1.0 } else { 0.0 };
+            let step = 16.0 / SAVE_ANIM_MS;
+            if (st.save_anim - target).abs() > 0.002 {
+                st.save_anim = move_toward(st.save_anim, target, step);
+                settled = false;
+            } else {
+                st.save_anim = target;
+            }
+            if st.egg_anim > 0.002 {
+                st.egg_anim = move_toward(st.egg_anim, 0.0, 16.0 / EGG_ANIM_MS);
+                settled = false;
+            } else {
+                st.egg_anim = 0.0;
+            }
+        }
+    }
+    if !settled {
+        invalidate(hwnd);
+    } else {
+        let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
     }
 }
 
@@ -2003,15 +2087,18 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
     match action {
         Action::Close => confirm_close(hwnd),
         Action::Brand => {
-            let now = std::time::Instant::now();
             let mut open = false;
             if let Ok(mut g) = UI.lock() {
                 if let Some(st) = g.as_mut() {
-                    open = st
-                        .last_brand_click
-                        .map(|last| now.duration_since(last) <= std::time::Duration::from_millis(GetDoubleClickTime() as u64))
-                        .unwrap_or(false);
-                    st.last_brand_click = if open { None } else { Some(now) };
+                    if st.brand_armed {
+                        st.brand_armed = false;
+                        let _ = KillTimer(Some(hwnd), TIMER_BRAND_CLICK);
+                        open = true;
+                    } else {
+                        st.brand_armed = true;
+                        st.last_brand_click = Some(std::time::Instant::now());
+                        let _ = SetTimer(Some(hwnd), TIMER_BRAND_CLICK, GetDoubleClickTime(), None);
+                    }
                 }
             }
             if open {
@@ -2070,18 +2157,6 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
             let _ = SetFocus(Some(hwnd));
             invalidate(hwnd);
         }
-        Action::Modifier(start, bit) => {
-            if let Ok(mut g) = UI.lock() {
-                if let Some(st) = g.as_mut() {
-                    if start {
-                        st.draft.start_mods ^= bit;
-                    } else {
-                        st.draft.pause_mods ^= bit;
-                    }
-                }
-            }
-            refresh_after_change(hwnd);
-        }
         Action::Browse => {
             browse(hwnd);
             refresh_after_change(hwnd);
@@ -2114,7 +2189,7 @@ unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
                     st.target_thumb = match st.draft.target {
                         TargetMode::Mouse => crate::targets::capture_cursor_monitor_thumb(),
                         TargetMode::Last => st.current.last_target.and_then(crate::targets::capture_saved_thumb),
-                        TargetMode::Ask => None,
+                        TargetMode::Ask => crate::targets::capture_cursor_monitor_thumb(),
                     };
                 }
                 ID_HOLD_STOP => {
@@ -2670,6 +2745,27 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
     match message {
         DM_GETDEFID => return LRESULT(((DC_HASDEFID << 16) | (ID_SAVE as u32)) as isize),
         WM_ERASEBKGND => return LRESULT(1),
+        WM_TIMER => {
+            match wparam.0 {
+                TIMER_UI_ANIM => anim_step(hwnd),
+                TIMER_BRAND_CLICK => {
+                    let _ = KillTimer(Some(hwnd), TIMER_BRAND_CLICK);
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            if st.brand_armed {
+                                st.brand_armed = false;
+                                if !reduce_motion() {
+                                    st.egg_anim = 1.0;
+                                    let _ = SetTimer(Some(hwnd), TIMER_UI_ANIM, 16, None);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return LRESULT(0);
+        }
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
@@ -2687,6 +2783,8 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                             capture_slot: st.capture_slot,
                             focus_edit: st.focus_edit,
                             dirty: st.dirty,
+                            save_anim: st.save_anim,
+                            egg_anim: st.egg_anim,
                             mic_names: &st.mic_names,
                             preview: None,
                             target_thumb: st.target_thumb.as_ref(),
@@ -3057,6 +3155,8 @@ mod tests {
             capture_slot: None,
             focus_edit: None,
             dirty: false,
+            save_anim: 1.0,
+            egg_anim: 0.0,
             mic_names: &mic_names,
             preview: Some(&fields),
             target_thumb: None,
@@ -3134,11 +3234,29 @@ mod tests {
     }
 
     #[test]
-    fn brand_double_click_threshold() {
-        let now = std::time::Duration::from_millis(1000);
-        assert!(!brand_opens_on_double(None, now, 500));
-        assert!(brand_opens_on_double(Some(now - std::time::Duration::from_millis(400)), now, 500));
-        assert!(!brand_opens_on_double(Some(now - std::time::Duration::from_millis(600)), now, 500));
+    fn save_anim_moves_toward_target_and_clamps() {
+        assert_eq!(move_toward(0.0, 1.0, 0.2), 0.2);
+        assert_eq!(move_toward(1.0, 0.0, 0.2), 0.8);
+        assert_eq!(move_toward(0.9, 1.0, 0.2), 1.0);
+        assert_eq!(move_toward(0.1, 0.0, 0.2), 0.0);
+    }
+
+    #[test]
+    fn conflicting_start_pause_combo_is_reported_without_probe() {
+        let settings = Settings::default();
+        let mut draft = DraftState::from_settings(&settings, 0);
+        draft.pause_key = draft.start_key;
+        draft.pause_mods = draft.start_mods;
+        let msg = key_conflict_text(&draft, &settings);
+        assert!(msg.starts_with("冲突："));
+        assert!(msg.contains("开始/结束与暂停/继续"));
+    }
+
+    #[test]
+    fn reduced_motion_settle_is_immediate_target() {
+        assert_eq!(settle_save_anim(true, true, 0.0), 1.0);
+        assert_eq!(settle_save_anim(false, true, 1.0), 0.0);
+        assert_eq!(settle_save_anim(true, false, 0.4), 0.4);
     }
 
     #[test]
@@ -3193,6 +3311,8 @@ mod tests {
                 capture_slot: None,
                 focus_edit: None,
                 dirty: true,
+                save_anim: 1.0,
+                egg_anim: 0.0,
                 mic_names: &mic_names,
                 preview: None,
                 target_thumb: None,
@@ -3220,6 +3340,9 @@ mod tests {
                 dirty: true,
                 suppress_change: false,
                 target_thumb: None,
+                save_anim: 1.0,
+                egg_anim: 0.0,
+                brand_armed: false,
             };
             draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, 1.0);
             canvas.read_back_pixels();
