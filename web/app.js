@@ -514,7 +514,7 @@
         <div class="m-steps">
           <div class="m-step is-on" data-step="idle"><span>空闲启动</span><strong>10.6 <i>MB</i></strong></div>
           <div class="m-step" data-step="rec"><span>录制峰值</span><strong>78.8 <i>MB</i></strong></div>
-          <div class="m-step" data-step="stop"><span>停录回收</span><strong>0.4 <i>MB</i></strong></div>
+          <div class="m-step" data-step="stop"><span>停录后</span><strong>0.4 <i>MB</i></strong></div>
         </div>
         <p class="m-detail" id="m-detail">私有内存 4.3 MB · 打开设置时工作集 17.8 MB</p>
         <div class="m-controls">
@@ -589,8 +589,9 @@
     "智能画质": "Smart", "固定码率": "Fixed", "当前组合": "Current setup",
     "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
     "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
-    "内存占用": "Memory", "内存状态": "Memory state", "空闲": "Idle", "空闲启动": "Idle", "录制中": "Recording", "已回收": "Released",
-    "工作集 · 空闲启动": "Working set · idle", "录制峰值": "Peak", "停录回收": "After stop",
+    "内存占用": "Memory", "内存状态": "Memory state", "空闲": "Idle", "空闲启动": "Idle", "录制中": "Recording", "停录后": "After stop",
+    "工作集 · 空闲启动": "Working set · idle", "录制峰值": "Peak", "停录后": "After stop",
+    "工作集 · 停录后剩余": "Working set · remaining after stop", "已回收": "After stop",
     "私有内存 4.3 MB · 打开设置时工作集 17.8 MB": "Private 4.3 MB · Settings open 17.8 MB",
     "开始演示": "Start demo", "结束演示": "Stop demo",
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
@@ -606,8 +607,8 @@
     "个账号与统计 SDK": " accounts or analytics SDKs", "个联网地址：GitHub 更新清单": " outbound URL: GitHub release feed", "下载后校验再替换": "SHA-256 verified before replacing",
     "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
     "进度走满，触发停止并播放结束提示音。再按一次可以重试。": "Threshold reached, stop fires and plays the stop cue. Press again to retry.",
-    "实测：空闲启动 10.6 MB（私有 4.3 MB）· 打开设置 17.8 MB（私有 4.9 MB）· 1080p60 录制峰值 78.8 MB · 停录回收后 0.4 MB": "Measured: startup 10.6 MB (private 4.3 MB) · Settings open 17.8 MB (private 4.9 MB) · 1080p60 peak 78.8 MB · trimmed to 0.4 MB after stop",
-    "实测环境：Windows 11 x64，1920×1080@60，H.264 智能画质。空闲启动工作集约 10.6 MB（私有约 4.3 MB），打开设置时约 17.8 MB（私有约 4.9 MB）；1080p60 录制峰值工作集约 78.8 MB（私有约 64.5 MB）；停录后工作集回收至 0.4 MB。4K / 8K 未实测。": "Measured on Windows 11 x64, 1920×1080@60, H.264 smart quality: startup working set ~10.6 MB (private ~4.3 MB); Settings open ~17.8 MB (private ~4.9 MB); 1080p60 recording peak working set ~78.8 MB (private ~64.5 MB); after stop, working set trims to 0.4 MB. 4K / 8K not measured.",
+    "实测：空闲启动 10.6 MB（私有 4.3 MB）· 打开设置 17.8 MB（私有 4.9 MB）· 1080p60 录制峰值 78.8 MB · 停录后剩余 0.4 MB": "Measured: startup 10.6 MB (private 4.3 MB) · Settings open 17.8 MB (private 4.9 MB) · 1080p60 peak 78.8 MB · trimmed to 0.4 MB after stop",
+    "实测环境：Windows 11 x64，1920×1080@60，H.264 智能画质。空闲启动工作集约 10.6 MB（私有约 4.3 MB），打开设置时约 17.8 MB（私有约 4.9 MB）；1080p60 录制峰值工作集约 78.8 MB（私有约 64.5 MB）；停录后工作集回收至 0.4 MB。4K / 8K 未实测。": "Measured on Windows 11 x64, 1920×1080@60, H.264 smart quality: startup working set ~10.6 MB (private ~4.3 MB); Settings open ~17.8 MB (private ~4.9 MB); 1080p60 recording peak working set ~78.8 MB (private ~64.5 MB); after stop, remaining working set is 0.4 MB. 4K / 8K not measured.",
     "点开始进入录制，点暂停保持当前占用，点结束释放编码器并回收内存。": "Press Start to record, Pause to hold usage, Stop to release the encoder and memory.",
   };
   function localizeMock(stage) {
@@ -639,7 +640,7 @@
       cmpNote: "数据核对日期 2026-12-19。“—”表示未查到可靠公开资料，不代表对方一定做不到。",
       dlBtn: "下载", dlExe: "只要 exe", sizeNote: '单文件 exe：约 492 KB（503,296 字节，v0.5.9 本机构建实测）',
       thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
-      navFeat: "特性", navQuick: "快速入门", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答", navAbout: "关于",
+      navFeat: "特性", navQuick: "快速入门", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答",
       kickQuick: "快速入门", quickTitle: "三步开始录制", quickLead: "下载即用，不需要安装，也不用注册账号。",
       quick1T: "下载并运行", quick1D: '下载压缩包并解压，双击 <code>RECFrame.exe</code>。程序会常驻系统托盘。',
       quick2T: "按热键录制", quick2D: '按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按 <kbd>Shift</kbd> + <kbd>PrtSc</kbd> 暂停或继续。',
@@ -649,15 +650,14 @@
       sceneCode: "代码录屏", gCodeComment: "// 红框和计时只提示，不进成片",
       guideS3Saved: "视频已保存", guideS3File: "录制结束自动保存", guideS3Copy: "视频文件已复制", guideS3Paste: '聊天窗口 <kbd>Ctrl</kbd> + <kbd>V</kbd> 发送',
       kickFeat: "功能演示", kickCmp: "对比", kickDl: "下载", kickLog: "更新", hLog: "最近更新", kickRoad: "路线图", hRoad: "接下来做什么",
-      kickFaq: "问答", hFaq: "你可能想问", kickAbout: "关于", hAbout: "谁做的，怎么联系",
+      kickFaq: "问答", hFaq: "你可能想问",
       repo: "GitHub 仓库", dlCount: "已下载", times: "次",
       rustBadge: "Rust 原生单文件", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生单文件",
       rustDesc: "整个录屏软件就是一个 RECFrame.exe，双击运行，不需要安装器和额外运行库。",
       rustPoint1: "单文件约 492 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器并回收内存",
-      closeLabel: "关闭", authorHome: "作者主页", footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
+      footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
       dlLead: 'Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。',
       dlMeta: "免费，无广告，无需账号 · exe 约 492 KB · Apache-2.0",
-      aboutLead: "RECFrame 由 SYSYQY 开发和维护，以 Apache-2.0 开源。全部功能免费，没有账号；赞赏完全自愿，不影响下载和更新。",
     },
     en: {
       brandSub: "Screen recorder",
@@ -671,7 +671,7 @@
       cmpNote: "Data checked 2026-12-19. A dash means no reliable public data was found, not that it is impossible.",
       dlBtn: "Download", dlExe: "EXE only", sizeNote: 'Single exe: ~492 KB (503,296 bytes, measured on the local v0.5.9 build)',
       thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
-      navFeat: "Features", navQuick: "Quick start", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ", navAbout: "About",
+      navFeat: "Features", navQuick: "Quick start", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ",
       kickQuick: "Quick start", quickTitle: "Start recording in three steps", quickLead: "Download and run. No installer, no account.",
       quick1T: "Download and run", quick1D: 'Download the ZIP and extract it, then double-click <code>RECFrame.exe</code>. It stays in the system tray.',
       quick2T: "Press the hotkey", quick2D: 'Press <kbd>PrtSc</kbd> to start recording; a red frame and timer appear. Press again to stop, or <kbd>Shift</kbd> + <kbd>PrtSc</kbd> to pause and resume.',
@@ -681,15 +681,14 @@
       sceneCode: "Code capture", gCodeComment: "// Frame and timer are display-only",
       guideS3Saved: "Video saved", guideS3File: "Saved when recording stops", guideS3Copy: "Video file copied", guideS3Paste: '<kbd>Ctrl</kbd> + <kbd>V</kbd> in chat to send',
       kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
-      kickFaq: "FAQ", hFaq: "Questions you may have", kickAbout: "About", hAbout: "Who made this",
+      kickFaq: "FAQ", hFaq: "Questions you may have",
       repo: "GitHub repository", dlCount: "Downloads", times: "",
       rustBadge: "Native Rust, single file", ossBadge: "Apache-2.0 open source", rustTitle: "Native Rust, single file",
       rustDesc: "The whole recorder is one RECFrame.exe. Double-click to run, with no installer and no extra runtime.",
       rustPoint1: "About 492 KB in one file, Apache-2.0", rustPoint2: "Encoder released and memory trimmed after recording",
-      closeLabel: "Close", authorHome: "Author page", footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
+      footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
       dlLead: 'Windows 10 / 11 x64. Download and double-click <code>RECFrame.exe</code> to run. macOS and Linux are in development.',
       dlMeta: "Free, no ads, no account · ~492 KB exe · Apache-2.0",
-      aboutLead: "RECFrame is developed and maintained by SYSYQY under Apache-2.0. Every feature is free and there is no account; tips are optional and never affect downloads or updates.",
     },
   };
 
@@ -835,8 +834,8 @@
           step: "rec",
         },
         stopped: {
-          phase: ["已回收", "Released"], value: "0.4",
-          kind: ["工作集 · 停录后回收", "Working set · after stop"],
+          phase: ["停录后", "After stop"], value: "0.4",
+          kind: ["工作集 · 停录后剩余", "Working set · remaining after stop"],
           detail: ["编码器已释放，工作集从 78.8 MB 降到 0.4 MB", "Encoder released; working set dropped from 78.8 MB to 0.4 MB"],
           step: "stop",
         },
@@ -980,26 +979,23 @@
     { key: "qq" },
   ];
   const TOOLS_LABEL = {
-    wing: "Windows 录制（Win+G）",
+    wing: "Windows 录制",
     wcap: "WCap",
     obs: "OBS Studio",
     qq: "QQ 录屏",
   };
   const CMP_ROWS = [
     {
-      dim: "安装方式",
+      dim: "安装包大小",
       cells: {
-        rec:  { st: "yes", note: "Rust 原生单文件" },
-        wing: { st: "yes", note: "系统自带（Xbox Game Bar）" },
-        wcap: { st: "yes", note: "单文件 exe，免安装" },
-        obs:  { st: "partial", note: "安装包；首次需建场景、选来源" },
-        qq:   { st: "partial", note: "内置在 QQ 中，需登录后使用" },
+        rec:  { st: "yes", note: "492 KB" },
+        wing: { st: "dash", note: "—" },
+        wcap: { st: "dash", note: "—" },
+        obs:  { st: "partial", note: "185 MB" },
+        qq:   { st: "dash", note: "—" },
       },
       src: {
-        wing: "https://support.microsoft.com/zh-CN/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar",
-        wcap: "https://github.com/mmozeiko/wcap",
-        obs: "https://obsproject.com/help",
-        qq: "https://im.qq.com/",
+        obs: "https://github.com/obsproject/obs-studio/releases",
       },
     },
     {
@@ -1079,8 +1075,8 @@
       dim: "协议",
       cells: {
         rec:  { st: "yes", note: "Apache-2.0" },
-        wing: { st: "no", note: "闭源（系统组件）" },
-        wcap: { st: "yes", note: "公共领域（Unlicense 式声明）" },
+        wing: { st: "no", note: "闭源" },
+        wcap: { st: "yes", note: "公共领域" },
         obs:  { st: "yes", note: "GPL-2.0" },
         qq:   { st: "dash", note: "—" },
       },
@@ -1095,17 +1091,15 @@
   function cmpCellHtml(cell, hl) {
     if (!cell) return "<td></td>";
     const note = tr(cell.note);
-    if (cell.st === "dash") return `<td><span class="cmp-st st-dash">—</span></td>`;
-    const marker = cell.st === "yes" ? "●" : cell.st === "partial" ? "◐" : "○";
-    const cls = cell.st === "yes" ? "st-yes" : cell.st === "partial" ? "st-partial" : "st-no";
-    const inner = hl ? `<span class="yes">${note}</span>` : `<span class="cmp-st ${cls}" aria-hidden="true">${marker}</span><span class="cmp-note">${note}</span>`;
-    return `<td${hl ? ' class="hl"' : ""}>${inner}</td>`;
+    if (cell.st === "dash") return `<td class="cmp-empty">—</td>`;
+    if (hl) return `<td class="hl"><span class="yes">${note}</span></td>`;
+    const cls = cell.st === "no" ? ' class="cmp-lose"' : ' class="cmp-note"';
+    return `<td><span${cls}>${note}</span></td>`;
   }
 
   function renderCompare() {
     const table = $("#cmp-table");
-    const cards = $("#cmp-cards");
-    if (!table || !cards) return;
+    if (!table) return;
 
     let head = "<thead><tr><th>" + tr("项目") + "</th>";
     TOOLS.forEach((t) => {
@@ -1122,18 +1116,48 @@
     });
     body += "</tbody>";
     table.innerHTML = head + body;
+    updateCompareScroll();
+  }
 
-    let cardHtml = "";
-    CMP_ROWS.forEach((row) => {
-      const rec = row.cells.rec;
-      cardHtml += `<article class="cmp-card"><h3>${tr(row.dim)}</h3><div class="cmp-card-row cmp-rec">${cmpCellHtml(rec, true)}</div>`;
-      TOOLS.forEach((t) => {
-        if (t.hl) return;
-        cardHtml += `<div class="cmp-card-row"><span class="cmp-card-tool">${tr(TOOLS_LABEL[t.key])}</span>${cmpCellHtml(row.cells[t.key], false)}</div>`;
-      });
-      cardHtml += "</article>";
+  function updateCompareScroll() {
+    const wrap = $("#compare .table-wrap");
+    if (!wrap) return;
+    const canScroll = wrap.scrollWidth - wrap.clientWidth > 2;
+    wrap.classList.toggle("is-scrollable", canScroll);
+    wrap.classList.toggle("at-end", !canScroll || wrap.scrollLeft >= wrap.scrollWidth - wrap.clientWidth - 2);
+    wrap.classList.toggle("at-start", wrap.scrollLeft <= 2);
+  }
+
+  function initCompareDrag() {
+    const wrap = $("#compare .table-wrap");
+    if (!wrap) return;
+    let down = false, dragged = false, startX = 0, startLeft = 0;
+    wrap.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (wrap.scrollWidth <= wrap.clientWidth) return;
+      down = true; dragged = false;
+      startX = e.clientX; startLeft = wrap.scrollLeft;
     });
-    cards.innerHTML = cardHtml;
+    window.addEventListener("pointermove", (e) => {
+      if (!down) return;
+      const dx = e.clientX - startX;
+      if (!dragged && Math.abs(dx) < 5) return;
+      dragged = true;
+      wrap.classList.add("is-dragging");
+      wrap.scrollLeft = startLeft - dx;
+      e.preventDefault();
+    }, { passive: false });
+    const endDrag = () => {
+      if (!down) return;
+      down = false;
+      wrap.classList.remove("is-dragging");
+      updateCompareScroll();
+    };
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    wrap.addEventListener("scroll", updateCompareScroll, { passive: true });
+    window.addEventListener("resize", updateCompareScroll);
+    updateCompareScroll();
   }
 
   // ---------- 版本与下载链接：集中用 APP_VERSION ----------
@@ -1202,6 +1226,7 @@
   saveLang(lang);
   applyVersion();
   renderCompare();
+  initCompareDrag();
   equalizeMockHeights();
   loadDownloadCount();
 
@@ -1214,6 +1239,7 @@
     paintLogMore();
     paintStylePickers();
     renderCompare();
+    updateCompareScroll();
     equalizeMockHeights();
   });
 

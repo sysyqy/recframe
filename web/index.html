@@ -34,7 +34,7 @@
       document.documentElement.setAttribute("data-theme", t);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=0.5.9.7">
+  <link rel="stylesheet" href="styles.css?v=0.5.9.8">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -75,7 +75,6 @@
         <a href="#download" data-i18n="navDl">下载</a>
         <a href="#changelog" data-i18n="navLog">更新</a>
         <a href="#faq" data-i18n="navFaq">问答</a>
-        <a href="#about" data-i18n="navAbout">关于</a>
       </nav>
 
       <div class="nav-actions">
@@ -276,10 +275,9 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
           <h2 data-i18n="cmpTitle">放在一起看</h2>
         </header>
 
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" aria-label="录屏工具对比，可左右滑动">
           <table class="cmp-table" id="cmp-table"></table>
         </div>
-        <div class="cmp-cards" id="cmp-cards"></div>
       </div>
     </section>
 
@@ -716,22 +714,6 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
         </div>
       </div>
     </section>
-
-    <section class="band" id="about">
-      <div class="wrap">
-        <div class="about-copy">
-          <p class="sec-kicker" data-i18n="kickAbout">关于</p>
-          <h2 data-i18n="hAbout">谁做的，怎么联系</h2>
-          <p data-i18n="aboutLead">RECFrame 由 SYSYQY 开发和维护，以 Apache-2.0 开源。全部功能免费，没有账号；赞赏完全自愿，不影响下载和更新。</p>
-          <p class="about-links">
-            <a href="https://github.com/sysyqy/recframe/issues" target="_blank" rel="noopener">GitHub Issues</a>
-            <a href="https://github.com/sysyqy/recframe/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a>
-            <a href="./privacy.html">隐私说明</a>
-            <a href="https://sysyqy.github.io/" target="_blank" rel="noopener" data-i18n="authorHome">作者主页</a>
-          </p>
-        </div>
-      </div>
-    </section>
   </main>
 
   <footer class="footer">
@@ -780,7 +762,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       </div>
     </form>
   </dialog>
-  <script src="text-en.js?v=0.5.9.7"></script>
-  <script src="app.js?v=0.5.9.7" defer></script>
+  <script src="text-en.js?v=0.5.9.8"></script>
+  <script src="app.js?v=0.5.9.8" defer></script>
 </body>
 </html>
