@@ -2995,6 +2995,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 if let Ok(mut buffer) = BACKBUFFER.lock() {
                     buffer.0 = None;
                 }
+                if let Ok(mut cache) = BRAND_CACHE.lock() {
+                    *cache = (0, Vec::new());
+                }
             } else {
                 let _ = SetTimer(Some(hwnd), TIMER_TARGET_THUMB, THUMB_REFRESH_MS, None);
             }
@@ -3008,6 +3011,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let _ = KillTimer(Some(hwnd), TIMER_TARGET_THUMB);
             if let Ok(mut buffer) = BACKBUFFER.lock() {
                 buffer.0 = None;
+            }
+            if let Ok(mut cache) = BRAND_CACHE.lock() {
+                *cache = (0, Vec::new());
             }
             if let Ok(mut guard) = UI.lock() {
                 let _ = guard.take();
