@@ -442,17 +442,17 @@
     memory: {
       title: "停录就回收，<br>空闲也不留着",
       desc: "固定纹理池，录制时内存不随时间长上去；停录就释放编码器并回收内存，设置窗口关掉也不留着。",
-      actions: [{ label: "试一次内存演示", act: "memoryRun" }],
+      actions: [],
+    },
+    size: {
+      title: "整个软件，<br>只有一个 exe",
+      desc: "用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。单文件约 492 KB，解压双击就能用。",
+      actions: [{ label: "看看怎么做到的", act: "rustInfo" }],
     },
     ui: {
       title: "误触停止，<br>按住再确认",
       desc: "启停和暂停能改成任意单键或组合键，保存前检查冲突。怕打游戏误触，就把停止键改成按住 0.5 到 2.0 秒。",
       actions: [{ label: "换一组快捷键", act: "hotkeyCycle" }],
-    },
-    quiet: {
-      title: "更新能关，<br>录像只写本机",
-      desc: "普通更新可关掉自动安装，紧急更新会提示立即更新或稍后，录制中不弹更新窗。没有账号和统计 SDK，联网只会访问 GitHub 更新清单。",
-      actions: [{ label: "试一次检查更新", act: "updateCheck" }],
     },
   };
 
@@ -472,9 +472,7 @@
         </div>
       </div>
       <div class="f-controls">
-        <button type="button" class="mock-btn is-red" data-f="start">开始</button>
-        <button type="button" class="mock-btn" data-f="pause">暂停</button>
-        <button type="button" class="mock-btn" data-f="stop">结束</button>
+        <button type="button" class="tool-pill is-primary" data-f="toggle" aria-pressed="false">开始演示</button>
         <span class="f-opts">
           <button type="button" class="opt-chip is-on" data-opt="border">红框</button>
           <button type="button" class="opt-chip is-on" data-opt="bar">时间码</button>
@@ -511,13 +509,16 @@
 
     memory: `
       <div class="m-card">
-        <div class="m-head"><span>内存状态</span><em id="m-phase">空闲</em></div>
-        <div class="m-state"><strong id="m-title">停在托盘，不占着内存</strong><span id="m-sub">工作集约 10 MB</span></div>
-        <div class="m-meter"><i id="m-bar"></i></div>
+        <div class="m-head"><span>内存占用</span><em id="m-phase">空闲</em></div>
+        <div class="m-reading"><strong id="m-value">10.6</strong><span>MB</span><small id="m-kind">工作集 · 空闲启动</small></div>
+        <div class="m-steps">
+          <div class="m-step is-on" data-step="idle"><span>空闲启动</span><strong>10.6 <i>MB</i></strong></div>
+          <div class="m-step" data-step="rec"><span>录制峰值</span><strong>78.8 <i>MB</i></strong></div>
+          <div class="m-step" data-step="stop"><span>停录回收</span><strong>0.4 <i>MB</i></strong></div>
+        </div>
+        <p class="m-detail" id="m-detail">私有内存 4.3 MB · 打开设置时工作集 17.8 MB</p>
         <div class="m-controls">
-          <button type="button" class="mock-btn is-red" id="m-start">开始</button>
-          <button type="button" class="mock-btn" id="m-pause" disabled>暂停</button>
-          <button type="button" class="mock-btn" id="m-stop" disabled>结束</button>
+          <button type="button" class="tool-pill is-primary" id="m-toggle" aria-pressed="false">开始演示</button>
         </div>
       </div>`,
 
@@ -534,22 +535,19 @@
         </div>
       </div>`,
 
-    quiet: `
-      <div class="p-card">
-        <div class="p-row">
-          <div><strong>普通更新</strong><span id="p-auto-text">自动安装，也可以关掉</span></div>
-          <button type="button" class="switch is-on" id="p-switch" aria-pressed="true" aria-label="切换普通更新自动安装"><i></i></button>
+    size: `
+      <div class="s-card">
+        <div class="s-file">
+          <span class="s-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 15l-2 2 2 2M15 15l2 2-2 2M13 13l-2 6"/></svg></span>
+          <div class="s-meta"><strong>RECFrame.exe</strong><span>Windows 10 / 11 x64</span></div>
+          <em>492 KB</em>
         </div>
-        <div class="p-row">
-          <div><strong>紧急更新</strong><span>立即更新或稍后，录制中不弹窗</span></div>
-          <span class="p-pill">强制提示</span>
+        <div class="s-facts">
+          <div><span>开发语言</span><b>Rust</b></div>
+          <div><span>界面与采集</span><b>Windows 原生接口</b></div>
+          <div><span>安装与运行库</span><b>不需要</b></div>
         </div>
-        <div class="p-check" id="p-check"><span class="p-dot"></span><span id="p-check-text">尚未检查</span></div>
-        <div class="p-list">
-          <span><b>0</b> 个账号与统计 SDK</span>
-          <span><b>1</b> 个联网地址：GitHub 更新清单</span>
-          <span><b>SHA-256</b> 下载后校验再替换</span>
-        </div>
+        <div class="s-foot">503,296 字节 · Apache-2.0</div>
       </div>`,
   };
 
@@ -567,17 +565,17 @@
     memory: {
       title: "Freed on stop,<br>not held while idle",
       desc: "A fixed texture pool keeps memory flat while recording. Stopping releases the encoder and working set; closing Settings releases UI resources too.",
-      actions: [{ label: "Try the memory demo", act: "memoryRun" }],
+      actions: [],
+    },
+    size: {
+      title: "The whole app,<br>in one tiny exe",
+      desc: "Written in Rust and calling native Windows APIs directly. No embedded browser, no runtime. A single 492 KB file that runs on double-click.",
+      actions: [{ label: "See how it is built", act: "rustInfo" }],
     },
     ui: {
       title: "Guard against stray stops<br>with a hold to confirm",
       desc: "Start, pause and stop accept any key combination. Hold the stop key for 0.5 to 2.0 seconds; repeat presses are debounced so holding or mashing the key fires once.",
       actions: [{ label: "Try another hotkey", act: "hotkeyCycle" }],
-    },
-    quiet: {
-      title: "Updates you control,<br>recordings stay local",
-      desc: "Automatic install can be turned off. Urgent updates ask first and never interrupt a recording. No account, no analytics; the only outbound request is the GitHub release feed.",
-      actions: [{ label: "Check for updates", act: "updateCheck" }],
     },
   };
 
@@ -591,7 +589,13 @@
     "智能画质": "Smart", "固定码率": "Fixed", "当前组合": "Current setup",
     "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
     "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
-    "内存状态": "Memory state", "空闲": "Idle", "录制中": "Recording", "已释放": "Released",
+    "内存占用": "Memory", "内存状态": "Memory state", "空闲": "Idle", "空闲启动": "Idle", "录制中": "Recording", "已回收": "Released",
+    "工作集 · 空闲启动": "Working set · idle", "录制峰值": "Peak", "停录回收": "After stop",
+    "私有内存 4.3 MB · 打开设置时工作集 17.8 MB": "Private 4.3 MB · Settings open 17.8 MB",
+    "开始演示": "Start demo", "结束演示": "Stop demo",
+    "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
+    "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
+    "503,296 字节 · Apache-2.0": "503,296 bytes · Apache-2.0",
     "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume", "停止键": "Stop key",
     "按一下": "Tap", "按住试一下": "Hold to test",
     "普通更新": "Regular updates", "自动安装，也可以关掉": "Auto-install, can be turned off", "只提示，不自动装": "Notify only, no auto-install",
@@ -630,7 +634,7 @@
       downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoResume: "继续", demoScene: "换个画面",
       styleLabel: "提示音风格",
       featTitle: "功能演示",
-      tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabKeys: "热键与防误触", tabPrivacy: "更新与隐私",
+      tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabSize: "小体积与 Rust", tabKeys: "热键与防误触",
       cmpTitle: "放在一起看",
       cmpNote: "数据核对日期 2026-12-19。“—”表示未查到可靠公开资料，不代表对方一定做不到。",
       dlBtn: "下载", dlExe: "只要 exe", sizeNote: '单文件 exe：约 492 KB（503,296 字节，v0.5.9 本机构建实测）',
@@ -662,7 +666,7 @@
       downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoResume: "Resume", demoScene: "Switch scene",
       styleLabel: "Cue style",
       featTitle: "Live demo",
-      tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabKeys: "Hotkeys", tabPrivacy: "Updates",
+      tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabSize: "Size & Rust", tabKeys: "Hotkeys",
       cmpTitle: "Side by side",
       cmpNote: "Data checked 2026-12-19. A dash means no reliable public data was found, not that it is impossible.",
       dlBtn: "Download", dlExe: "EXE only", sizeNote: 'Single exe: ~492 KB (503,296 bytes, measured on the local v0.5.9 build)',
@@ -743,30 +747,27 @@
       const screen = $("#f-screen", stage);
       const label = $("#f-tally-label", stage);
       const time = $("#f-tally-time", stage);
-      const pauseBtnMock = $('[data-f="pause"]', stage);
+      const toggleBtn = $('[data-f="toggle"]', stage);
       let state = "idle";
       let secs = 0;
       const paint = () => {
-        screen.classList.toggle("is-live", state === "recording");
-        screen.classList.toggle("is-paused", state === "paused");
-        label.textContent = state === "idle" ? "STBY" : state === "paused" ? "PAUSED" : "REC";
-        time.textContent = state === "idle" ? "--:--" : `${pad(Math.floor(secs / 60))}:${pad(secs % 60)}`;
-        if (pauseBtnMock) {
-          pauseBtnMock.textContent = state === "paused" ? L("继续", "Resume") : L("暂停", "Pause");
-          pauseBtnMock.disabled = state === "idle";
+        const live = state === "recording";
+        screen.classList.toggle("is-live", live);
+        screen.classList.remove("is-paused");
+        label.textContent = live ? "REC" : "STBY";
+        time.textContent = live ? `${pad(Math.floor(secs / 60))}:${pad(secs % 60)}` : "--:--";
+        if (toggleBtn) {
+          toggleBtn.textContent = live ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
+          toggleBtn.setAttribute("aria-pressed", String(live));
         }
       };
-      const timer = setInterval(() => { if (state === "recording") secs += 1; paint(); }, 1000);
+      const timer = setInterval(() => { if (state === "recording") { secs += 1; paint(); } }, 1000);
       cleanups.push(() => clearInterval(timer));
-      $$("[data-f]", stage).forEach((b) => b.addEventListener("click", () => {
-        const act = b.dataset.f;
-        if (act === "start" && state === "idle") { state = "recording"; secs = 0; playCue("start"); }
-        else if (act === "pause") {
-          if (state === "recording") { state = "paused"; playCue("pause"); }
-          else if (state === "paused") { state = "recording"; playCue("resume"); }
-        } else if (act === "stop" && state !== "idle") { state = "idle"; secs = 0; playCue("stop"); }
+      if (toggleBtn) toggleBtn.addEventListener("click", () => {
+        if (state === "recording") { state = "idle"; secs = 0; playCue("stop"); }
+        else { state = "recording"; secs = 0; playCue("start"); }
         paint();
-      }));
+      });
       const updateOpts = () => {
         const burn = $('[data-opt="burn"]', stage).classList.contains("is-on");
         const hasBorder = $('[data-opt="border"]', stage).classList.contains("is-on");
@@ -813,61 +814,51 @@
     }
 
     if (tab === "memory") {
-      const valEl = $("#m-title", stage);
-      const subEl = $("#m-sub", stage);
-      const barEl = $("#m-bar", stage);
       const phaseEl = $("#m-phase", stage);
-      const startBtn = $("#m-start", stage);
-      const pauseBtnMem = $("#m-pause", stage);
-      const stopBtn = $("#m-stop", stage);
+      const valueEl = $("#m-value", stage);
+      const kindEl = $("#m-kind", stage);
+      const detailEl = $("#m-detail", stage);
+      const toggleBtn = $("#m-toggle", stage);
+      const steps = $$(".m-step", stage);
       let state = "idle";
-      let width = 12;
-      let target = 12;
-      let raf = 0;
-      let last = 0;
       const COPY = {
-        idle: ["空闲", "停在托盘，不占着内存", "工作集约 10 MB", "Idle", "Parked in the tray", "Working set about 10 MB"],
-        recording: ["录制中", "固定纹理池在跑", "占用不随录制时长越堆越高", "Recording", "Fixed texture pool at work", "Usage does not grow with duration"],
-        paused: ["已暂停", "暂停中，保持当前占用", "内存保持不变", "Paused", "Holding current usage", "Memory stays flat"],
-        stopped: ["已释放", "已结束，内存还回去了", "编码器关闭，工作集回收", "Released", "Stopped, memory handed back", "Encoder closed, working set released"],
+        idle: {
+          phase: ["空闲", "Idle"], value: "10.6",
+          kind: ["工作集 · 空闲启动", "Working set · idle"],
+          detail: ["私有内存 4.3 MB · 打开设置时工作集 17.8 MB", "Private 4.3 MB · Settings open 17.8 MB"],
+          step: "idle",
+        },
+        recording: {
+          phase: ["录制中", "Recording"], value: "78.8",
+          kind: ["工作集 · 1080p60 录制峰值", "Working set · 1080p60 peak"],
+          detail: ["私有内存 64.5 MB · H.264 智能画质", "Private 64.5 MB · H.264 smart quality"],
+          step: "rec",
+        },
+        stopped: {
+          phase: ["已回收", "Released"], value: "0.4",
+          kind: ["工作集 · 停录后回收", "Working set · after stop"],
+          detail: ["编码器已释放，工作集从 78.8 MB 降到 0.4 MB", "Encoder released; working set dropped from 78.8 MB to 0.4 MB"],
+          step: "stop",
+        },
       };
       const paint = () => {
         const c = COPY[state];
-        phaseEl.textContent = L(c[0], c[3]);
-        valEl.textContent = L(c[1], c[4]);
-        subEl.textContent = L(c[2], c[5]);
-        barEl.style.width = width.toFixed(1) + "%";
-        startBtn.disabled = state === "recording" || state === "paused";
-        pauseBtnMem.disabled = !(state === "recording" || state === "paused");
-        pauseBtnMem.textContent = state === "paused" ? L("继续", "Resume") : L("暂停", "Pause");
-        stopBtn.disabled = !(state === "recording" || state === "paused");
+        const live = state === "recording";
+        phaseEl.textContent = L(c.phase[0], c.phase[1]);
+        valueEl.textContent = c.value;
+        kindEl.textContent = L(c.kind[0], c.kind[1]);
+        detailEl.textContent = L(c.detail[0], c.detail[1]);
+        steps.forEach((el) => el.classList.toggle("is-on", el.dataset.step === c.step));
+        if (toggleBtn) {
+          toggleBtn.textContent = live ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
+          toggleBtn.setAttribute("aria-pressed", String(live));
+        }
       };
-      const step = (now) => {
-        if (state !== "recording" && state !== "stopped") { raf = 0; return; }
-        const dt = Math.min(0.05, (now - (last || now)) / 1000);
-        last = now;
-        if (state === "recording") target = Math.min(74, target + dt * 9.5);
-        else target = 14;
-        width += (target - width) * Math.min(1, dt * 4.2);
-        if (state === "stopped" && Math.abs(width - 14) < 0.2) { width = 14; paint(); raf = 0; return; }
+      if (toggleBtn) toggleBtn.addEventListener("click", () => {
+        if (state === "recording") { state = "stopped"; playCue("stop"); }
+        else { state = "recording"; playCue("start"); }
         paint();
-        raf = requestAnimationFrame(step);
-      };
-      const ensureAnim = () => { if (!raf) { last = 0; raf = requestAnimationFrame(step); } };
-      startBtn.addEventListener("click", () => {
-        if (state === "recording" || state === "paused") return;
-        state = "recording"; target = 62; playCue("start"); paint(); ensureAnim();
       });
-      pauseBtnMem.addEventListener("click", () => {
-        if (state === "recording") { state = "paused"; playCue("pause"); paint(); }
-        else if (state === "paused") { state = "recording"; playCue("resume"); paint(); ensureAnim(); }
-      });
-      stopBtn.addEventListener("click", () => {
-        if (state !== "recording" && state !== "paused") return;
-        state = "stopped"; target = 14; playCue("stop"); paint(); ensureAnim();
-      });
-      mockHooks.memoryRun = () => startBtn.click();
-      cleanups.push(() => cancelAnimationFrame(raf));
       paint();
     }
 
@@ -948,31 +939,11 @@
       resetHold();
     }
 
-    if (tab === "quiet") {
-      const sw = $("#p-switch", stage);
-      const autoText = $("#p-auto-text", stage);
-      const checkText = $("#p-check-text", stage);
-      const checkBox = $("#p-check", stage);
-      let checkedAuto = true;
-      sw.addEventListener("click", () => {
-        checkedAuto = !checkedAuto;
-        sw.classList.toggle("is-on", checkedAuto);
-        sw.setAttribute("aria-pressed", checkedAuto ? "true" : "false");
-        autoText.textContent = checkedAuto ? L("自动安装，也可以关掉", "Auto-install, can be turned off") : L("只提示，不自动装", "Notify only, no auto-install");
-      });
-      let checkTimer = 0;
-      mockHooks.updateCheck = () => {
-        clearTimeout(checkTimer);
-        checkBox.classList.add("is-busy");
-        checkText.textContent = L("正在检查更新…（演示，不联网）", "Checking… (demo, offline)");
-        checkTimer = setTimeout(() => {
-          checkBox.classList.remove("is-busy");
-          checkBox.classList.add("is-ok");
-          checkText.textContent = L(`已是最新版本 v${APP_VERSION}（演示，不联网）`, `Up to date — v${APP_VERSION} (demo, offline)`);
-        }, 750);
+    if (tab === "size") {
+      mockHooks.rustInfo = () => {
+        const d = $("#rust-dialog");
+        if (d && typeof d.showModal === "function" && !d.open) d.showModal();
       };
-      cleanups.push(() => clearTimeout(checkTimer));
-      $("#p-check", stage).addEventListener("click", () => mockHooks.updateCheck());
     }
   }
 

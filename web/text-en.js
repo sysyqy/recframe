@@ -42,7 +42,7 @@ window.RECFRAME_TEXT_EN = {
   "画质编码": "Quality",
   "内存占用": "Memory",
   "热键与防误触": "Hotkeys",
-  "更新与隐私": "Updates",
+  "小体积与 Rust": "Size & Rust",
   "四边红框，告诉你正在录哪一块": "A red frame shows what is being recorded",
   "录制时屏幕四边亮起红框，右上角显示计时；暂停变琥珀色，停止时向中间收拢消失。红框和计时是独立的置顶窗口，默认不进入成片。": "The screen edges turn red while recording, with a timer top-right. Pause turns amber; stopping collapses the frame inward. Frame and timer are separate topmost windows and stay out of the video by default.",
   "看实现说明 →": "How it works →",
