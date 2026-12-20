@@ -163,6 +163,12 @@ fn settle_save_anim(dirty: bool, reduced_motion: bool, current: f32) -> f32 {
     }
 }
 
+fn ease_out_cubic(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let u = 1.0 - t;
+    1.0 - u * u * u
+}
+
 // ---------------------------------------------------------------------------
 // 控件 ID
 // ---------------------------------------------------------------------------
@@ -1504,10 +1510,11 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         }
 
         if view.dirty || view.save_anim > 0.002 {
+            let a = ease_out_cubic(view.save_anim);
             let base = save_rect(lh);
             let sv = Frame::new(
                 base.x,
-                base.y + ((1.0 - view.save_anim) * 5.0).round() as i32,
+                base.y + ((1.0 - a) * 5.0).round() as i32,
                 base.w,
                 base.h,
             );
@@ -1516,7 +1523,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 sv,
                 view.hover == Some(Action::Save),
                 view.pressed == Some(Action::Save),
-                view.save_anim,
+                a,
                 s,
             );
         }
@@ -3278,6 +3285,15 @@ mod tests {
         assert_eq!(settle_save_anim(true, true, 0.0), 1.0);
         assert_eq!(settle_save_anim(false, true, 1.0), 0.0);
         assert_eq!(settle_save_anim(true, false, 0.4), 0.4);
+    }
+
+    #[test]
+    fn ease_out_cubic_clamps_and_eases_fast_out() {
+        assert_eq!(ease_out_cubic(0.0), 0.0);
+        assert_eq!(ease_out_cubic(1.0), 1.0);
+        assert!(ease_out_cubic(0.5) > 0.5);
+        assert_eq!(ease_out_cubic(2.0), 1.0);
+        assert_eq!(ease_out_cubic(-1.0), 0.0);
     }
 
     #[test]
