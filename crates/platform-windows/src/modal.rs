@@ -16,7 +16,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_ESC
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
     GetWindowRect, LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow, SetWindowPos,
-    ShowWindow, TranslateMessage, MSG, SW_SHOW, WNDCLASSEXW, WS_EX_APPWINDOW, WS_POPUP, WS_VISIBLE,
+    ShowWindow, TranslateMessage, MSG, SW_SHOW, WNDCLASSEXW, WS_EX_APPWINDOW, WS_POPUP,
     WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, SPI_GETWORKAREA, SWP_NOZORDER,
 };
 
@@ -96,6 +96,10 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
         };
         let _ = RegisterClassExW(&wc);
 
+        // 防重入：已有弹窗时直接返回，不叠加第二个窗口，避免连续点击频闪。
+        if MODAL.lock().map(|g| g.is_some()).unwrap_or(false) {
+            return 0;
+        }
         let dpi = GetDpiForWindow(parent).max(96) as i32;
         let fonts = ModalFonts {
             title: ui::make_font_face(dpi, 18.0, 600, ui::FONT_SERIF),
@@ -122,7 +126,7 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             WS_EX_APPWINDOW,
             PCWSTR(class.as_ptr()),
             PCWSTR(title_wide.as_ptr()),
-            WS_POPUP | WS_VISIBLE,
+            WS_POPUP,
             0,
             0,
             0,
