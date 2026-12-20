@@ -34,7 +34,7 @@
       document.documentElement.setAttribute("data-theme", t);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=0.5.9.4">
+  <link rel="stylesheet" href="styles.css?v=0.5.9.5">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -153,8 +153,8 @@
 
         <div class="hero-demo">
           <div class="demo-toolbar" role="group" aria-label="取景演示控制">
-            <button type="button" class="tool-pill is-primary" id="demo-rec-btn" data-i18n="demoStop">结束演示</button>
-            <button type="button" class="tool-pill" id="demo-pause-btn" data-i18n="demoPause">暂停</button>
+            <button type="button" class="tool-pill is-primary" id="demo-rec-btn" aria-pressed="false">开始演示</button>
+            <button type="button" class="tool-pill" id="demo-pause-btn">暂停</button>
             <button type="button" class="tool-pill" id="demo-scene-btn">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
               <span data-i18n="demoScene">换个画面</span>
@@ -283,18 +283,12 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
         <header class="sec-head sec-head-center">
           <p class="sec-kicker" data-i18n="kickCmp">对比</p>
           <h2 data-i18n="cmpTitle">放在一起看</h2>
-          <p class="sec-lead" data-i18n="cmpLead">只列和日常录屏有关的几项，省得来回切窗口查。</p>
         </header>
 
-        <div class="cmp-controls" id="cmp-controls">
-          <label class="cmp-diff"><input type="checkbox" id="cmp-diff-only"><span data-i18n="cmpDiff">只看差异项</span></label>
-          <div class="cmp-tool-checks" id="cmp-tool-checks"></div>
-        </div>
         <div class="table-wrap">
           <table class="cmp-table" id="cmp-table"></table>
         </div>
         <div class="cmp-cards" id="cmp-cards"></div>
-        <ul class="cmp-sources" id="cmp-sources"></ul>
         <p class="cmp-note" data-i18n="cmpNote">数据核对日期 2026-12-19。“—”表示未查到可靠公开资料，不代表对方一定做不到。</p>
       </div>
     </section>
@@ -306,23 +300,122 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
           <h2 data-i18n="quickTitle">三步开始录制</h2>
           <p class="sec-lead" data-i18n="quickLead">下载即用，不需要安装，也不用注册账号。</p>
         </header>
-        <ol class="quick-grid">
-          <li class="quick-step">
-            <span class="quick-num">01</span>
-            <h3 data-i18n="quick1T">下载并运行</h3>
-            <p data-i18n-html="quick1D">下载压缩包并解压，双击 <code>RECFrame.exe</code>。程序会常驻系统托盘。</p>
-          </li>
-          <li class="quick-step">
-            <span class="quick-num">02</span>
-            <h3 data-i18n="quick2T">按热键录制</h3>
-            <p data-i18n-html="quick2D">按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按同一键也可暂停或继续。</p>
-          </li>
-          <li class="quick-step">
-            <span class="quick-num">03</span>
-            <h3 data-i18n="quick3T">保存并发送</h3>
-            <p data-i18n-html="quick3D">录制结束后生成 MP4，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。</p>
-          </li>
-        </ol>
+        <div class="guide" id="guide">
+          <ol class="guide-steps" role="tablist" aria-label="快速入门步骤">
+            <li class="guide-item is-active">
+              <button type="button" class="guide-step is-active" data-step="0" role="tab" aria-selected="true">
+                <span class="guide-num">01</span>
+                <span class="guide-title" data-i18n="quick1T">下载并运行</span>
+              </button>
+              <div class="guide-desc"><p data-i18n-html="quick1D">下载压缩包并解压，双击 <code>RECFrame.exe</code>。程序会常驻系统托盘。</p></div>
+            </li>
+            <li class="guide-item">
+              <button type="button" class="guide-step" data-step="1" role="tab" aria-selected="false">
+                <span class="guide-num">02</span>
+                <span class="guide-title" data-i18n="quick2T">按热键录制</span>
+              </button>
+              <div class="guide-desc"><p data-i18n-html="quick2D">按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按 <kbd>Shift</kbd> + <kbd>PrtSc</kbd> 暂停或继续。</p></div>
+            </li>
+            <li class="guide-item">
+              <button type="button" class="guide-step" data-step="2" role="tab" aria-selected="false">
+                <span class="guide-num">03</span>
+                <span class="guide-title" data-i18n="quick3T">保存并发送</span>
+              </button>
+              <div class="guide-desc"><p data-i18n-html="quick3D">录制结束后生成 MP4，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。</p></div>
+            </li>
+          </ol>
+          <div class="guide-view">
+            <div class="guide-stage">
+              <div class="guide-pane is-active" data-pane="0">
+                <div class="g1-flow">
+                  <div class="g1-app">
+                    <span class="g1-logo" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round">
+                        <rect x="4" y="4" width="16" height="16" rx="3" stroke-opacity="0.82"/>
+                        <circle cx="12" cy="12" r="3.4" fill="#ffffff" stroke="none"/>
+                      </svg>
+                    </span>
+                    <strong>RECFrame.exe</strong>
+                    <span data-i18n="guideS1Run">双击运行，不用安装</span>
+                  </div>
+                  <span class="g1-arrow" aria-hidden="true">→</span>
+                  <div class="g1-traybox">
+                    <div class="g1-toast">
+                      <span class="g1-dot" aria-hidden="true"></span>
+                      <div>
+                        <strong data-i18n="guideS1ToastT">已启动</strong>
+                        <span data-i18n-html="guideS1ToastD">按 <kbd>PrtSc</kbd> 开始或结束录制</span>
+                      </div>
+                    </div>
+                    <div class="g1-tray">
+                      <span class="g1-tray-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round">
+                          <rect x="4" y="4" width="16" height="16" rx="3" stroke-opacity="0.82"/>
+                          <circle cx="12" cy="12" r="3.4" fill="#ffffff" stroke="none"/>
+                        </svg>
+                      </span>
+                      <span data-i18n="guideS1Tray">系统托盘</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="guide-pane" data-pane="1">
+                <div class="capture-window g-rec-window">
+                  <div class="win-chrome">
+                    <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="win-title" data-i18n="sceneCode">代码录屏</span>
+                    <span style="width:36px" aria-hidden="true"></span>
+                  </div>
+                  <div class="win-body">
+                    <pre class="scene-code"><span class="cm" data-i18n="gCodeComment">// 红框和计时只提示，不进成片</span>
+<span class="kw">let</span> target = Target::Window;
+<span class="kw">let</span> codec = Codec::H264;
+encoder.color(Color::Bt709);
+hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
+                  </div>
+                  <div class="sony-edge top" aria-hidden="true"></div>
+                  <div class="sony-edge right" aria-hidden="true"></div>
+                  <div class="sony-edge bottom" aria-hidden="true"></div>
+                  <div class="sony-edge left" aria-hidden="true"></div>
+                  <div class="tally-pill" aria-hidden="true">
+                    <span class="tally-dot"></span>
+                    <span>REC</span>
+                    <span class="tally-sep"></span>
+                    <span>00:08</span>
+                  </div>
+                </div>
+              </div>
+              <div class="guide-pane" data-pane="2">
+                <div class="g3-flow">
+                  <div class="g3-card">
+                    <span class="g3-file" aria-hidden="true">MP4</span>
+                    <div>
+                      <strong data-i18n="guideS3Saved">MP4 已保存</strong>
+                      <span data-i18n="guideS3File">录制结束自动生成</span>
+                    </div>
+                    <span class="g3-ok" aria-hidden="true">✓</span>
+                  </div>
+                  <div class="g3-link" aria-hidden="true">↓</div>
+                  <div class="g3-card">
+                    <span class="g3-file is-clip" aria-hidden="true">▶</span>
+                    <div>
+                      <strong data-i18n="guideS3Copy">视频文件已复制</strong>
+                      <span data-i18n-html="guideS3Paste">聊天窗口 <kbd>Ctrl</kbd> + <kbd>V</kbd> 发送</span>
+                    </div>
+                    <span class="g3-ok" aria-hidden="true">✓</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="guide-foot">
+              <span class="guide-count" id="guide-count">第 1 页 / 共 3 页</span>
+              <div class="guide-nav">
+                <button type="button" class="tool-pill" id="guide-prev" data-i18n="guidePrev">上一步</button>
+                <button type="button" class="tool-pill is-primary" id="guide-next" data-i18n="guideNext">下一步</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -348,7 +441,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               <span data-i18n="siteUv">本站访问</span> <strong id="site-uv">—</strong>
             </p>
             <p class="size-note" data-i18n-html="sizeNote"></p>
-            <p class="download-note">免费，无广告，没有账号。赞赏码在页面底部，自愿支持，不影响任何功能。</p>
+            <p class="download-note">免费，无广告，没有账号。赞赏只是自愿，不影响任何功能。</p>
             <div class="soon-row" aria-label="其他平台">
               <span class="soon-pill">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9-1.6 0-3.1 1-4 2.4-1.7 2.9-.4 7.2 1.2 9.6.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.6-3.5ZM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.5Z"/></svg>
@@ -450,7 +543,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.5.4</span>
                 <span class="log-date">2026-12-19</span>
@@ -465,7 +558,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.5.3</span>
                 <span class="log-date">2026-12-19</span>
@@ -482,7 +575,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.5.2</span>
                 <span class="log-date">2026-12-19</span>
@@ -496,7 +589,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.5.1</span>
                 <span class="log-date">2026-12-19</span>
@@ -510,7 +603,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.5.0</span>
                 <span class="log-date">2026-12-19</span>
@@ -525,7 +618,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.4.5</span>
                 <span class="log-date">2026-12-19</span>
@@ -538,7 +631,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.4.0</span>
                 <span class="log-date">2026-12-19</span>
@@ -550,6 +643,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
                 <li>录制流程减少多余拷贝，内存占用明显下降。</li>
               </ul>
             </details>
+            <button type="button" class="log-more" id="log-more" aria-expanded="false">查看更多</button>
           </div>
         </div>
       </div>
@@ -736,7 +830,11 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
   <dialog class="dl-dialog" id="dl-dialog">
     <form method="dialog">
       <h3>下载 RECFrame</h3>
-      <p>软件全部功能免费，不付费也能下载、更新和使用。愿意支持可以看页面底部的赞赏码，不影响任何功能。</p>
+      <p>软件全部功能免费，不付费也能下载、更新和使用。愿意支持可以扫下面的赞赏码。</p>
+      <figure class="dl-sponsor">
+        <img src="assets/sponsor-qr.webp" width="168" height="168" alt="SYSYQY 的微信赞赏码">
+        <figcaption>微信赞赏码 · 自愿支持</figcaption>
+      </figure>
       <div class="dl-dialog-actions">
         <button type="submit" class="btn" value="cancel">取消</button>
         <button type="button" class="btn btn-primary" id="dl-dialog-go" value="go">继续下载</button>
@@ -744,7 +842,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
     </form>
   </dialog>
   <script src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js" async></script>
-  <script src="text-en.js?v=0.5.9.4"></script>
-  <script src="app.js?v=0.5.9.4" defer></script>
+  <script src="text-en.js?v=0.5.9.5"></script>
+  <script src="app.js?v=0.5.9.5" defer></script>
 </body>
 </html>

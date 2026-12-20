@@ -86,8 +86,10 @@
   function unlockAudioOnce() {
     if (audioUnlocked) return;
     audioUnlocked = true;
-    const ctx = ensureAudio();
-    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    try {
+      const ctx = ensureAudio();
+      if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    } catch (e) {}
   }
   ["pointerdown", "keydown", "touchstart"].forEach((ev) => {
     document.addEventListener(ev, unlockAudioOnce, { passive: true });
@@ -113,18 +115,20 @@
     });
   }
   function playCue(kind = "start", style = soundStyle) {
-    const ctx = ensureAudio();
-    if (!ctx) return;
-    const cueSet = CUES[style] || CUES.soft;
-    const spec = cueSet[kind] || cueSet.start;
-    const partials = PARTIALS[style] || PARTIALS.soft;
-    const t0 = ctx.currentTime + 0.015;
-    const master = ctx.createGain();
-    master.gain.value = spec.gain;
-    master.connect(ctx.destination);
-    synthNote(ctx, master, t0, spec.f1, spec.d1, partials);
-    synthNote(ctx, master, t0 + spec.offset, spec.f2, spec.d2, partials);
-    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    try {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const cueSet = CUES[style] || CUES.soft;
+      const spec = cueSet[kind] || cueSet.start;
+      const partials = PARTIALS[style] || PARTIALS.soft;
+      const t0 = ctx.currentTime + 0.015;
+      const master = ctx.createGain();
+      master.gain.value = spec.gain;
+      master.connect(ctx.destination);
+      synthNote(ctx, master, t0, spec.f1, spec.d1, partials);
+      synthNote(ctx, master, t0 + spec.offset, spec.f2, spec.d2, partials);
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    } catch (e) {}
   }
 
   // ---------- 主题：自动 / 浅色 / 深色 ----------
@@ -246,6 +250,9 @@
     if (ghEl) { ghEl.title = dict.repo; ghEl.setAttribute("aria-label", dict.repo); }
     fillStyleSelects();
     if (typeof applyTheme === "function" && typeof mode === "string") applyTheme(mode, false);
+    paintHero();
+    paintGuide();
+    paintLogMore();
     try { localStorage.setItem("recframe-lang", next); } catch (e) {}
   };
 
@@ -255,7 +262,10 @@
     win.classList.toggle("is-recording", demoState === "recording");
     win.classList.toggle("is-paused", demoState === "paused");
     win.classList.toggle("is-idle", demoState === "idle");
-    if (recBtn) recBtn.textContent = busy ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
+    if (recBtn) {
+      recBtn.textContent = busy ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
+      recBtn.setAttribute("aria-pressed", String(busy));
+    }
     if (pauseBtn) {
       pauseBtn.textContent = demoState === "paused" ? L("继续", "Resume") : L("暂停", "Pause");
       pauseBtn.disabled = !busy;
@@ -275,29 +285,78 @@
     paintHero();
   }, 1000);
   if (recBtn) recBtn.addEventListener("click", () => {
-    if (demoState === "idle") {
-      demoState = "recording";
-      demoSecs = 0;
-      playCue("start");
-    } else {
-      demoState = "idle";
-      demoSecs = 0;
-      playCue("stop");
-    }
+    const starting = demoState === "idle";
+    demoState = starting ? "recording" : "idle";
+    demoSecs = 0;
     paintHero();
+    playCue(starting ? "start" : "stop");
   });
   if (pauseBtn) pauseBtn.addEventListener("click", () => {
+    let cue = "";
     if (demoState === "recording") {
       demoState = "paused";
-      playCue("pause");
+      cue = "pause";
     } else if (demoState === "paused") {
       demoState = "recording";
-      playCue("resume");
+      cue = "resume";
     }
     paintHero();
+    if (cue) playCue(cue);
   });
   if (sceneBtn) sceneBtn.addEventListener("click", () => showHeroScene(sceneIdx + 1));
   showHeroScene(0);
+
+  // ---------- 快速入门：三步引导 ----------
+  const guideSteps = $$(".guide-step");
+  const guideItems = $$(".guide-item");
+  const guidePanes = $$(".guide-pane");
+  const guideCount = $("#guide-count");
+  const guidePrev = $("#guide-prev");
+  const guideNext = $("#guide-next");
+  let guideIdx = 0;
+  function paintGuide() {
+    if (!guideSteps.length) return;
+    guideSteps.forEach((btn, i) => {
+      const on = i === guideIdx;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-selected", String(on));
+      const item = btn.closest(".guide-item");
+      if (item) item.classList.toggle("is-active", on);
+    });
+    guidePanes.forEach((pane, i) => pane.classList.toggle("is-active", i === guideIdx));
+    if (guideCount) guideCount.textContent = L(`第 ${guideIdx + 1} 页 / 共 ${guideSteps.length} 页`, `Step ${guideIdx + 1} of ${guideSteps.length}`);
+    if (guidePrev) guidePrev.disabled = guideIdx === 0;
+    if (guideNext) guideNext.disabled = guideIdx === guideSteps.length - 1;
+    const gw = $(".g-rec-window");
+    if (gw) {
+      gw.classList.remove("is-recording");
+      if (guideIdx === 1) { void gw.offsetWidth; gw.classList.add("is-recording"); }
+    }
+  }
+  function goGuide(i) {
+    guideIdx = Math.max(0, Math.min(guideSteps.length - 1, i));
+    paintGuide();
+  }
+  guideSteps.forEach((btn, i) => btn.addEventListener("click", () => goGuide(i)));
+  if (guidePrev) guidePrev.addEventListener("click", () => goGuide(guideIdx - 1));
+  if (guideNext) guideNext.addEventListener("click", () => goGuide(guideIdx + 1));
+  paintGuide();
+
+  // ---------- 更新日志：默认只展开最近 5 个版本 ----------
+  const logMoreBtn = $("#log-more");
+  const logExtraItems = $$(".log-item[data-extra]");
+  let logExpanded = false;
+  function paintLogMore() {
+    if (!logMoreBtn) return;
+    logExtraItems.forEach((el) => { el.hidden = !logExpanded; });
+    logMoreBtn.textContent = logExpanded ? L("收起", "Show less") : L("查看更多", "Show more");
+    logMoreBtn.setAttribute("aria-expanded", String(logExpanded));
+  }
+  if (logMoreBtn) logMoreBtn.addEventListener("click", () => {
+    logExpanded = !logExpanded;
+    paintLogMore();
+  });
+  paintLogMore();
 
   // 提示音风格下拉：首屏与「录制提示」演示各一个，选中即试听 start，两处同步。
   function fillStyleSelects() {
@@ -553,16 +612,19 @@
       demoHint: "这里可以直接点：开始、暂停、继续、结束都会响提示音，红框和计时跟着变。",
       featTitle: "点一下，直接看它怎么工作", featLead: "五种常用能力，点开哪一项就能直接试。",
       tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabKeys: "热键与防误触", tabPrivacy: "更新与隐私",
-      featLink: "看实现说明 →", cmpTitle: "放在一起看", cmpLead: "只列和日常录屏有关的几项，省得来回切窗口查。",
-      cmpDiff: "只看差异项",
+      featLink: "看实现说明 →", cmpTitle: "放在一起看",
       cmpNote: "数据核对日期 2026-12-19。“—”表示未查到可靠公开资料，不代表对方一定做不到。",
       dlBtn: "下载", dlExe: "只要 exe", sizeNote: '单文件 exe：约 492 KB（503,296 字节，v0.5.9 本机构建实测）',
       thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
       navFeat: "特性", navQuick: "快速入门", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答", navAbout: "关于",
       kickQuick: "快速入门", quickTitle: "三步开始录制", quickLead: "下载即用，不需要安装，也不用注册账号。",
       quick1T: "下载并运行", quick1D: '下载压缩包并解压，双击 <code>RECFrame.exe</code>。程序会常驻系统托盘。',
-      quick2T: "按热键录制", quick2D: '按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按同一键也可暂停或继续。',
+      quick2T: "按热键录制", quick2D: '按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按 <kbd>Shift</kbd> + <kbd>PrtSc</kbd> 暂停或继续。',
       quick3T: "保存并发送", quick3D: '录制结束后生成 MP4，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。',
+      guidePrev: "上一步", guideNext: "下一步",
+      guideS1Run: "双击运行，不用安装", guideS1ToastT: "已启动", guideS1ToastD: '按 <kbd>PrtSc</kbd> 开始或结束录制', guideS1Tray: "系统托盘",
+      sceneCode: "代码录屏", gCodeComment: "// 红框和计时只提示，不进成片",
+      guideS3Saved: "MP4 已保存", guideS3File: "录制结束自动生成", guideS3Copy: "视频文件已复制", guideS3Paste: '聊天窗口 <kbd>Ctrl</kbd> + <kbd>V</kbd> 发送',
       kickFeat: "功能演示", kickCmp: "对比", kickDl: "下载", kickLog: "更新", hLog: "最近更新", kickRoad: "路线图", hRoad: "接下来做什么",
       kickFaq: "问答", hFaq: "你可能想问", kickAbout: "关于", hAbout: "谁做的，怎么联系",
       repo: "GitHub 仓库", dlCount: "已下载", siteUv: "本站访问", times: "次",
@@ -575,16 +637,19 @@
       demoHint: "This block is live: start, pause, resume and stop play a cue, and the frame and timer react.",
       featTitle: "Tap a tab and try it", featLead: "Five everyday capabilities. Pick one and try it right there.",
       tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabKeys: "Hotkeys", tabPrivacy: "Updates",
-      featLink: "How it works →", cmpTitle: "Side by side", cmpLead: "Only the few things that matter for everyday capture.",
-      cmpDiff: "Show differences only",
+      featLink: "How it works →", cmpTitle: "Side by side",
       cmpNote: "Data checked 2026-12-19. A dash means no reliable public data was found, not that it is impossible.",
       dlBtn: "Download", dlExe: "EXE only", sizeNote: 'Single exe: ~492 KB (503,296 bytes, measured on the local v0.5.9 build)',
       thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
       navFeat: "Features", navQuick: "Quick start", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ", navAbout: "About",
       kickQuick: "Quick start", quickTitle: "Start recording in three steps", quickLead: "Download and run. No installer, no account.",
       quick1T: "Download and run", quick1D: 'Download the ZIP and extract it, then double-click <code>RECFrame.exe</code>. It stays in the system tray.',
-      quick2T: "Press the hotkey", quick2D: 'Press <kbd>PrtSc</kbd> to start recording; a red frame and timer appear. Press again to stop, or use the same key to pause and resume.',
+      quick2T: "Press the hotkey", quick2D: 'Press <kbd>PrtSc</kbd> to start recording; a red frame and timer appear. Press again to stop, or <kbd>Shift</kbd> + <kbd>PrtSc</kbd> to pause and resume.',
       quick3T: "Save and send", quick3D: 'A MP4 is saved when recording ends and the video file is copied to the clipboard. Press <kbd>Ctrl</kbd> + <kbd>V</kbd> in a chat window to send it.',
+      guidePrev: "Previous", guideNext: "Next",
+      guideS1Run: "Run the exe, no installer", guideS1ToastT: "Started", guideS1ToastD: 'Press <kbd>PrtSc</kbd> to start or stop', guideS1Tray: "System tray",
+      sceneCode: "Code capture", gCodeComment: "// Frame and timer are display-only",
+      guideS3Saved: "MP4 saved", guideS3File: "Created when recording stops", guideS3Copy: "Video file copied", guideS3Paste: '<kbd>Ctrl</kbd> + <kbd>V</kbd> in chat to send',
       kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
       kickFaq: "FAQ", hFaq: "Questions you may have", kickAbout: "About", hAbout: "Who made this",
       repo: "GitHub repository", dlCount: "Downloads", siteUv: "Visits", times: "",
@@ -1066,10 +1131,6 @@
       },
     },
   ];
-  const cmpVisible = { wing: true, wcap: true, obs: true, qq: true };
-  let cmpDiffOnly = false;
-  let cmpSort = null;
-
   const tr = (zh) => (lang === "en" && TEXT_EN[zh]) ? TEXT_EN[zh] : zh;
 
   function cmpCellHtml(cell, hl) {
@@ -1085,88 +1146,35 @@
   function renderCompare() {
     const table = $("#cmp-table");
     const cards = $("#cmp-cards");
-    const sources = $("#cmp-sources");
     if (!table || !cards) return;
-    const visibleTools = TOOLS.filter((t) => t.hl || cmpVisible[t.key]);
-    let rows = CMP_ROWS.slice();
-    if (cmpSort) {
-      rows.sort((a, b) => {
-        const ra = RANK[a.cells[cmpSort] ? a.cells[cmpSort].st : "dash"];
-        const rb = RANK[b.cells[cmpSort] ? b.cells[cmpSort].st : "dash"];
-        return rb - ra;
-      });
-    }
-    const diffRows = rows.filter((row) => {
-      if (!cmpDiffOnly) return true;
-      const rec = row.cells.rec ? row.cells.rec.st : "dash";
-      return TOOLS.some((t) => !t.hl && cmpVisible[t.key] && row.cells[t.key] && row.cells[t.key].st !== rec);
-    });
 
     let head = "<thead><tr><th>" + tr("项目") + "</th>";
-    visibleTools.forEach((t) => {
+    TOOLS.forEach((t) => {
       const label = t.hl ? "RECFrame" : tr(TOOLS_LABEL[t.key]);
-      const cls = t.hl ? ' class="hl"' : ' class="tool-head"';
-      head += `<th${cls} data-tool="${t.key}">${label}${t.hl ? "" : '<span class="sort-hint" aria-hidden="true"> ↕</span>'}</th>`;
+      head += `<th${t.hl ? ' class="hl"' : ' class="tool-head"'}>${label}</th>`;
     });
     head += "</tr></thead>";
 
     let body = "<tbody>";
-    diffRows.forEach((row) => {
+    CMP_ROWS.forEach((row) => {
       body += `<tr data-dim="${row.dim}"><td>${tr(row.dim)}</td>`;
-      visibleTools.forEach((t) => body += cmpCellHtml(row.cells[t.key], t.hl));
+      TOOLS.forEach((t) => { body += cmpCellHtml(row.cells[t.key], t.hl); });
       body += "</tr>";
     });
     body += "</tbody>";
     table.innerHTML = head + body;
 
-    $$("th.tool-head", table).forEach((th) => {
-      th.addEventListener("click", () => {
-        const key = th.dataset.tool;
-        cmpSort = cmpSort === key ? null : key;
-        renderCompare();
-      });
-    });
-
     let cardHtml = "";
-    diffRows.forEach((row) => {
+    CMP_ROWS.forEach((row) => {
       const rec = row.cells.rec;
       cardHtml += `<article class="cmp-card"><h3>${tr(row.dim)}</h3><div class="cmp-card-row cmp-rec">${cmpCellHtml(rec, true)}</div>`;
       TOOLS.forEach((t) => {
-        if (t.hl || !cmpVisible[t.key]) return;
+        if (t.hl) return;
         cardHtml += `<div class="cmp-card-row"><span class="cmp-card-tool">${tr(TOOLS_LABEL[t.key])}</span>${cmpCellHtml(row.cells[t.key], false)}</div>`;
       });
       cardHtml += "</article>";
     });
     cards.innerHTML = cardHtml;
-
-    if (sources) {
-      const items = [];
-      diffRows.forEach((row) => {
-        const urls = Object.keys(row.src || {}).map((k) => row.src[k]);
-        if (urls.length) items.push(`<li>${tr(row.dim)}：${urls.map((u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`).join(" · ")}</li>`);
-      });
-      sources.innerHTML = items.join("");
-    }
-  }
-
-  function renderCmpControls() {
-    const box = $("#cmp-tool-checks");
-    if (!box) return;
-    box.innerHTML = "";
-    TOOLS.filter((t) => !t.hl).forEach((t) => {
-      const label = document.createElement("label");
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = cmpVisible[t.key];
-      cb.addEventListener("change", () => { cmpVisible[t.key] = cb.checked; renderCompare(); });
-      const span = document.createElement("span");
-      span.textContent = tr(TOOLS_LABEL[t.key]);
-      label.appendChild(cb);
-      label.appendChild(span);
-      box.appendChild(label);
-    });
-    const diff = $("#cmp-diff-only");
-    if (diff) diff.addEventListener("change", () => { cmpDiffOnly = diff.checked; renderCompare(); });
   }
 
   // ---------- 版本与下载链接：集中用 APP_VERSION ----------
@@ -1241,7 +1249,6 @@
   } catch (e) {}
   saveLang(lang);
   applyVersion();
-  renderCmpControls();
   renderCompare();
   equalizeMockHeights();
   loadDownloadCount();
@@ -1252,7 +1259,8 @@
     saveLang(lang === "en" ? "zh" : "en");
     renderFeature(activeTab);
     paintHero();
-    renderCmpControls();
+    paintGuide();
+    paintLogMore();
     renderCompare();
     equalizeMockHeights();
   });
