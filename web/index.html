@@ -74,7 +74,6 @@
         <a href="#compare" data-i18n="navCmp">对比</a>
         <a href="#download" data-i18n="navDl">下载</a>
         <a href="#changelog" data-i18n="navLog">更新</a>
-        <a href="#faq" data-i18n="navFaq">问答</a>
       </nav>
 
       <div class="nav-actions">
@@ -130,6 +129,14 @@
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.6 4.4v7.1H3V5.5Zm8.9-1.3L21 2.9v8.6h-9.1V4.2ZM3 12.6h7.6v7.1L3 18.6v-6Zm8.9 0H21v8.5l-9.1-1.3v-7.2Z"/></svg>
               <span>Windows 10 / 11</span>
             </span>
+            <span class="platform-item is-soon" title="正在开发中">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9-1.6 0-3.1 1-4 2.4-1.7 2.9-.4 7.2 1.2 9.6.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.6-3.5ZM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.5Z"/></svg>
+              <span data-i18n="macosSoon">macOS · 开发中</span>
+            </span>
+            <span class="platform-item is-soon" title="正在开发中">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="m8 9 2.5 2L8 13m5.5 0H16"/></svg>
+              <span data-i18n="linuxSoon">Linux · 开发中</span>
+            </span>
             <button type="button" class="platform-item is-link" id="rust-badge" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m8 9-4 3 4 3m8-6 4 3-4 3m-2.5-9-3 12"/></svg>
               <span data-i18n="rustBadge">Rust 原生单文件</span>
@@ -142,6 +149,13 @@
             </a>
           </div>
         </div>
+          <p class="site-stats" id="site-stats" aria-label="下载与访问统计">
+            <span class="stat-item" id="stat-download" hidden><span data-i18n="dlCount">已下载</span> <strong id="dl-count">—</strong><span data-i18n="times">次</span></span>
+            <span class="stat-sep" id="stat-sep-1" hidden aria-hidden="true">·</span>
+            <span class="stat-item" id="stat-uv" hidden><span id="busuanzi_container_site_uv"><span data-i18n="visitUv">访客</span> <span id="busuanzi_value_site_uv">—</span></span></span>
+            <span class="stat-sep" id="stat-sep-2" hidden aria-hidden="true">·</span>
+            <span class="stat-item" id="stat-pv" hidden><span data-i18n="visitPv">访问</span> <span id="busuanzi_value_site_pv">—</span></span>
+          </p>
 
         <div class="hero-demo">
           <div class="demo-toolbar" role="group" aria-label="取景演示控制">
@@ -152,7 +166,6 @@
               <span data-i18n="demoScene">换个画面</span>
             </button>
             <div class="style-select-wrap">
-              <span data-i18n="styleLabel">提示音风格</span>
               <div class="style-picker" data-style-picker>
                 <button type="button" class="style-picker-btn" aria-haspopup="listbox" aria-expanded="false"><span class="style-picker-value">柔和</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
                 <div class="style-picker-menu" role="listbox" hidden></div>
@@ -160,7 +173,7 @@
             </div>
           </div>
 
-          <div class="capture-window is-recording" id="demo-window">
+          <div class="capture-window" id="demo-window">
             <div class="win-chrome">
               <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="win-title" id="demo-win-title">代码录屏</span>
@@ -225,6 +238,17 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
         </div>
       </div>
     </section>
+    <section class="spec-strip" aria-label="核心规格">
+      <div class="wrap spec-row">
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 8v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="m3 8 9 5 9-5-9-5-9 5Z"/></svg><span data-i18n="specSingleFile">单文件，解压即用</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15v-4m5 4V9m5 6v-3"/></svg><span data-i18n="specMemoryRelease">录完释放编码器与纹理池</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg><span data-i18n="specPresets">预设支持 8K / 360 FPS</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg><span data-i18n="specRedFrame">四边红框，不进成片</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z"/></svg><span data-i18n="specCodec">硬编优先，软编兜底</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="specGpu">核显 / 独显都能用</span></span>
+      </div>
+    </section>
+
 
     <section class="band" id="features">
       <div class="wrap">
@@ -277,17 +301,6 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
 
         <div class="table-wrap" tabindex="0" aria-label="录屏工具对比，可左右滑动">
           <table class="cmp-table" id="cmp-table"></table>
-        </div>
-        <div class="cmp-foot">
-          <ol class="cmp-footnotes" id="cmp-footnotes">
-            <li id="cmp-fn-1"><a class="cmp-ref" href="#cmp-fn-1">1</a> <span data-i18n="fnDate"></span></li>
-            <li id="cmp-fn-2"><a class="cmp-ref" href="#cmp-fn-2">2</a> <span data-i18n="fnDash"></span></li>
-            <li id="cmp-fn-3"><a class="cmp-ref" href="#cmp-fn-3">3</a> <span data-i18n="fnMem"></span></li>
-          </ol>
-          <details class="cmp-sources" id="cmp-source-details">
-            <summary data-i18n="sourcesTitle">数据来源</summary>
-            <div class="cmp-source-list" id="cmp-source-list"></div>
-          </details>
         </div>
       </div>
     </section>
@@ -423,14 +436,18 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             <p class="sec-kicker" data-i18n="kickDl">下载</p>
             <h2>RECFrame <span class="num" id="release-version">v0.5.9</span></h2>
             <p class="download-lead" data-i18n-html="dlLead">Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。</p>
-            <p class="download-stats" id="download-stats">
-              <span class="dl-stat"><span data-i18n="dlCount">已下载</span> <strong id="dl-count">—</strong><span data-i18n="times">次</span></span>
-              <span class="stats-sep" aria-hidden="true">·</span>
-              <span id="busuanzi_container_site_uv" class="dl-stat"><span data-i18n="visitUv">访客</span> <span id="busuanzi_value_site_uv">—</span></span>
-              <span class="stats-sep" aria-hidden="true">·</span>
-              <span id="busuanzi_container_site_pv" class="dl-stat"><span data-i18n="visitPv">访问</span> <span id="busuanzi_value_site_pv">—</span></span>
+            <p class="download-stats" id="download-stats" aria-label="下载与访问统计">
+              <span class="dl-stat" id="download-stat-dl" hidden><span data-i18n="dlCount">已下载</span> <strong id="download-dl-count">—</strong><span data-i18n="times">次</span></span>
+              <span class="stats-sep" id="download-sep-1" hidden aria-hidden="true">·</span>
+              <span class="dl-stat" id="download-stat-uv" hidden><span data-i18n="visitUv">访客</span> <span id="download-uv">—</span></span>
+              <span class="stats-sep" id="download-sep-2" hidden aria-hidden="true">·</span>
+              <span class="dl-stat" id="download-stat-pv" hidden><span data-i18n="visitPv">访问</span> <span id="download-pv">—</span></span>
             </p>
-            <p class="stats-src" data-i18n="statsSrc">下载次数来自 GitHub Releases 公开接口；访问量来自 Busuanzi 统计。</p>
+            <p class="stats-src" data-i18n="statsSrc">下载次数来自 GitHub Releases 累计 download_count；访问量来自不蒜子。</p>
+            <div class="soon-row" aria-label="其他平台">
+              <span class="soon-pill" data-i18n="macosSoon">macOS · 开发中</span>
+              <span class="soon-pill" data-i18n="linuxSoon">Linux · 开发中</span>
+            </div>
             <div class="download-actions">
               <a class="btn btn-primary js-download" id="download-zip" href="https://github.com/sysyqy/recframe/releases/download/v0.5.9/RECFrame-v0.5.9-windows-x64.zip">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -438,7 +455,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
                 </svg>
                 <span data-i18n="dlBtn">下载</span>
               </a>
-              <a class="btn js-download" id="download-exe" href="https://github.com/sysyqy/recframe/releases/download/v0.5.9/RECFrame-v0.5.9.exe" data-i18n="dlExe">只要 exe</a>
+              <a class="btn js-download" id="download-exe" href="https://github.com/sysyqy/recframe/releases/download/v0.5.9/RECFrame-v0.5.9.exe" data-i18n="dlExe">下载 RECFrame.exe</a>
             </div>
             <p class="download-meta" data-i18n="dlMeta">免费，无广告，无需账号 · exe 约 492 KB · Apache-2.0</p>
           </div>
@@ -498,7 +515,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
               </ul>
             </details>
 
-            <details class="log-item">
+            <details class="log-item" data-extra hidden>
               <summary>
                 <span class="log-ver">v0.5.6</span>
                 <span class="log-date">2026-12-19</span>
@@ -700,7 +717,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
                 <span>录着录着误触停止键怎么办？</span>
                 <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </summary>
-              <div class="faq-body">设置里把“停止键”改成“长按确认”，可选 0.5–2.0 秒（0.5 / 0.8 / 1.0 / 1.2 / 1.5 / 2.0 秒档位）；长按期间不会重复触发，按一下不会中断。默认是按一下结束，连按也有防抖。</div>
+              <div class="faq-body">设置里把“停止键”改成“长按确认”，可选按一下、0.5 秒、1 秒、1.5 秒；长按期间不会重复触发，按一下不会中断。默认是按一下结束，连按也有防抖。</div>
             </details>
 
             <details class="faq-item">
@@ -744,9 +761,20 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
         <a href="https://github.com/sysyqy/recframe/issues" target="_blank" rel="noopener" data-i18n="footerFeedback">反馈</a>
         <a href="./privacy.html" data-i18n="footerPrivacy">隐私</a>
       </nav>
-      <span class="footer-copy">© 2026 SYSYQY · Apache-2.0</span>
-    </div>
-  </footer>
+      <span class="footer-copy" data-i18n="footerLegal">© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中</span>
+      </div>
+      <details class="source-notes" id="source-notes">
+        <summary data-i18n="sourcesTitle">数据来源与校对</summary>
+        <div class="source-notes-body">
+          <p class="source-condition" data-i18n="fnMem"></p>
+          <p class="source-condition" data-i18n="fnDash"></p>
+          <p class="source-condition" data-i18n="fnMethod"></p>
+          <p class="source-condition" data-i18n="fnSizeMethod"></p>
+          <p class="source-date" data-i18n="fnDate"></p>
+          <div class="cmp-source-list" id="cmp-source-list"></div>
+        </div>
+      </details>
+    </footer>
 
 
   <dialog class="info-dialog" id="rust-dialog">
