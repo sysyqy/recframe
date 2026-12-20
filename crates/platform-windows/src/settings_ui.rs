@@ -591,7 +591,7 @@ fn page1_mod_rect(row_y: i32, i: i32) -> Frame {
 }
 
 fn page2_target_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 184, 82, 184, 28)
+    Frame::new(content_right(w) - PAD_R - 184, 88, 184, 28)
 }
 
 fn page1_countdown_edit() -> Frame {
@@ -607,7 +607,7 @@ fn page1_hold_edit() -> Frame {
 }
 
 fn page2_row_y(i: i32) -> i32 {
-    172 + i * 38
+    220 + i * 36
 }
 
 fn page2_fps_dropdown(w: i32) -> Frame {
@@ -639,15 +639,15 @@ fn page2_bitrate_edit() -> Frame {
 }
 
 fn page3_border_dropdown() -> Frame {
-    Frame::new(312, 210, 148, 28)
+    Frame::new(312, 256, 148, 28)
 }
 
 fn page3_sound_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 184, 282, 184, 28)
+    Frame::new(content_right(w) - PAD_R - 184, 308, 184, 28)
 }
 
 fn page3_mic_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 190, 436, 190, 28)
+    Frame::new(content_right(w) - PAD_R - 190, 452, 190, 28)
 }
 
 fn edit_inner(field: Frame) -> Frame {
@@ -1600,16 +1600,15 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 dd_arrow_shape(sf, page1_hold_dropdown(lw), true, s);
             }
             2 => {
-                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 84), s);
-                divider_shape(sf, CONTENT_X + PAD_R, 116, cw - PAD_R * 2, s);
+                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 132), s);
                 field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
                 dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
-                let pv = Frame::new(CONTENT_X + PAD_R, 88, 144, 81);
+                let pv = Frame::new(CONTENT_X + PAD_R, 120, 144, 81);
                 fill_round(sf, pv, 6, ui::CARD_ALT, 1.0, s);
                 stroke_round(sf, pv, 6, 1.0, ui::BORDER, 1.0, s);
 
-                card_shape(sf, Frame::new(CONTENT_X, 172, cw, 240), s);
-                for y in [210, 248, 286, 324, 362] {
+                card_shape(sf, Frame::new(CONTENT_X, 220, cw, 220), s);
+                for y in [256, 292, 328, 364, 400] {
                     divider_shape(sf, CONTENT_X + PAD_R, y, cw - PAD_R * 2, s);
                 }
                 field_shape(sf, page2_fps_dropdown(lw), view.open_dropdown == Some(ID_FPS), true, s);
@@ -1629,17 +1628,17 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 toggle_shape(sf, right, page2_row_y(5), 38, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, s);
             }
             _ => {
-                card_shape(sf, Frame::new(CONTENT_X, 76, 282, 176), s);
-                preview_scene_shape(sf, Frame::new(202, 88, 258, 108), draft, s);
-                divider_shape(sf, 204, 204, 254, s);
+                card_shape(sf, Frame::new(CONTENT_X, 76, 318, 210), s);
+                preview_scene_shape(sf, Frame::new(202, 88, 288, 162), draft, s);
+                divider_shape(sf, 204, 252, 294, s);
                 field_shape(sf, page3_border_dropdown(), view.open_dropdown == Some(ID_BORDER_WIDTH), true, s);
                 dd_arrow_shape(sf, page3_border_dropdown(), true, s);
 
-                let rx = 482;
-                let r_right = rx + 216 - PAD_R;
-                card_shape(sf, Frame::new(rx, 76, 216, 176), s);
+                let rx = 520;
+                let r_right = rx + 178 - PAD_R;
+                card_shape(sf, Frame::new(rx, 76, 178, 210), s);
                 for y in [120, 164, 208] {
-                    divider_shape(sf, rx + PAD_R, y, 216 - PAD_R * 2, s);
+                    divider_shape(sf, rx + PAD_R, y, 178 - PAD_R * 2, s);
                 }
                 let t = |id: i32| view.hover == Some(Action::Toggle(id));
                 toggle_shape(sf, r_right, 76, ROW_H, draft.show_border, t(ID_SHOW_BORDER), true, s);
@@ -1647,15 +1646,15 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 toggle_shape(sf, r_right, 164, ROW_H, draft.record_control_bar, t(ID_RECORD_BAR), !toggle_disabled(draft, ID_RECORD_BAR), s);
                 toggle_shape(sf, r_right, 208, ROW_H, draft.sound_effects, t(ID_SOUND_EFFECTS), true, s);
 
-                card_shape(sf, Frame::new(CONTENT_X, 264, cw, 64), s);
+                card_shape(sf, Frame::new(CONTENT_X, 296, cw, 64), s);
                 field_shape(sf, page3_sound_dropdown(lw), view.open_dropdown == Some(ID_SOUND_STYLE), true, s);
                 dd_arrow_shape(sf, page3_sound_dropdown(lw), true, s);
 
-                card_shape(sf, Frame::new(CONTENT_X, 340, cw, 132), s);
-                divider_shape(sf, CONTENT_X + PAD_R, 384, cw - PAD_R * 2, s);
-                divider_shape(sf, CONTENT_X + PAD_R, 428, cw - PAD_R * 2, s);
-                toggle_shape(sf, right, 340, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, s);
-                toggle_shape(sf, right, 384, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, s);
+                card_shape(sf, Frame::new(CONTENT_X, 372, cw, 132), s);
+                divider_shape(sf, CONTENT_X + PAD_R, 416, cw - PAD_R * 2, s);
+                divider_shape(sf, CONTENT_X + PAD_R, 460, cw - PAD_R * 2, s);
+                toggle_shape(sf, right, 372, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, s);
+                toggle_shape(sf, right, 416, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, s);
                 field_shape(sf, page3_mic_dropdown(lw), view.open_dropdown == Some(ID_MIC_DEVICE), draft.record_microphone, s);
                 dd_arrow_shape(sf, page3_mic_dropdown(lw), draft.record_microphone, s);
             }
@@ -1668,7 +1667,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         if let Some(thumb) = view.target_thumb {
             canvas.draw_bitmap(
                 px(CONTENT_X + PAD_R, s) as i32,
-                px(88, s) as i32,
+                px(120, s) as i32,
                 px(144, s) as i32,
                 px(81, s) as i32,
                 &thumb.pixels,
@@ -1676,7 +1675,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 thumb.h,
             );
         } else {
-            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 88, 144, 81), ui::INK_MUTED, s);
+            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 120, 144, 81), ui::INK_MUTED, s);
         }
     }
 
@@ -1783,12 +1782,12 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             }
         }
         2 => {
-            draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD_R, 82, 180, 28), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD_R, 88, 180, 28), ui::INK, s);
             draw_label(
                 canvas,
                 res.font_sub,
                 &draft.last_target_text,
-                Frame::new(CONTENT_X + PAD_R + 74, 118, cw - PAD_R * 2 - 74, 36),
+                Frame::new(CONTENT_X + PAD_R + 156, 120, cw - PAD_R * 2 - 156, 36),
                 ui::INK_SUB,
                 s,
             );
@@ -1827,15 +1826,15 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             draw_label(canvas, res.font_body, "录制鼠标光标", Frame::new(CONTENT_X + PAD_R, page2_row_y(5), 320, 38), ui::INK, s);
         }
         _ => {
-            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 210, 104, 28), ui::INK, s);
+            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 256, 104, 28), ui::INK, s);
             let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
             let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
-            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(496, 76, 132, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(532, 76, 154, ROW_H), ui::INK, s);
             draw_label(
                 canvas,
                 res.font_body,
                 "将取景边框录入成片",
-                Frame::new(496, 120, 132, ROW_H),
+                Frame::new(532, 120, 154, ROW_H),
                 if dis_border { ui::INK_DISABLED } else { ui::INK },
                 s,
             );
@@ -1843,19 +1842,19 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 canvas,
                 res.font_body,
                 "将时间码录入成片",
-                Frame::new(496, 164, 132, ROW_H),
+                Frame::new(532, 164, 154, ROW_H),
                 if dis_bar { ui::INK_DISABLED } else { ui::INK },
                 s,
             );
-            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(496, 208, 132, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 282, 240, 28), ui::INK, s);
-            draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 340, 360, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD_R, 384, 320, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(532, 208, 154, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 308, 240, 28), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 372, 360, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD_R, 416, 320, ROW_H), ui::INK, s);
             draw_label(
                 canvas,
                 res.font_body,
                 "麦克风设备",
-                Frame::new(CONTENT_X + PAD_R, 428, 280, ROW_H),
+                Frame::new(CONTENT_X + PAD_R, 460, 280, ROW_H),
                 if draft.record_microphone { ui::INK } else { ui::INK_DISABLED },
                 s,
             );
@@ -3319,6 +3318,38 @@ mod tests {
                 assert!(f.x >= CONTENT_X);
             }
         }
+    }
+
+
+    #[test]
+    fn page2_thumbnail_stays_inside_card_and_clear_of_label() {
+        let card1 = Frame::new(CONTENT_X, 76, content_right(WIN_W) - CONTENT_X, 132);
+        let label = Frame::new(CONTENT_X + PAD_R, 88, 180, 28);
+        let thumb = Frame::new(CONTENT_X + PAD_R, 120, 144, 81);
+        let card2 = Frame::new(CONTENT_X, 220, content_right(WIN_W) - CONTENT_X, 220);
+        let last_target = Frame::new(
+            CONTENT_X + PAD_R + 156,
+            120,
+            content_right(WIN_W) - CONTENT_X - PAD_R * 2 - 156,
+            36,
+        );
+
+        assert!(thumb.x >= card1.x && thumb.right() <= card1.right());
+        assert!(thumb.y >= card1.y && thumb.bottom() <= card1.bottom());
+        assert!(thumb.x >= label.right() || label.x >= thumb.right() || thumb.y >= label.bottom() || label.y >= thumb.bottom());
+        assert!(thumb.right() <= last_target.x);
+        assert!(card2.bottom() <= WIN_H - 20);
+    }
+
+    #[test]
+    fn page3_preview_is_strict_16_9_and_cards_fit_page() {
+        let scene = Frame::new(202, 88, 288, 162);
+        let left = Frame::new(CONTENT_X, 76, 318, 210);
+        let right = Frame::new(520, 76, 178, 210);
+        assert_eq!(scene.w * 9, scene.h * 16);
+        assert!(left.right() <= right.x);
+        assert!(right.right() <= content_right(WIN_W));
+        assert!(left.bottom() <= WIN_H - 20);
     }
 
     #[test]
