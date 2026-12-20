@@ -26,6 +26,7 @@ window.RECFRAME_TEXT_EN = {
   "\"热键\"": "\"Hotkey\"",
   "录一句话的事，别做成一道工序": "Recording should take one shortcut, not a workflow",
   "常驻托盘。按热键开始，再按一次存成 MP4 并复制视频。文件名自带日期和时分秒，不用回头改名。": "Lives in the tray. Press the hotkey to start; press again to save an MP4 and copy the video. The file name carries date and time, so there is no renaming afterwards.",
+  "程序常驻系统托盘。按热键开始录制，再按一次保存视频并复制文件，文件名自动带上日期和时间。": "RECFrame lives in the system tray. Press the hotkey to start; press again to save the video and copy the file, with the date and time already in the file name.",
   "红框不进成片": "Frame stays out of video",
   "智能画质": "Smart quality",
   "随时暂停": "Pause anytime",

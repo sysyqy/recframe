@@ -248,11 +248,11 @@
     applyStaticText();
     const ghEl = $("#nav-github");
     if (ghEl) { ghEl.title = dict.repo; ghEl.setAttribute("aria-label", dict.repo); }
-    fillStyleSelects();
     if (typeof applyTheme === "function" && typeof mode === "string") applyTheme(mode, false);
     paintHero();
     paintGuide();
     paintLogMore();
+    paintStylePickers();
     try { localStorage.setItem("recframe-lang", next); } catch (e) {}
   };
 
@@ -358,67 +358,100 @@
   });
   paintLogMore();
 
-  // 提示音风格下拉：首屏与「录制提示」演示各一个，选中即试听 start，两处同步。
-  function fillStyleSelects() {
-    $$("select.style-select").forEach((sel) => {
-      const prev = sel.value;
-      sel.innerHTML = "";
-      STYLE_OPTS.forEach(([k, zh, en]) => {
-        const o = document.createElement("option");
-        o.value = k;
-        o.textContent = lang === "en" ? en : zh;
-        sel.appendChild(o);
+  // 提示音风格：自定义网格菜单，首屏与「录制提示」演示共用，不会溢出卡片。
+  function styleLabelOf(key) {
+    const item = STYLE_OPTS.find(([k]) => k === key) || STYLE_OPTS[0];
+    return lang === "en" ? item[2] : item[1];
+  }
+  function paintStylePickers() {
+    $$(".style-picker").forEach((picker) => {
+      const val = $(".style-picker-value", picker);
+      if (val) val.textContent = styleLabelOf(soundStyle);
+      $$(".style-picker-opt", picker).forEach((b) => {
+        const on = b.dataset.value === soundStyle;
+        b.textContent = styleLabelOf(b.dataset.value);
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
       });
-      sel.value = prev && CUES[prev] ? prev : soundStyle;
-      soundStyle = sel.value;
     });
   }
-  function bindStyleSelect(sel) {
-    if (!sel || sel.dataset.bound === "1") return;
-    sel.dataset.bound = "1";
-    sel.addEventListener("change", () => {
-      soundStyle = sel.value;
-      $$("select.style-select").forEach((s) => { if (s !== sel) s.value = soundStyle; });
-      playCue("start", soundStyle);
+  function closeStylePickers(except) {
+    $$(".style-picker").forEach((picker) => {
+      if (picker === except) return;
+      picker.classList.remove("is-open");
+      const btn = $(".style-picker-btn", picker);
+      const menu = $(".style-picker-menu", picker);
+      if (btn) btn.setAttribute("aria-expanded", "false");
+      if (menu) menu.hidden = true;
     });
   }
-  $$("select.style-select").forEach(bindStyleSelect);
+  function buildStylePicker(picker) {
+    if (!picker || picker.dataset.bound === "1") return;
+    const btn = $(".style-picker-btn", picker);
+    const menu = $(".style-picker-menu", picker);
+    if (!btn || !menu) return;
+    picker.dataset.bound = "1";
+    menu.innerHTML = "";
+    STYLE_OPTS.forEach(([k]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "style-picker-opt";
+      b.dataset.value = k;
+      b.setAttribute("role", "option");
+      b.addEventListener("click", () => {
+        soundStyle = k;
+        closeStylePickers();
+        paintStylePickers();
+        playCue("start", soundStyle);
+      });
+      menu.appendChild(b);
+    });
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = menu.hidden;
+      closeStylePickers(picker);
+      menu.hidden = !open;
+      picker.classList.toggle("is-open", open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+  function initStylePickers(root = document) {
+    $$(".style-picker", root).forEach(buildStylePicker);
+    paintStylePickers();
+  }
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".style-picker")) closeStylePickers();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeStylePickers();
+  });
+  initStylePickers();
 
   // ---------- 特性：五项统一结构，右侧全是可操作演示 ----------
   const FEATURES = {
     frame: {
-      index: "01 / 05",
-      title: "四边红框，开录一眼就知道",
+      title: "四边红框，<br>开录一眼就知道",
       desc: "录制时屏幕四边亮起红框，右上角显示计时，暂停变成琥珀色，结束时向中间收拢。红框和时间码默认只给你看，不写进成片。",
-      link: "https://github.com/sysyqy/recframe#readme",
       actions: [],
     },
     quality: {
-      index: "02 / 05",
-      title: "默认组合已经够用，想改也能细调",
+      title: "默认组合已经够用，<br>想改也能细调",
       desc: "默认 1080p、H.264、智能画质。也能换 HEVC、4K、8K、更高帧率或固定码率；上限跟显示器刷新率和编码器能力走。",
-      link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
       actions: [{ label: "恢复默认组合", act: "qualityReset" }],
     },
     memory: {
-      index: "03 / 05",
-      title: "停录就回收，空闲也不留着",
+      title: "停录就回收，<br>空闲也不留着",
       desc: "固定纹理池，录制时内存不随时间长上去；停录就释放编码器并回收内存，设置窗口关掉也不留着。",
-      link: "https://github.com/sysyqy/recframe#readme",
       actions: [{ label: "试一次内存演示", act: "memoryRun" }],
     },
     ui: {
-      index: "04 / 05",
-      title: "误触停止这件事，可以按住再确认",
+      title: "误触停止，<br>按住再确认",
       desc: "启停和暂停能改成任意单键或组合键，保存前检查冲突。怕打游戏误触，就把停止键改成按住 0.5 到 2.0 秒。",
-      link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
       actions: [{ label: "换一组快捷键", act: "hotkeyCycle" }],
     },
     quiet: {
-      index: "05 / 05",
-      title: "更新能关，录像只写本机",
+      title: "更新能关，<br>录像只写本机",
       desc: "普通更新可关掉自动安装，紧急更新会提示立即更新或稍后，录制中不弹更新窗。没有账号和统计 SDK，联网只会访问 GitHub 更新清单。",
-      link: "https://github.com/sysyqy/recframe/blob/main/PRIVACY.md",
       actions: [{ label: "试一次检查更新", act: "updateCheck" }],
     },
   };
@@ -437,7 +470,6 @@
           </div>
           <div class="f-tally" id="f-tally"><b></b><span id="f-tally-label">STBY</span><em id="f-tally-time">--:--</em></div>
         </div>
-        <p class="f-note" id="f-note">点「开始」看红框展开；红框和时间码只显示，不写进成片。</p>
       </div>
       <div class="f-controls">
         <button type="button" class="mock-btn is-red" data-f="start">开始</button>
@@ -450,8 +482,11 @@
         </span>
       </div>
       <div class="f-sound-row">
-        <label for="feature-style-select">提示音风格</label>
-        <select class="style-select" id="feature-style-select" aria-label="提示音风格"></select>
+        <span>提示音风格</span>
+        <div class="style-picker is-up" data-style-picker>
+          <button type="button" class="style-picker-btn" aria-haspopup="listbox" aria-expanded="false"><span class="style-picker-value">柔和</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div class="style-picker-menu" role="listbox" hidden></div>
+        </div>
       </div>`,
 
     quality: `
@@ -472,23 +507,19 @@
       <div class="q-summary">
         <span>当前组合</span>
         <strong id="q-summary-text">1080p · 60 FPS · H.264 · 智能画质</strong>
-        <p id="q-summary-note">智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。</p>
-        <p class="meas-note" id="meas-note">实测环境：Windows 11 x64，1920×1080@60，H.264 智能画质。空闲启动工作集约 10.6 MB（私有约 4.3 MB），打开设置时约 17.8 MB（私有约 4.9 MB）；1080p60 录制峰值工作集约 78.8 MB（私有约 64.5 MB）；停录后工作集回收至 0.4 MB。4K / 8K 未实测。</p>
       </div>`,
 
     memory: `
       <div class="m-card">
         <div class="m-head"><span>内存状态</span><em id="m-phase">空闲</em></div>
-        <div class="m-state"><strong id="m-title">停在托盘，不占着内存</strong><span id="m-sub">点开始，模拟一次录制</span></div>
+        <div class="m-state"><strong id="m-title">停在托盘，不占着内存</strong><span id="m-sub">工作集约 10 MB</span></div>
         <div class="m-meter"><i id="m-bar"></i></div>
-        <p class="meas-note" id="mem-measured">实测：空闲启动 10.6 MB（私有 4.3 MB）· 打开设置 17.8 MB（私有 4.9 MB）· 1080p60 录制峰值 78.8 MB · 停录回收后 0.4 MB</p>
         <div class="m-controls">
           <button type="button" class="mock-btn is-red" id="m-start">开始</button>
           <button type="button" class="mock-btn" id="m-pause" disabled>暂停</button>
           <button type="button" class="mock-btn" id="m-stop" disabled>结束</button>
         </div>
-      </div>
-      <p class="f-note" id="m-note">点开始进入录制，点暂停保持当前占用，点结束释放编码器并回收内存。</p>`,
+      </div>`,
 
     ui: `
       <div class="k-card">
@@ -499,7 +530,7 @@
         </div></div>
         <div class="k-test">
           <button type="button" class="hold-btn" id="hold-btn"><i id="hold-fill"></i><span id="hold-label">按住试一下</span></button>
-          <p id="hold-note">选「按一下」时点一下就会停止；选了长按，要按住到进度走满才算。</p>
+          <p id="hold-note"></p>
         </div>
       </div>`,
 
@@ -513,7 +544,7 @@
           <div><strong>紧急更新</strong><span>立即更新或稍后，录制中不弹窗</span></div>
           <span class="p-pill">强制提示</span>
         </div>
-        <div class="p-check" id="p-check"><span class="p-dot"></span><span id="p-check-text">点左边或下面按钮，试一次检查更新</span></div>
+        <div class="p-check" id="p-check"><span class="p-dot"></span><span id="p-check-text">尚未检查</span></div>
         <div class="p-list">
           <span><b>0</b> 个账号与统计 SDK</span>
           <span><b>1</b> 个联网地址：GitHub 更新清单</span>
@@ -524,45 +555,34 @@
 
   const FEATURES_EN = {
     frame: {
-      index: "01 / 05",
-      title: "A red frame tells you it is recording",
+      title: "A red frame tells you<br>it is recording",
       desc: "When recording starts, the screen edges turn red and a timer sits top-right. Pause turns amber; ending collapses the frame inward. The frame and timer stay out of the final video by default.",
-      link: "https://github.com/sysyqy/recframe#readme",
       actions: [],
     },
     quality: {
-      index: "02 / 05",
-      title: "Sensible defaults, still yours to tune",
+      title: "Sensible defaults,<br>still yours to tune",
       desc: "1080p, H.264 and smart quality by default. Switch to HEVC, 4K, 8K, higher frame rates or a fixed bitrate; the limit follows your display and encoder.",
-      link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
       actions: [{ label: "Reset defaults", act: "qualityReset" }],
     },
     memory: {
-      index: "03 / 05",
-      title: "Memory goes back when recording ends",
+      title: "Freed on stop,<br>not held while idle",
       desc: "A fixed texture pool keeps memory flat while recording. Stopping releases the encoder and working set; closing Settings releases UI resources too.",
-      link: "https://github.com/sysyqy/recframe#readme",
       actions: [{ label: "Try the memory demo", act: "memoryRun" }],
     },
     ui: {
-      index: "04 / 05",
-      title: "Hold to stop, so a stray press does not",
+      title: "Guard against stray stops<br>with a hold to confirm",
       desc: "Start, pause and stop accept any key combination. Hold the stop key for 0.5 to 2.0 seconds; repeat presses are debounced so holding or mashing the key fires once.",
-      link: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md",
       actions: [{ label: "Try another hotkey", act: "hotkeyCycle" }],
     },
     quiet: {
-      index: "05 / 05",
-      title: "Updates optional, recordings stay local",
+      title: "Updates you control,<br>recordings stay local",
       desc: "Automatic install can be turned off. Urgent updates ask first and never interrupt a recording. No account, no analytics; the only outbound request is the GitHub release feed.",
-      link: "https://github.com/sysyqy/recframe/blob/main/PRIVACY.md",
       actions: [{ label: "Check for updates", act: "updateCheck" }],
     },
   };
 
   // 英文模式下，演示控件里写死的中文短语按文本节点替换成英文。
   const MOCK_EN = {
-    "点「开始」看红框展开；红框和时间码只显示，不写进成片。": "Press Start to unfold the red frame. Frame and timer are display-only unless burned in.",
     "开始": "Start", "暂停": "Pause", "继续": "Resume", "结束": "Stop", "红框": "Frame", "时间码": "Timer", "录入成片": "Burn in",
     "红框和时间码都关了，只剩计时在后台走。": "Frame and timer are both off; the timer still runs in the background.",
     "红框和时间码会写进视频；采集就绪的一刻重播展开动画，开头录得到。": "Frame and timer are burned into the video; the unfold animation replays once capture is ready.",
@@ -574,10 +594,9 @@
     "内存状态": "Memory state", "空闲": "Idle", "录制中": "Recording", "已释放": "Released",
     "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume", "停止键": "Stop key",
     "按一下": "Tap", "按住试一下": "Hold to test",
-    "选「按一下」时点一下就会停止；选了长按，要按住到进度走满才算。": "Tap mode stops on one press. Hold mode stops only after the bar fills.",
     "普通更新": "Regular updates", "自动安装，也可以关掉": "Auto-install, can be turned off", "只提示，不自动装": "Notify only, no auto-install",
     "紧急更新": "Urgent updates", "立即更新或稍后，录制中不弹窗": "Update now or later; never pops up while recording",
-    "强制提示": "Always prompt", "点左边或下面按钮，试一次检查更新": "Press here to run a demo update check",
+    "强制提示": "Always prompt", "尚未检查": "Not checked yet",
     "正在检查更新…（演示，不联网）": "Checking… (demo, offline)",
     "已是最新版本": "Up to date",
     "个账号与统计 SDK": " accounts or analytics SDKs", "个联网地址：GitHub 更新清单": " outbound URL: GitHub release feed", "下载后校验再替换": "SHA-256 verified before replacing",
@@ -605,14 +624,14 @@
   }
   const I18N = {
     zh: {
-      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">轻·快·好·省</span><br><span class="h1-soft">录屏软件</span>',
-      heroLead: "开录有红框，结束就是 MP4。<br>没有场景和轨道，打开就能录。",
+      brandSub: "录屏软件",
+      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">轻·快·好·省</span>',
+      heroLead: "没有场景和轨道，打开就能录。",
       downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoResume: "继续", demoScene: "换个画面",
       styleLabel: "提示音风格",
-      demoHint: "这里可以直接点：开始、暂停、继续、结束都会响提示音，红框和计时跟着变。",
-      featTitle: "点一下，直接看它怎么工作", featLead: "五种常用能力，点开哪一项就能直接试。",
+      featTitle: "功能演示",
       tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabKeys: "热键与防误触", tabPrivacy: "更新与隐私",
-      featLink: "看实现说明 →", cmpTitle: "放在一起看",
+      cmpTitle: "放在一起看",
       cmpNote: "数据核对日期 2026-12-19。“—”表示未查到可靠公开资料，不代表对方一定做不到。",
       dlBtn: "下载", dlExe: "只要 exe", sizeNote: '单文件 exe：约 492 KB（503,296 字节，v0.5.9 本机构建实测）',
       thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
@@ -620,24 +639,31 @@
       kickQuick: "快速入门", quickTitle: "三步开始录制", quickLead: "下载即用，不需要安装，也不用注册账号。",
       quick1T: "下载并运行", quick1D: '下载压缩包并解压，双击 <code>RECFrame.exe</code>。程序会常驻系统托盘。',
       quick2T: "按热键录制", quick2D: '按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按 <kbd>Shift</kbd> + <kbd>PrtSc</kbd> 暂停或继续。',
-      quick3T: "保存并发送", quick3D: '录制结束后生成 MP4，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。',
+      quick3T: "保存并发送", quick3D: '录制结束后保存视频，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。',
       guidePrev: "上一步", guideNext: "下一步",
-      guideS1Run: "双击运行，不用安装", guideS1ToastT: "已启动", guideS1ToastD: '按 <kbd>PrtSc</kbd> 开始或结束录制', guideS1Tray: "系统托盘",
+      guideS1ToastT: "已启动", guideS1ToastD: '按 <kbd>PrtSc</kbd> 开始或结束录制', guideS1Tray: "系统托盘",
       sceneCode: "代码录屏", gCodeComment: "// 红框和计时只提示，不进成片",
-      guideS3Saved: "MP4 已保存", guideS3File: "录制结束自动生成", guideS3Copy: "视频文件已复制", guideS3Paste: '聊天窗口 <kbd>Ctrl</kbd> + <kbd>V</kbd> 发送',
+      guideS3Saved: "视频已保存", guideS3File: "录制结束自动保存", guideS3Copy: "视频文件已复制", guideS3Paste: '聊天窗口 <kbd>Ctrl</kbd> + <kbd>V</kbd> 发送',
       kickFeat: "功能演示", kickCmp: "对比", kickDl: "下载", kickLog: "更新", hLog: "最近更新", kickRoad: "路线图", hRoad: "接下来做什么",
       kickFaq: "问答", hFaq: "你可能想问", kickAbout: "关于", hAbout: "谁做的，怎么联系",
-      repo: "GitHub 仓库", dlCount: "已下载", siteUv: "本站访问", times: "次",
+      repo: "GitHub 仓库", dlCount: "已下载", times: "次",
+      rustBadge: "Rust 原生单文件", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生单文件",
+      rustDesc: "整个录屏软件就是一个 RECFrame.exe，双击运行，不需要安装器和额外运行库。",
+      rustPoint1: "单文件约 492 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器并回收内存",
+      closeLabel: "关闭", authorHome: "作者主页", footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
+      dlLead: 'Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。',
+      dlMeta: "免费，无广告，无需账号 · exe 约 492 KB · Apache-2.0",
+      aboutLead: "RECFrame 由 SYSYQY 开发和维护，以 Apache-2.0 开源。全部功能免费，没有账号；赞赏完全自愿，不影响下载和更新。",
     },
     en: {
-      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">Light · Fast</span><br><span class="h1-soft">Good · Lean</span><br><span class="h1-soft">Screen recorder</span>',
-      heroLead: "Red frame when it starts, MP4 when it stops.<br>No scenes, no tracks. Open and record.",
+      brandSub: "Screen recorder",
+      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">Light · Fast</span><br><span class="h1-soft">Good · Lean</span>',
+      heroLead: "No scenes, no tracks. Open and record.",
       downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoResume: "Resume", demoScene: "Switch scene",
       styleLabel: "Cue style",
-      demoHint: "This block is live: start, pause, resume and stop play a cue, and the frame and timer react.",
-      featTitle: "Tap a tab and try it", featLead: "Five everyday capabilities. Pick one and try it right there.",
+      featTitle: "Live demo",
       tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabKeys: "Hotkeys", tabPrivacy: "Updates",
-      featLink: "How it works →", cmpTitle: "Side by side",
+      cmpTitle: "Side by side",
       cmpNote: "Data checked 2026-12-19. A dash means no reliable public data was found, not that it is impossible.",
       dlBtn: "Download", dlExe: "EXE only", sizeNote: 'Single exe: ~492 KB (503,296 bytes, measured on the local v0.5.9 build)',
       thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
@@ -645,14 +671,21 @@
       kickQuick: "Quick start", quickTitle: "Start recording in three steps", quickLead: "Download and run. No installer, no account.",
       quick1T: "Download and run", quick1D: 'Download the ZIP and extract it, then double-click <code>RECFrame.exe</code>. It stays in the system tray.',
       quick2T: "Press the hotkey", quick2D: 'Press <kbd>PrtSc</kbd> to start recording; a red frame and timer appear. Press again to stop, or <kbd>Shift</kbd> + <kbd>PrtSc</kbd> to pause and resume.',
-      quick3T: "Save and send", quick3D: 'A MP4 is saved when recording ends and the video file is copied to the clipboard. Press <kbd>Ctrl</kbd> + <kbd>V</kbd> in a chat window to send it.',
+      quick3T: "Save and send", quick3D: 'The video is saved when recording ends and the video file is copied to the clipboard. Press <kbd>Ctrl</kbd> + <kbd>V</kbd> in a chat window to send it.',
       guidePrev: "Previous", guideNext: "Next",
-      guideS1Run: "Run the exe, no installer", guideS1ToastT: "Started", guideS1ToastD: 'Press <kbd>PrtSc</kbd> to start or stop', guideS1Tray: "System tray",
+      guideS1ToastT: "Started", guideS1ToastD: 'Press <kbd>PrtSc</kbd> to start or stop', guideS1Tray: "System tray",
       sceneCode: "Code capture", gCodeComment: "// Frame and timer are display-only",
-      guideS3Saved: "MP4 saved", guideS3File: "Created when recording stops", guideS3Copy: "Video file copied", guideS3Paste: '<kbd>Ctrl</kbd> + <kbd>V</kbd> in chat to send',
+      guideS3Saved: "Video saved", guideS3File: "Saved when recording stops", guideS3Copy: "Video file copied", guideS3Paste: '<kbd>Ctrl</kbd> + <kbd>V</kbd> in chat to send',
       kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
       kickFaq: "FAQ", hFaq: "Questions you may have", kickAbout: "About", hAbout: "Who made this",
-      repo: "GitHub repository", dlCount: "Downloads", siteUv: "Visits", times: "",
+      repo: "GitHub repository", dlCount: "Downloads", times: "",
+      rustBadge: "Native Rust, single file", ossBadge: "Apache-2.0 open source", rustTitle: "Native Rust, single file",
+      rustDesc: "The whole recorder is one RECFrame.exe. Double-click to run, with no installer and no extra runtime.",
+      rustPoint1: "About 492 KB in one file, Apache-2.0", rustPoint2: "Encoder released and memory trimmed after recording",
+      closeLabel: "Close", authorHome: "Author page", footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
+      dlLead: 'Windows 10 / 11 x64. Download and double-click <code>RECFrame.exe</code> to run. macOS and Linux are in development.',
+      dlMeta: "Free, no ads, no account · ~492 KB exe · Apache-2.0",
+      aboutLead: "RECFrame is developed and maintained by SYSYQY under Apache-2.0. Every feature is free and there is no account; tips are optional and never affect downloads or updates.",
     },
   };
 
@@ -664,9 +697,7 @@
   const featureMock = $("#feature-mock");
   const featureTitle = $("#feature-title");
   const featureDesc = $("#feature-desc");
-  const featureIndex = $("#feature-index");
   const featureActions = $("#feature-actions");
-  const featureLink = $(".feature-link");
 
   function cleanupFeature() {
     cleanups.forEach((fn) => { try { fn(); } catch (e) {} });
@@ -680,10 +711,8 @@
     const f = (lang === "en" ? FEATURES_EN : FEATURES)[tab] || FEATURES[tab];
     if (!f) return;
     if (featureCard) featureCard.dataset.mode = tab;
-    if (featureIndex) featureIndex.textContent = f.index;
-    if (featureTitle) featureTitle.textContent = f.title;
+    if (featureTitle) featureTitle.innerHTML = f.title;
     if (featureDesc) featureDesc.textContent = f.desc;
-    if (featureLink) featureLink.href = f.link;
     if (featureActions) {
       featureActions.innerHTML = "";
       featureActions.style.display = f.actions.length ? "" : "none";
@@ -700,6 +729,7 @@
     }
     if (featureMock) {
       featureMock.innerHTML = MOCK_HTML[tab] || "";
+      initStylePickers(featureMock);
       initFeatureMock(tab);
       localizeMock(featureMock);
     }
@@ -710,15 +740,9 @@
     if (!stage) return;
 
     if (tab === "frame") {
-      const fStyle = $("#feature-style-select", stage);
-      if (fStyle) {
-        fillStyleSelects();
-        bindStyleSelect(fStyle);
-      }
       const screen = $("#f-screen", stage);
       const label = $("#f-tally-label", stage);
       const time = $("#f-tally-time", stage);
-      const note = $("#f-note", stage);
       const pauseBtnMock = $('[data-f="pause"]', stage);
       let state = "idle";
       let secs = 0;
@@ -750,9 +774,6 @@
         screen.classList.toggle("no-border", !hasBorder);
         screen.classList.toggle("no-bar", !hasBar);
         screen.classList.toggle("is-burn", burn);
-        if (!hasBorder && !hasBar) note.textContent = L("红框和时间码都关了，只剩计时在后台走。", "Frame and timer are both off; the timer still runs in the background.");
-        else if (burn) note.textContent = L("红框和时间码会写进视频；采集首帧到达后重播展开动画，开头录得到。", "Frame and timer are burned into the video; the unfold animation replays once the first captured frames arrive.");
-        else note.textContent = L("点「开始」看红框展开；红框和时间码只显示，不写进成片。", "Press Start to unfold the red frame. Frame and timer are display-only unless burned in.");
       };
       $$(".opt-chip", stage).forEach((chip) => chip.addEventListener("click", () => {
         chip.classList.toggle("is-on");
@@ -765,18 +786,8 @@
     if (tab === "quality") {
       const state = { fps: "60", res: "1080p", codec: "H.264", rate: "智能画质" };
       const summary = $("#q-summary-text", stage);
-      const note = $("#q-summary-note", stage);
       const paint = () => {
         summary.textContent = `${state.res} · ${state.fps === "跟随屏幕" ? L("跟随屏幕", "Display rate") : state.fps + " FPS"} · ${state.codec} · ${state.rate === "智能画质" ? L("智能画质", "Smart") : L("固定码率", "Fixed")}`;
-        if (lang === "en") {
-          note.textContent = state.rate === "智能画质"
-            ? "Smart quality spends bits where the picture needs them and protects text edges."
-            : "Fixed bitrate is yours to enter; higher values make larger files.";
-        } else {
-          note.textContent = state.rate === "智能画质"
-            ? "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。"
-            : "固定码率可手动填，数值越高文件越大。";
-        }
       };
       $$(".seg", stage).forEach((seg) => {
         const key = seg.dataset.seg;
@@ -815,9 +826,9 @@
       let raf = 0;
       let last = 0;
       const COPY = {
-        idle: ["空闲", "停在托盘，不占着内存", "点开始，模拟一次录制", "Idle", "Parked in the tray", "Press Start to simulate a recording"],
+        idle: ["空闲", "停在托盘，不占着内存", "工作集约 10 MB", "Idle", "Parked in the tray", "Working set about 10 MB"],
         recording: ["录制中", "固定纹理池在跑", "占用不随录制时长越堆越高", "Recording", "Fixed texture pool at work", "Usage does not grow with duration"],
-        paused: ["已暂停", "暂停中，保持当前占用", "继续或结束都行", "Paused", "Holding current usage", "Resume or stop"],
+        paused: ["已暂停", "暂停中，保持当前占用", "内存保持不变", "Paused", "Holding current usage", "Memory stays flat"],
         stopped: ["已释放", "已结束，内存还回去了", "编码器关闭，工作集回收", "Released", "Stopped, memory handed back", "Encoder closed, working set released"],
       };
       const paint = () => {
@@ -990,7 +1001,6 @@
   }));
 
   // ---------- 对比区 ----------
-  const RANK = { yes: 3, partial: 2, no: 1, dash: 0 };
   const TOOLS = [
     { key: "rec", hl: true },
     { key: "wing" },
@@ -1049,28 +1059,6 @@
         wcap: "https://github.com/mmozeiko/wcap",
         obs: "https://obsproject.com/uk/wiki/obs-studio-overview",
       },
-    },
-    {
-      dim: "防误触停止",
-      cells: {
-        rec:  { st: "yes", note: "可选长按确认（0.5–2.0 秒）" },
-        wing: { st: "dash", note: "—" },
-        wcap: { st: "dash", note: "—" },
-        obs:  { st: "dash", note: "—" },
-        qq:   { st: "dash", note: "—" },
-      },
-      src: { rec: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
-    },
-    {
-      dim: "录完释放内存",
-      cells: {
-        rec:  { st: "yes", note: "默认开启，停录回收工作集" },
-        wing: { st: "dash", note: "—" },
-        wcap: { st: "dash", note: "—" },
-        obs:  { st: "dash", note: "—" },
-        qq:   { st: "dash", note: "—" },
-      },
-      src: { rec: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
     },
     {
       dim: "画质细节",
@@ -1208,21 +1196,14 @@
     };
     refresh();
     setInterval(() => { if (!document.hidden) refresh(); }, 60000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); loadSiteUv(); } });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   }
 
-  // ---------- 访问数：Busuanzi；3 秒内没值就保留占位 "—"，不删元素不抛错 ----------
-  function loadSiteUv() {
-    const el = $("#site-uv");
-    if (!el) return;
-    const start = Date.now();
-    (function poll() {
-      const src = document.getElementById("busuanzi_value_site_uv");
-      const v = src && src.textContent ? src.textContent.trim() : "";
-      if (v) { el.textContent = v; return; }
-      if (Date.now() - start < 3000) setTimeout(poll, 200);
-      else el.textContent = "—";
-    })();
+  // ---------- Rust 原生单文件：点击展开详情 ----------
+  const rustBadge = $("#rust-badge");
+  const rustDialog = $("#rust-dialog");
+  if (rustBadge && rustDialog && typeof rustDialog.showModal === "function") {
+    rustBadge.addEventListener("click", () => rustDialog.showModal());
   }
 
   // ---------- 下载前提示 ----------
@@ -1252,7 +1233,6 @@
   renderCompare();
   equalizeMockHeights();
   loadDownloadCount();
-  loadSiteUv();
 
   const langBtn = $("#lang-toggle");
   if (langBtn) langBtn.addEventListener("click", () => {
@@ -1261,6 +1241,7 @@
     paintHero();
     paintGuide();
     paintLogMore();
+    paintStylePickers();
     renderCompare();
     equalizeMockHeights();
   });
