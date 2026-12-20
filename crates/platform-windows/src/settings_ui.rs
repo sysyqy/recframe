@@ -42,7 +42,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND,
     WM_CAPTURECHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR,
-    WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW,
+    WM_SYSKEYDOWN, WM_SIZE, WM_TIMER, WNDCLASSEXW,
     WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_POPUP, WS_TABSTOP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
@@ -71,46 +71,12 @@ pub(crate) const CONTENT_X: i32 = 190;
 const PAD_R: i32 = 14;
 const ROW_H: i32 = 44;
 
-/// 停止键长按：0 表示按一下，其它值为毫秒；自定义范围 300..=2000。
-const HOLD_STOP_PRESETS: [u32; 7] = [0, 500, 800, 1000, 1200, 1500, 2000];
-const HOLD_STOP_MIN_MS: u32 = 300;
-const HOLD_STOP_MAX_MS: u32 = 2000;
-
 pub(crate) fn hold_stop_label(ms: u32) -> String {
-    if ms == 0 {
-        return "按一下".to_string();
-    }
-    if hold_stop_is_custom(ms) {
-        return format!("自定义 {} 秒", trim_seconds(ms));
-    }
-    format!("{:.1} 秒", ms as f32 / 1000.0)
-}
-
-pub(crate) fn hold_stop_is_preset(ms: u32) -> bool {
-    HOLD_STOP_PRESETS.contains(&ms)
-}
-
-pub(crate) fn hold_stop_is_custom(ms: u32) -> bool {
-    ms > 0 && !hold_stop_is_preset(ms)
+    recframe_core::settings::hold_stop_label(ms)
 }
 
 pub(crate) fn normalize_hold_stop(ms: u32) -> u32 {
-    if ms == 0 {
-        0
-    } else if (HOLD_STOP_MIN_MS..=HOLD_STOP_MAX_MS).contains(&ms) {
-        ms
-    } else {
-        recframe_core::settings::HOLD_STOP_DEFAULT_MS
-    }
-}
-
-fn trim_seconds(ms: u32) -> String {
-    let sec = ms as f32 / 1000.0;
-    if ((sec * 100.0).round() as u32) % 10 == 0 {
-        format!("{sec:.1}")
-    } else {
-        format!("{sec:.2}")
-    }
+    recframe_core::settings::nearest_hold_stop_ms(ms)
 }
 
 /// 工作区单位为物理像素，这里除以 DPI 缩放后夹紧逻辑窗口，保证不越出屏幕。
@@ -131,6 +97,8 @@ pub(crate) fn border_preview_px(width: BorderWidth, scale: f32) -> f32 {
 
 const TIMER_UI_ANIM: usize = 101;
 const TIMER_BRAND_CLICK: usize = 102;
+const TIMER_TARGET_THUMB: usize = 103;
+const THUMB_REFRESH_MS: u32 = 3000;
 const SAVE_ANIM_MS: f32 = 160.0;
 const EGG_ANIM_MS: f32 = 350.0;
 
@@ -180,7 +148,6 @@ const ID_TARGET_MOUSE: i32 = 1101;
 const ID_COUNTDOWN: i32 = 1201;
 const ID_COUNTDOWN_EDIT: i32 = 1202;
 const ID_HOLD_STOP: i32 = 1203;
-const ID_HOLD_STOP_EDIT: i32 = 1204;
 const ID_FPS: i32 = 1301;
 const ID_RESOLUTION: i32 = 1310;
 const ID_CUSTOM_W: i32 = 1311;
@@ -193,8 +160,6 @@ const ID_SOUND_SYSTEM: i32 = 1401;
 const ID_MIC: i32 = 1402;
 const ID_MIC_DEVICE: i32 = 1403;
 const ID_SHOW_BORDER: i32 = 1501;
-const ID_RECORD_BORDER: i32 = 1502;
-const ID_RECORD_BAR: i32 = 1503;
 const ID_SOUND_EFFECTS: i32 = 1504;
 const ID_BORDER_WIDTH: i32 = 1506;
 const ID_SOUND_STYLE: i32 = 1507;
@@ -206,13 +171,12 @@ const ID_NOTIFY_SAVED: i32 = 1606;
 const ID_AUTO_UPDATE: i32 = 1607;
 const ID_SAVE: i32 = 1;
 
-const EDIT_IDS: [i32; 6] = [
+const EDIT_IDS: [i32; 5] = [
     ID_DIR_EDIT,
     ID_CUSTOM_W,
     ID_CUSTOM_H,
     ID_CUSTOM_BITRATE,
     ID_COUNTDOWN_EDIT,
-    ID_HOLD_STOP_EDIT,
 ];
 
 #[cfg(test)]
@@ -223,7 +187,7 @@ pub(crate) fn dropdown_option_count(id: i32, mic_count: usize) -> usize {
         ID_CODEC => 2,
         ID_BITRATE => BITRATE_CHOICES.len() + 2,
         ID_MIC_DEVICE => 1 + mic_count,
-        ID_HOLD_STOP => HOLD_STOP_PRESETS.len() + 1,
+        ID_HOLD_STOP => recframe_core::settings::HOLD_STOP_CHOICES.len(),
         ID_BORDER_WIDTH => 3,
         ID_SOUND_STYLE => SoundStyle::all().len(),
         ID_TARGET_MOUSE => 3,
@@ -248,8 +212,6 @@ struct DraftState {
     record_system_audio: bool,
     record_microphone: bool,
     show_border: bool,
-    record_border: bool,
-    record_control_bar: bool,
     sound_effects: bool,
     trim_memory: bool,
     auto_clean_cache: bool,
@@ -311,8 +273,6 @@ impl DraftState {
             record_system_audio: s.record_system_audio,
             record_microphone: s.record_microphone,
             show_border: s.show_border,
-            record_border: s.record_border,
-            record_control_bar: s.record_control_bar,
             sound_effects: s.sound_effects,
             trim_memory: s.trim_memory,
             auto_clean_cache: s.auto_clean_cache,
@@ -375,10 +335,6 @@ impl DraftState {
 
     fn bitrate_custom(&self) -> bool {
         self.bitrate_idx == BITRATE_CHOICES.len() as i32 + 1
-    }
-
-    fn hold_custom(&self) -> bool {
-        hold_stop_is_custom(self.hold_stop_ms)
     }
 
     fn update_hints(&mut self, current: &Settings) {
@@ -602,10 +558,6 @@ fn page1_hold_dropdown(w: i32) -> Frame {
     Frame::new(content_right(w) - PAD_R - 130, 252, 130, 28)
 }
 
-fn page1_hold_edit() -> Frame {
-    Frame::new(470, 252, 52, 28)
-}
-
 fn page2_row_y(i: i32) -> i32 {
     220 + i * 36
 }
@@ -651,7 +603,8 @@ fn page3_mic_dropdown(w: i32) -> Frame {
 }
 
 fn edit_inner(field: Frame) -> Frame {
-    Frame::new(field.x + 6, field.y + 4, (field.w - 12).max(10), (field.h - 8).max(14))
+    // 原生 EDIT 控件按控件矩形做单行垂直居中；不再额外压矮内部矩形，避免文字视觉上翘。
+    Frame::new(field.x + 6, field.y, (field.w - 12).max(10), field.h)
 }
 
 fn dropdown_rect(page: usize, id: i32, w: i32) -> Option<Frame> {
@@ -679,8 +632,6 @@ fn toggle_checked(draft: &DraftState, id: i32) -> bool {
         ID_SOUND_SYSTEM => draft.record_system_audio,
         ID_MIC => draft.record_microphone,
         ID_SHOW_BORDER => draft.show_border,
-        ID_RECORD_BORDER => draft.record_border,
-        ID_RECORD_BAR => draft.record_control_bar,
         ID_SOUND_EFFECTS => draft.sound_effects,
         ID_COPY_PATH => draft.copy_path,
         ID_NOTIFY_SAVED => draft.notify_saved,
@@ -690,17 +641,7 @@ fn toggle_checked(draft: &DraftState, id: i32) -> bool {
     }
 }
 
-fn toggle_disabled(draft: &DraftState, id: i32) -> bool {
-    match id {
-        ID_RECORD_BORDER | ID_RECORD_BAR => !draft.show_border,
-        _ => false,
-    }
-}
-
 fn toggle_draft(draft: &mut DraftState, id: i32) -> bool {
-    if toggle_disabled(draft, id) {
-        return false;
-    }
     match id {
         ID_AUTOSTART => draft.autostart = !draft.autostart,
         ID_TRIM => draft.trim_memory = !draft.trim_memory,
@@ -709,8 +650,6 @@ fn toggle_draft(draft: &mut DraftState, id: i32) -> bool {
         ID_SOUND_SYSTEM => draft.record_system_audio = !draft.record_system_audio,
         ID_MIC => draft.record_microphone = !draft.record_microphone,
         ID_SHOW_BORDER => draft.show_border = !draft.show_border,
-        ID_RECORD_BORDER => draft.record_border = !draft.record_border,
-        ID_RECORD_BAR => draft.record_control_bar = !draft.record_control_bar,
         ID_SOUND_EFFECTS => draft.sound_effects = !draft.sound_effects,
         ID_COPY_PATH => draft.copy_path = !draft.copy_path,
         ID_NOTIFY_SAVED => draft.notify_saved = !draft.notify_saved,
@@ -760,9 +699,6 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
             z.push((page1_key_rect(120), Action::KeyCapture(ID_CAPTURE_PAUSE)));
             z.push((page1_countdown_edit(), Action::Edit(ID_COUNTDOWN_EDIT)));
             z.push((toggle_zone(right, 200, ROW_H), Action::Toggle(ID_COUNTDOWN)));
-            if st.draft.hold_custom() {
-                z.push((page1_hold_edit(), Action::Edit(ID_HOLD_STOP_EDIT)));
-            }
             z.push((page1_hold_dropdown(w), Action::Dropdown(ID_HOLD_STOP)));
         }
         2 => {
@@ -781,8 +717,6 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
         _ => {
             let r_right = 470 + 228 - PAD_R;
             z.push((toggle_zone(r_right, 76, ROW_H), Action::Toggle(ID_SHOW_BORDER)));
-            z.push((toggle_zone(r_right, 120, ROW_H), Action::Toggle(ID_RECORD_BORDER)));
-            z.push((toggle_zone(r_right, 164, ROW_H), Action::Toggle(ID_RECORD_BAR)));
             z.push((toggle_zone(r_right, 208, ROW_H), Action::Toggle(ID_SOUND_EFFECTS)));
             z.push((page3_border_dropdown(), Action::Dropdown(ID_BORDER_WIDTH)));
             z.push((page3_sound_dropdown(w), Action::Dropdown(ID_SOUND_STYLE)));
@@ -945,6 +879,7 @@ pub fn open(owner: HWND, current: &Settings) {
         }
         sync_edit_controls(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetTimer(Some(hwnd), TIMER_TARGET_THUMB, THUMB_REFRESH_MS, None);
         let _ = UpdateWindow(hwnd);
         let _ = SetForegroundWindow(hwnd);
     }
@@ -985,7 +920,6 @@ unsafe fn populate_edits(hwnd: HWND, settings: &Settings) {
             st.draft.custom_h.to_string(),
             st.draft.custom_bitrate.to_string(),
             st.draft.countdown_secs.to_string(),
-            trim_seconds(st.draft.hold_stop_ms.max(HOLD_STOP_MIN_MS)),
         );
         (texts, previous)
     };
@@ -994,7 +928,6 @@ unsafe fn populate_edits(hwnd: HWND, settings: &Settings) {
     set_edit_text(hwnd, ID_CUSTOM_H, &texts.2);
     set_edit_text(hwnd, ID_CUSTOM_BITRATE, &texts.3);
     set_edit_text(hwnd, ID_COUNTDOWN_EDIT, &texts.4);
-    set_edit_text(hwnd, ID_HOLD_STOP_EDIT, &texts.5);
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
             st.suppress_change = previous;
@@ -1097,11 +1030,10 @@ fn dropdown_options(st: &UiState, id: i32) -> Vec<String> {
             TargetMode::Ask.describe().to_string(),
             TargetMode::Last.describe().to_string(),
         ],
-        ID_HOLD_STOP => {
-            let mut v: Vec<String> = HOLD_STOP_PRESETS.iter().map(|ms| hold_stop_label(*ms)).collect();
-            v.push("自定义…".to_string());
-            v
-        }
+        ID_HOLD_STOP => recframe_core::settings::HOLD_STOP_CHOICES
+            .iter()
+            .map(|ms| hold_stop_label(*ms))
+            .collect(),
         ID_BORDER_WIDTH => vec!["细（2 像素）".to_string(), "标准（3.5 像素）".to_string(), "粗（6 像素）".to_string()],
         ID_SOUND_STYLE => SoundStyle::all().iter().map(|s| s.describe().to_string()).collect(),
         _ => Vec::new(),
@@ -1121,17 +1053,10 @@ fn selected_dropdown_index(st: &UiState, id: i32) -> usize {
             TargetMode::Ask => 1,
             TargetMode::Last => 2,
         },
-        ID_HOLD_STOP => {
-            if d.hold_stop_ms == 0 {
-                0
-            } else {
-                HOLD_STOP_PRESETS
-                    .iter()
-                    .position(|v| *v == d.hold_stop_ms)
-                    .map(|p| p as usize)
-                    .unwrap_or(HOLD_STOP_PRESETS.len())
-            }
-        }
+        ID_HOLD_STOP => recframe_core::settings::HOLD_STOP_CHOICES
+            .iter()
+            .position(|v| *v == d.hold_stop_ms)
+            .unwrap_or(0),
         ID_BORDER_WIDTH => match d.border_width {
             BorderWidth::Thin => 0,
             BorderWidth::Normal => 1,
@@ -1152,9 +1077,6 @@ fn edit_specs(st: &UiState) -> Vec<(i32, Frame, bool)> {
         0 => out.push((ID_DIR_EDIT, edit_inner(page0_dir_field()), true)),
         1 => {
             out.push((ID_COUNTDOWN_EDIT, edit_inner(page1_countdown_edit()), st.draft.countdown_on));
-            if st.draft.hold_custom() {
-                out.push((ID_HOLD_STOP_EDIT, edit_inner(page1_hold_edit()), true));
-            }
         }
         2 => {
             let custom_res = st.draft.resolution_custom();
@@ -1445,7 +1367,6 @@ struct PreviewFields {
     custom_h: String,
     custom_bitrate: String,
     countdown: String,
-    hold_custom: String,
 }
 
 struct View<'a> {
@@ -1593,9 +1514,6 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 divider_shape(sf, CONTENT_X + PAD_R, 244, cw - PAD_R * 2, s);
                 toggle_shape(sf, right, 200, ROW_H, draft.countdown_on, view.hover == Some(Action::Toggle(ID_COUNTDOWN)), true, s);
                 field_shape(sf, page1_countdown_edit(), view.focus_edit == Some(ID_COUNTDOWN_EDIT), draft.countdown_on, s);
-                if draft.hold_custom() {
-                    field_shape(sf, page1_hold_edit(), view.focus_edit == Some(ID_HOLD_STOP_EDIT), true, s);
-                }
                 field_shape(sf, page1_hold_dropdown(lw), view.open_dropdown == Some(ID_HOLD_STOP), true, s);
                 dd_arrow_shape(sf, page1_hold_dropdown(lw), true, s);
             }
@@ -1603,7 +1521,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 card_shape(sf, Frame::new(CONTENT_X, 76, cw, 132), s);
                 field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
                 dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
-                let pv = Frame::new(CONTENT_X + PAD_R, 120, 144, 81);
+                let pv = Frame::new(CONTENT_X + PAD_R, 116, 160, 90);
                 fill_round(sf, pv, 6, ui::CARD_ALT, 1.0, s);
                 stroke_round(sf, pv, 6, 1.0, ui::BORDER, 1.0, s);
 
@@ -1642,8 +1560,6 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 }
                 let t = |id: i32| view.hover == Some(Action::Toggle(id));
                 toggle_shape(sf, r_right, 76, ROW_H, draft.show_border, t(ID_SHOW_BORDER), true, s);
-                toggle_shape(sf, r_right, 120, ROW_H, draft.record_border, t(ID_RECORD_BORDER), !toggle_disabled(draft, ID_RECORD_BORDER), s);
-                toggle_shape(sf, r_right, 164, ROW_H, draft.record_control_bar, t(ID_RECORD_BAR), !toggle_disabled(draft, ID_RECORD_BAR), s);
                 toggle_shape(sf, r_right, 208, ROW_H, draft.sound_effects, t(ID_SOUND_EFFECTS), true, s);
 
                 card_shape(sf, Frame::new(CONTENT_X, 296, cw, 64), s);
@@ -1667,15 +1583,15 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         if let Some(thumb) = view.target_thumb {
             canvas.draw_bitmap(
                 px(CONTENT_X + PAD_R, s) as i32,
-                px(120, s) as i32,
-                px(144, s) as i32,
-                px(81, s) as i32,
+                px(116, s) as i32,
+                px(160, s) as i32,
+                px(90, s) as i32,
                 &thumb.pixels,
                 thumb.w,
                 thumb.h,
             );
         } else {
-            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 120, 144, 81), ui::INK_MUTED, s);
+            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 116, 160, 90), ui::INK_MUTED, s);
         }
     }
 
@@ -1774,12 +1690,6 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             }
             draw_label(canvas, res.font_sub, "秒", Frame::new(608, 208, 18, 28), cd_color, s);
             draw_label(canvas, res.font_body, "停止键长按确认", Frame::new(CONTENT_X + PAD_R, 244, 260, ROW_H), ui::INK, s);
-            if draft.hold_custom() {
-                if let Some(p) = view.preview {
-                    draw_label(canvas, res.font_body, &p.hold_custom, Frame::new(476, 252, 40, 28), ui::INK, s);
-                }
-                draw_label(canvas, res.font_sub, "秒", Frame::new(524, 252, 24, 28), ui::INK, s);
-            }
         }
         2 => {
             draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD_R, 88, 180, 28), ui::INK, s);
@@ -1787,7 +1697,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 canvas,
                 res.font_sub,
                 &draft.last_target_text,
-                Frame::new(CONTENT_X + PAD_R + 156, 120, cw - PAD_R * 2 - 156, 36),
+                Frame::new(CONTENT_X + PAD_R + 176, 120, cw - PAD_R * 2 - 176, 36),
                 ui::INK_SUB,
                 s,
             );
@@ -1827,25 +1737,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         }
         _ => {
             draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 256, 104, 28), ui::INK, s);
-            let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
-            let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
             draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(484, 76, 154, ROW_H), ui::INK, s);
-            draw_label(
-                canvas,
-                res.font_body,
-                "将取景边框录入成片",
-                Frame::new(484, 120, 154, ROW_H),
-                if dis_border { ui::INK_DISABLED } else { ui::INK },
-                s,
-            );
-            draw_label(
-                canvas,
-                res.font_body,
-                "将时间码录入成片",
-                Frame::new(484, 164, 154, ROW_H),
-                if dis_bar { ui::INK_DISABLED } else { ui::INK },
-                s,
-            );
             draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(484, 208, 154, ROW_H), ui::INK, s);
             draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 308, 240, 28), ui::INK, s);
             draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 372, 360, ROW_H), ui::INK, s);
@@ -2029,6 +1921,17 @@ unsafe fn refresh_after_change(hwnd: HWND) {
     invalidate(hwnd);
 }
 
+fn refresh_target_thumb(st: &mut UiState) {
+    let next = match st.draft.target {
+        TargetMode::Last => st.current.last_target.and_then(crate::targets::capture_saved_thumb),
+        _ => crate::targets::capture_cursor_monitor_thumb(),
+    };
+    // 显示器/窗口抓取失败时保留上一帧；Last 没有历史目标才允许清空。
+    if next.is_some() || st.draft.target == TargetMode::Last {
+        st.target_thumb = next;
+    }
+}
+
 unsafe fn refresh_dirty(hwnd: HWND) {
     let new_dirty = is_dirty(hwnd);
     if let Ok(mut g) = UI.lock() {
@@ -2197,7 +2100,6 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
 
 unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
     let mut sound_cue: Option<SoundStyle> = None;
-    let mut set_hold_text: Option<String> = None;
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
             let d = &mut st.draft;
@@ -2220,13 +2122,8 @@ unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
                     };
                 }
                 ID_HOLD_STOP => {
-                    if index < HOLD_STOP_PRESETS.len() {
-                        d.hold_stop_ms = HOLD_STOP_PRESETS[index];
-                    } else if !hold_stop_is_custom(d.hold_stop_ms) {
-                        d.hold_stop_ms = 650;
-                        set_hold_text = Some(trim_seconds(650));
-                    } else {
-                        set_hold_text = Some(trim_seconds(d.hold_stop_ms));
+                    if let Some(ms) = recframe_core::settings::HOLD_STOP_CHOICES.get(index).copied() {
+                        d.hold_stop_ms = ms;
                     }
                 }
                 ID_BORDER_WIDTH => {
@@ -2250,19 +2147,6 @@ unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
             st.open_dropdown = None;
             st.hover = None;
             st.pressed = None;
-        }
-    }
-    if let Some(text) = set_hold_text {
-        if let Ok(mut g) = UI.lock() {
-            if let Some(st) = g.as_mut() {
-                st.suppress_change = true;
-            }
-        }
-        set_edit_text(hwnd, ID_HOLD_STOP_EDIT, &text);
-        if let Ok(mut g) = UI.lock() {
-            if let Some(st) = g.as_mut() {
-                st.suppress_change = false;
-            }
         }
     }
     if let Some(style) = sound_cue {
@@ -2428,18 +2312,7 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         draft.bitrate_mode()
     };
 
-    let hold_stop_ms = if draft.hold_custom() {
-        let text = get_text(hwnd, ID_HOLD_STOP_EDIT);
-        let sec = text
-            .parse::<f32>()
-            .map_err(|_| "自定义长按时间要填 0.3 到 2.0 之间的秒数。".to_string())?;
-        if !(0.3..=2.0).contains(&sec) {
-            return Err("自定义长按时间要在 0.3 到 2.0 秒之间。".to_string());
-        }
-        (sec * 1000.0).round() as u32
-    } else {
-        draft.hold_stop_ms
-    };
+    let hold_stop_ms = draft.hold_stop_ms;
 
     let mic_device = UI
         .lock()
@@ -2463,8 +2336,6 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
         start_stop,
         pause_resume,
         show_border: draft.show_border,
-        record_border: draft.record_border,
-        record_control_bar: draft.record_control_bar,
         sound_effects: draft.sound_effects,
         trim_memory: draft.trim_memory,
         auto_clean_cache: draft.auto_clean_cache,
@@ -2775,6 +2646,14 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         WM_TIMER => {
             match wparam.0 {
                 TIMER_UI_ANIM => anim_step(hwnd),
+                TIMER_TARGET_THUMB => {
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            refresh_target_thumb(st);
+                        }
+                    }
+                    invalidate(hwnd);
+                }
                 TIMER_BRAND_CLICK => {
                     let _ = KillTimer(Some(hwnd), TIMER_BRAND_CLICK);
                     if let Ok(mut g) = UI.lock() {
@@ -3030,53 +2909,19 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                             }
                         }
                     }
-                } else if id == ID_HOLD_STOP_EDIT {
-                    if let Ok(sec) = get_text(hwnd, id).parse::<f32>() {
-                        if (0.3..=2.0).contains(&sec) {
-                            if let Ok(mut g) = UI.lock() {
-                                if let Some(st) = g.as_mut() {
-                                    st.draft.hold_stop_ms = (sec * 1000.0).round() as u32;
-                                }
-                            }
-                        }
-                    }
                 }
                 refresh_after_change(hwnd);
                 return LRESULT(0);
             }
             if (code == EN_SETFOCUS || code == EN_KILLFOCUS) && EDIT_IDS.contains(&id) {
-                let mut normalize_hold = false;
                 if let Ok(mut g) = UI.lock() {
                     if let Some(st) = g.as_mut() {
                         if code == EN_SETFOCUS {
                             st.focus_edit = Some(id);
-                        } else {
-                            if st.focus_edit == Some(id) {
-                                st.focus_edit = None;
-                            }
-                            if id == ID_HOLD_STOP_EDIT {
-                                normalize_hold = true;
-                            }
+                        } else if st.focus_edit == Some(id) {
+                            st.focus_edit = None;
                         }
                     }
-                }
-                if normalize_hold {
-                    let text = {
-                        let held = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.draft.hold_stop_ms));
-                        held.map(trim_seconds).unwrap_or_else(|| "0.65".to_string())
-                    };
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.suppress_change = true;
-                        }
-                    }
-                    set_edit_text(hwnd, ID_HOLD_STOP_EDIT, &text);
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            st.suppress_change = false;
-                        }
-                    }
-                    refresh_dirty(hwnd);
                 }
                 invalidate(hwnd);
                 return LRESULT(0);
@@ -3108,11 +2953,21 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         WM_KILLFOCUS => {
             return LRESULT(0);
         }
+        WM_SIZE => {
+            if wparam.0 == 1 {
+                // SIZE_MINIMIZED：最小化时停掉缩略图定时器，避免后台抓取占内存。
+                let _ = KillTimer(Some(hwnd), TIMER_TARGET_THUMB);
+            } else {
+                let _ = SetTimer(Some(hwnd), TIMER_TARGET_THUMB, THUMB_REFRESH_MS, None);
+            }
+            return LRESULT(0);
+        }
         WM_CLOSE => {
             confirm_close(hwnd);
             return LRESULT(0);
         }
         WM_DESTROY => {
+            let _ = KillTimer(Some(hwnd), TIMER_TARGET_THUMB);
             if let Ok(mut guard) = UI.lock() {
                 let _ = guard.take();
             }
@@ -3170,7 +3025,6 @@ mod tests {
             custom_h: draft.custom_h.to_string(),
             custom_bitrate: draft.custom_bitrate.to_string(),
             countdown: draft.countdown_secs.to_string(),
-            hold_custom: trim_seconds(draft.hold_stop_ms.max(HOLD_STOP_MIN_MS)),
         };
         let mut canvas = DibCanvas::new(WIN_W, WIN_H)?;
         let view = View {
@@ -3198,20 +3052,14 @@ mod tests {
     }
 
     #[test]
-    fn hold_stop_presets_labels_and_custom_roundtrip() {
-        for ms in HOLD_STOP_PRESETS {
-            assert!(hold_stop_is_preset(ms));
-            if ms == 0 {
-                assert_eq!(hold_stop_label(ms), "按一下");
-            } else {
-                assert!(hold_stop_label(ms).ends_with(" 秒"));
-            }
+    fn hold_stop_keeps_four_presets_and_maps_old_values() {
+        for ms in recframe_core::settings::HOLD_STOP_CHOICES {
+            assert!(recframe_core::settings::hold_stop_is_preset(*ms));
         }
-        assert!(hold_stop_is_custom(650));
-        assert!(hold_stop_label(650).starts_with("自定义 "));
-        assert_eq!(normalize_hold_stop(650), 650);
-        assert_eq!(normalize_hold_stop(2500), recframe_core::settings::HOLD_STOP_DEFAULT_MS);
+        assert!(!recframe_core::settings::hold_stop_is_preset(800));
+        assert_eq!(normalize_hold_stop(1200), 1000);
         assert_eq!(normalize_hold_stop(0), 0);
+        assert_eq!(hold_stop_label(500), "0.5 秒");
     }
 
     #[test]
@@ -3239,7 +3087,7 @@ mod tests {
         assert!(counts.iter().all(|count| *count > 0));
         assert_eq!(
             counts,
-            [FPS_CHOICES.len() + 1, RESOLUTION_CHOICES.len() + 2, 2, BITRATE_CHOICES.len() + 2, 1, 8, 3, 7, 3]
+            [FPS_CHOICES.len() + 1, RESOLUTION_CHOICES.len() + 2, 2, BITRATE_CHOICES.len() + 2, 1, 4, 3, 7, 3]
         );
     }
 
@@ -3325,17 +3173,19 @@ mod tests {
     fn page2_thumbnail_stays_inside_card_and_clear_of_label() {
         let card1 = Frame::new(CONTENT_X, 76, content_right(WIN_W) - CONTENT_X, 132);
         let label = Frame::new(CONTENT_X + PAD_R, 88, 180, 28);
-        let thumb = Frame::new(CONTENT_X + PAD_R, 120, 144, 81);
+        let thumb = Frame::new(CONTENT_X + PAD_R, 116, 160, 90);
         let card2 = Frame::new(CONTENT_X, 220, content_right(WIN_W) - CONTENT_X, 220);
         let last_target = Frame::new(
-            CONTENT_X + PAD_R + 156,
+            CONTENT_X + PAD_R + 176,
             120,
-            content_right(WIN_W) - CONTENT_X - PAD_R * 2 - 156,
+            content_right(WIN_W) - CONTENT_X - PAD_R * 2 - 176,
             36,
         );
 
         assert!(thumb.x >= card1.x && thumb.right() <= card1.right());
         assert!(thumb.y >= card1.y && thumb.bottom() <= card1.bottom());
+        assert_eq!(thumb.w * 9, thumb.h * 16);
+        assert!(thumb.w * thumb.h > 144 * 81);
         assert!(thumb.x >= label.right() || label.x >= thumb.right() || thumb.y >= label.bottom() || label.y >= thumb.bottom());
         assert!(thumb.right() <= last_target.x);
         assert!(card2.bottom() <= WIN_H - 20);
@@ -3347,8 +3197,6 @@ mod tests {
         let Some(canvas) = DibCanvas::new(WIN_W, WIN_H) else { return };
         let right_labels = [
             "显示取景红框与时间码",
-            "将取景边框录入成片",
-            "将时间码录入成片",
             "播放录制提示音",
         ];
         let measured = right_labels

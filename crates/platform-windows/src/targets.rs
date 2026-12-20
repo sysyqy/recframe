@@ -474,8 +474,8 @@ pub(crate) struct Thumb {
     pub(crate) pixels: Vec<u32>,
 }
 
-const THUMB_W: i32 = 160;
-const THUMB_H: i32 = 90;
+const THUMB_W: i32 = 192;
+const THUMB_H: i32 = 108;
 
 fn thumb_dib_info(w: i32, h: i32) -> BITMAPINFO {
     BITMAPINFO {

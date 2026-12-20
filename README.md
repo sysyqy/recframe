@@ -25,9 +25,10 @@ Platforms: Windows is the current target. macOS and Linux are planned, not shipp
 The settings window uses a grouped-card layout with four tabs: General, Hotkeys & timing, Picture, Sound & framing.
 
 - General: output folder, autostart, install normal updates automatically, check for updates, release idle memory after recording, clear temporary cache after recording / clear cache, copy the finished video file to the clipboard, save notification.
-- Hotkeys & timing: global hotkeys for start/stop and pause/resume with modifier keys, countdown before start, hold-to-confirm stop key (press once, 0.5 s to 2.0 s presets, or any 0.3 s to 2.0 s in 0.1 s steps).
+- Hotkeys & timing: global hotkeys for start/stop and pause/resume with modifier keys, countdown before start, hold-to-confirm stop key: press once, 0.5 s, 1.0 s, or 1.5 s.
 - Picture: recording target (full screen, choose window or region, reuse last choice) with a live thumbnail preview, FPS, resolution, custom size limit, video codec, cursor, bitrate.
-- Sound & framing: sound style, system audio, microphone, microphone device, show border and timecode, burn border/timecode into the video, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, live preview follows the choice).
+- Sound & framing: sound style, system audio, microphone, microphone device, show border and timecode, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, live preview follows the choice).
+- Camera PiP: the legacy `camera_*` configuration keys are parsed for backward compatibility, but Windows camera enumeration, frame capture, encoder composition and settings UI are not wired in this local build. The published website asset does not include this unfinished work.
 - Every single-choice setting uses one dropdown. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview. Changes are staged and applied with Save; the Save button only appears after something changes. Changing the output folder or closing with unsaved edits opens a confirmation dialog. Config import has been removed.
 
 ## Numbers
@@ -36,11 +37,11 @@ Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 1
 
 | Metric | Value |
 | --- | --- |
-| Build size | 503,296 bytes (about 492 KB), single portable exe |
-| Idle at startup | working set about 10.6 MB, private about 4.3 MB |
-| Settings window open | working set about 17.8 MB, private about 4.9 MB |
-| Peak while recording (1080p60) | working set about 78.8 MB, private about 64.5 MB |
-| After stop | working set returns to about 0.4 MB |
+| Local round-4 release build | 483,328 bytes, single portable exe; the previously published website asset remains the old 0.5.9 build |
+| Idle at startup (round 4) | working set 19,275,776 bytes, private 4,972,544 bytes |
+| Settings window open (round 4) | working set 17,240,064 bytes, private 5,173,248 bytes |
+| Peak while recording (1080p60) | not remeasured in round 4 |
+| After stop | not remeasured in round 4 |
 
 "After stop" means the recording thread and encoder are released and the working set is trimmed; private memory is returned at the system's discretion. These numbers are from one machine and vary slightly between runs.
 

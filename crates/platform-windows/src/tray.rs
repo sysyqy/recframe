@@ -1175,8 +1175,9 @@ fn overlay_spec(rect: windows::Win32::Foundation::RECT, mode: OverlayMode, setti
         mode,
         start_stop: settings.start_stop.describe(),
         pause_resume: settings.pause_resume.describe(),
-        exclude_border: !settings.record_border,
-        exclude_bar: !settings.record_control_bar,
+        // record_border / record_control_bar 开关已移除；旧默认值为不把边框和控制栏录进成片。
+        exclude_border: true,
+        exclude_bar: true,
         border_px: settings.border_width.px(),
     }
 }
