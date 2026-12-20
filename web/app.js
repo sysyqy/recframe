@@ -631,7 +631,6 @@
   const MOCK_EN = {
     "开始": "Start", "暂停": "Pause", "继续": "Resume", "结束": "Stop", "红框": "Frame", "时间码": "Timer", "录入成片": "Burn in",
     "红框和时间码都关了，只剩计时在后台走。": "Frame and timer are both off; the timer still runs in the background.",
-    "红框和时间码会写进视频；采集就绪的一刻重播展开动画，开头录得到。": "Frame and timer are burned into the video; the unfold animation replays once capture is ready.",
     "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生": "Native", "跟随屏幕": "Display rate",
     "保持当前占用": "Holding current usage", "已暂停": "Paused", "停在托盘，不占着内存": "Parked in the tray",
     "智能画质": "Smart", "固定码率": "Fixed", "当前组合": "Current setup",
