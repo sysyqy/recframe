@@ -220,7 +220,7 @@
       }
     });
     document.title = lang === "en"
-      ? "RECFrame · Lightweight open-source screen recorder for Windows"
+      ? "RECFrame · Light, fast, refined screen recorder"
       : TITLE_ZH;
   }
   const saveLang = (next) => {
@@ -546,7 +546,7 @@
   }
   const I18N = {
     zh: {
-      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">轻量开源录屏</span>',
+      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">轻·快·好·省</span><br><span class="h1-soft">录屏软件</span>',
       heroLead: "开录有红框，结束就是 MP4。<br>没有场景和轨道，打开就能录。",
       downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoResume: "继续", demoScene: "换个画面",
       styleLabel: "提示音风格",
@@ -568,7 +568,7 @@
       repo: "GitHub 仓库", dlCount: "已下载", siteUv: "本站访问", times: "次",
     },
     en: {
-      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">Screen recorder</span>',
+      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">Light · Fast</span><br><span class="h1-soft">Good · Lean</span><br><span class="h1-soft">Screen recorder</span>',
       heroLead: "Red frame when it starts, MP4 when it stops.<br>No scenes, no tracks. Open and record.",
       downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoResume: "Resume", demoScene: "Switch scene",
       styleLabel: "Cue style",

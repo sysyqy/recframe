@@ -1,5 +1,5 @@
 window.RECFRAME_TEXT_EN = {
-  "RECFrame · 轻量开源的 Windows 录屏软件": "RECFrame · Lightweight open-source screen recorder for Windows",
+  "RECFrame · 轻·快·好·省 录屏软件": "RECFrame · Light, fast, refined screen recorder",
   "特性": "Features",
   "对比": "Compare",
   "下载": "Download",

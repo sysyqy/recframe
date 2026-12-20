@@ -431,6 +431,10 @@ kbd {
   color: var(--ink);
 }
 
+html[lang="en"] .pitch h1 {
+  font-size: clamp(32px, min(4vw, 6.4vh), 56px);
+}
+
 .h1-accent-dot {
   display: inline-block;
   width: 0.17em;
