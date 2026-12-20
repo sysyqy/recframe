@@ -28,7 +28,6 @@ The settings window uses a grouped-card layout with four tabs: General, Hotkeys 
 - Hotkeys & timing: global hotkeys for start/stop and pause/resume with modifier keys, countdown before start, hold-to-confirm stop key: press once, 0.5 s, 1.0 s, or 1.5 s.
 - Picture: recording target (full screen, choose window or region, reuse last choice) with a live thumbnail preview, FPS, resolution, custom size limit, video codec, cursor, bitrate.
 - Sound & framing: sound style, system audio, microphone, microphone device, show border and timecode, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, live preview follows the choice).
-- Camera PiP: the legacy `camera_*` configuration keys are parsed for backward compatibility, but Windows camera enumeration, frame capture, encoder composition and settings UI are not wired in this local build. The published website asset does not include this unfinished work.
 - Every single-choice setting uses one dropdown. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview. Changes are staged and applied with Save; the Save button only appears after something changes. Changing the output folder or closing with unsaved edits opens a confirmation dialog. Config import has been removed.
 
 ## Numbers
@@ -37,13 +36,14 @@ Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 1
 
 | Metric | Value |
 | --- | --- |
-| Local round-4c release build | 436,224 bytes, single portable exe; the previously published website asset remains the old 0.5.9 build |
-| Idle at startup (round 4c) | working set 31,391,744 bytes, private 10,563,584 bytes |
-| Settings window open (round 4c) | working set 31,391,744 bytes, private 10,563,584 bytes |
-| Peak while recording (1080p60, configured target) | working set 98,144,256 bytes, private 72,511,488 bytes; encoded dimensions/fps were not decoded by an external probe |
-| After stop and finalize | working set 56,676,352 bytes, private 15,368,192 bytes |
+| Local round-4g release build | 437,760 bytes, single portable exe; the previously published website asset remains the old 0.5.9 build |
+| Idle at startup (settings closed) | working set 19,709,952 bytes, private 4,358,144 bytes, handles 399 |
+| Settings window open | working set 31,281,152 bytes, private 10,493,952 bytes, handles 426 |
+| Peak while recording (1080p60, configured target) | working set 91,406,336 bytes, private 72,503,296 bytes, handles 990; encoded dimensions/fps were not decoded by an external probe |
+| After stop and finalize, 30 s (settings still open) | working set 57,307,136 bytes, private 15,159,296 bytes, handles 633 |
+| After stop and finalize, 30 s (settings closed) | working set 6,430,720 bytes, private 9,740,288 bytes, handles 630 |
 
-"After stop" means the recording thread and encoder are released and the working set is trimmed; private memory is returned at the system's discretion. These numbers are from one machine and vary slightly between runs.
+"After stop" means a sample 30 seconds after stopping; trim_memory=false in this run, so the working set was not trimmed. With settings closed, private memory is still 5,382,144 bytes above the idle baseline and there are 231 extra handles (147 of them are one-time EtwRegistration handles registered by system DLLs) — this memory/handle retention is not yet resolved. These numbers are from one machine and vary slightly between runs.
 
 ## Build
 
