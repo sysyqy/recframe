@@ -597,6 +597,26 @@ pub(crate) fn capture_saved_thumb(saved: SavedTarget) -> Option<Thumb> {
     }
 }
 
+/// 设置页「鼠标所在显示器」的缩略预览：抓光标当前所在显示器的当前屏幕内容。
+pub(crate) fn capture_cursor_monitor_thumb() -> Option<Thumb> {
+    unsafe {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_err() {
+            return None;
+        }
+        let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut info).as_bool() {
+            capture_monitor_thumb(&info.rcMonitor)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone)]
 struct PickerRow {
     choice: TargetChoice,

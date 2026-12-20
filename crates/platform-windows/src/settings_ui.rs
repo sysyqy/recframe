@@ -26,9 +26,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, GetKeyState, IsWindowEnabled, RegisterHotKey, ReleaseCapture, SetCapture, SetFocus,
-    TrackMouseEvent, UnregisterHotKey, HOT_KEY_MODIFIERS, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DELETE,
-    VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_MENU, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT,
-    VK_SPACE, VK_TAB, VK_UP,
+    TrackMouseEvent, UnregisterHotKey, HOT_KEY_MODIFIERS, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL,
+    VK_DOWN, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
+    VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, IShellItem, ShellExecuteW, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
@@ -721,14 +721,9 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
             z.push((toggle_zone(right, card3 + 3 * ROW_H, ROW_H), Action::Toggle(ID_NOTIFY_SAVED)));
         }
         1 => {
+            // 修饰键由按键录制时一并捕获；胶囊仅作只读展示，不再作为可点击开关。
             z.push((page1_key_rect(76), Action::KeyCapture(ID_CAPTURE_START)));
-            for (i, bit) in [MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN].iter().enumerate() {
-                z.push((page1_mod_rect(76, i as i32), Action::Modifier(true, *bit)));
-            }
             z.push((page1_key_rect(120), Action::KeyCapture(ID_CAPTURE_PAUSE)));
-            for (i, bit) in [MOD_CONTROL, MOD_ALT, MOD_SHIFT, MOD_WIN].iter().enumerate() {
-                z.push((page1_mod_rect(120, i as i32), Action::Modifier(false, *bit)));
-            }
             z.push((page1_countdown_edit(), Action::Edit(ID_COUNTDOWN_EDIT)));
             z.push((toggle_zone(right, 200, ROW_H), Action::Toggle(ID_COUNTDOWN)));
             if st.draft.hold_custom() {
@@ -871,7 +866,14 @@ pub fn open(owner: HWND, current: &Settings) {
         }
         let mic_idx = mic_ids.iter().position(|id| *id == current.mic_device).unwrap_or(0);
         let draft = DraftState::from_settings(current, mic_idx);
-        let target_thumb = current.last_target.and_then(crate::targets::capture_saved_thumb);
+        let target_thumb = current
+            .last_target
+            .and_then(crate::targets::capture_saved_thumb)
+            .or_else(|| match current.target {
+                TargetMode::Mouse => crate::targets::capture_cursor_monitor_thumb(),
+                TargetMode::Last => current.last_target.and_then(crate::targets::capture_saved_thumb),
+                TargetMode::Ask => None,
+            });
 
         if let Ok(mut guard) = UI.lock() {
             *guard = Some(UiState {
@@ -1436,9 +1438,9 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         sf.fill_rect(px(167, s), 0.0, (1.0 * s).max(1.0), px(lh, s), ui::DIVIDER, 1.0);
 
         // 侧栏品牌图标（品牌朱红）：图标与 RECFrame 文字垂直居中对齐。
-        let icon_x = (20.0 * s).round() as i32;
-        let icon_y = (24.0 * s).round() as i32;
-        draw_brand_pixels(sf, icon_x, icon_y, (24.0 * s).round().max(16.0) as i32);
+        let icon_x = (18.0 * s).round() as i32;
+        let icon_y = (22.0 * s).round() as i32;
+        draw_brand_pixels(sf, icon_x, icon_y, (28.0 * s).round().max(16.0) as i32);
 
         for i in 0..4 {
             let f = nav_rect(i);
@@ -1525,7 +1527,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                     let cap = if row_y == 76 { ID_CAPTURE_START } else { ID_CAPTURE_PAUSE };
                     secondary_button_shape(sf, page1_key_rect(row_y), view.capture_slot == Some(cap), false, true, s);
                     for i in 0..4 {
-                        secondary_button_shape(sf, page1_mod_rect(row_y, i), false, false, true, s);
+                        secondary_button_shape(sf, page1_mod_rect(row_y, i), false, false, false, s);
                     }
                 }
                 card_shape(sf, Frame::new(CONTENT_X, 200, cw, 88), s);
@@ -1543,7 +1545,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 divider_shape(sf, CONTENT_X + PAD_R, 116, cw - PAD_R * 2, s);
                 field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
                 dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
-                let pv = Frame::new(CONTENT_X + PAD_R, 120, 64, 34);
+                let pv = Frame::new(CONTENT_X + PAD_R, 88, 150, 68);
                 fill_round(sf, pv, 6, ui::CARD_ALT, 1.0, s);
                 stroke_round(sf, pv, 6, 1.0, ui::BORDER, 1.0, s);
 
@@ -1606,16 +1608,16 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
     if page == 2 {
         if let Some(thumb) = view.target_thumb {
             canvas.draw_bitmap(
-                px(206, s) as i32,
-                px(121, s) as i32,
-                px(60, s) as i32,
-                px(30, s) as i32,
+                px(CONTENT_X + PAD_R, s) as i32,
+                px(88, s) as i32,
+                px(150, s) as i32,
+                px(68, s) as i32,
                 &thumb.pixels,
                 thumb.w,
                 thumb.h,
             );
         } else {
-            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 120, 64, 34), ui::INK_MUTED, s);
+            draw_centered(canvas, res.font_sub, "—", Frame::new(CONTENT_X + PAD_R, 88, 150, 68), ui::INK_MUTED, s);
         }
     }
 
@@ -1626,10 +1628,10 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         2 => "画面",
         _ => "声音与取景",
     };
-    draw_label(canvas, res.font_title, title, Frame::new(CONTENT_X, 8, close.x - CONTENT_X - 12, 32), ui::INK, s);
+    draw_label(canvas, res.font_title, title, Frame::new(CONTENT_X, 12, close.x - CONTENT_X - 12, 28), ui::INK, s);
 
     // 侧栏文字：只保留 RECFrame，不再重复写“录屏软件”。
-    draw_label(canvas, res.font_brand, "RECFrame", Frame::new(52, 20, 106, 32), ui::INK, s);
+    draw_label(canvas, res.font_brand, "RECFrame", Frame::new(54, 22, 106, 30), ui::INK, s);
     let nav_names = ["常规", "快捷键与计时", "画面", "声音与取景"];
     for i in 0..4 {
         let f = nav_rect(i);
@@ -2087,7 +2089,6 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
         Action::CleanCache => clean_cache_now(hwnd),
         Action::CheckUpdate => {
             crate::tray::manual_update_check();
-            show_info(hwnd, "检查更新", "已在后台联网检查，有新版本会弹窗提示或自动安装。");
         }
     }
 }
@@ -2105,11 +2106,16 @@ unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
                 ID_BITRATE => d.bitrate_idx = index.min(BITRATE_CHOICES.len() + 1) as i32,
                 ID_MIC_DEVICE => d.mic_idx = index.min(st.mic_names.len().saturating_sub(1)),
                 ID_TARGET_MOUSE => {
-                    d.target = match index {
+                    st.draft.target = match index {
                         0 => TargetMode::Mouse,
                         1 => TargetMode::Ask,
                         _ => TargetMode::Last,
-                    }
+                    };
+                    st.target_thumb = match st.draft.target {
+                        TargetMode::Mouse => crate::targets::capture_cursor_monitor_thumb(),
+                        TargetMode::Last => st.current.last_target.and_then(crate::targets::capture_saved_thumb),
+                        TargetMode::Ask => None,
+                    };
                 }
                 ID_HOLD_STOP => {
                     if index < HOLD_STOP_PRESETS.len() {
@@ -2270,6 +2276,15 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
     }
     if start_stop.key == 0 || pause_resume.key == 0 {
         return Err("快捷键还没按下：请点击按钮后按一个键。".to_string());
+    }
+    let conflict = UI
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|st| key_conflict_text(&st.draft, &st.current)));
+    if let Some(msg) = conflict {
+        if !msg.is_empty() {
+            return Err(format!("保存被拒绝：{msg}"));
+        }
     }
 
     let countdown_seconds = if draft.countdown_on {
@@ -2592,25 +2607,7 @@ unsafe fn handle_capture_key(hwnd: HWND, msg: u32, wparam: WPARAM) {
     }
     let Some(key) = key_from_vk(vk) else { return };
     let mods = modifiers_now();
-    let is_edit_key = [
-        VK_SPACE.0 as u32,
-        VK_RETURN.0 as u32,
-        VK_TAB.0 as u32,
-        VK_BACK.0 as u32,
-        VK_UP.0 as u32,
-        VK_DOWN.0 as u32,
-        VK_LEFT.0 as u32,
-        VK_RIGHT.0 as u32,
-        VK_HOME.0 as u32,
-        VK_END.0 as u32,
-        VK_DELETE.0 as u32,
-        VK_INSERT.0 as u32,
-    ]
-    .contains(&key);
-    let is_alnum = (0x30..=0x39).contains(&key) || (0x41..=0x5A).contains(&key);
-    if (is_edit_key || is_alnum) && mods == 0 {
-        return;
-    }
+    // 捕获槽位独占键盘：普通字母/数字也允许保存为快捷键；纯修饰键已在 key_from_vk 过滤。
     let accepted = if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
             if let Some(slot) = st.capture_slot.take() {

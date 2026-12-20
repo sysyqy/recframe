@@ -163,10 +163,12 @@ pub fn apply_window_chrome(hwnd: HWND) {
     }
 }
 
-pub const FONT_SERIF: &str = "Microsoft YaHei UI";
-pub const FONT_READER: &str = "Segoe UI";
-pub const FONT_SIGNATURE: &str = "Segoe UI";
-pub const FONT_MONO: &str = "Consolas";
+// 字体家族名按本机 GDI 实际枚举结果填写（AnthropicSans Text / AnthropicSerif Text /
+// AnthropicMono 经 InstalledFontCollection 确认存在；缺字由 GDI 字体链接回退 Noto Sans SC）。
+pub const FONT_SERIF: &str = "AnthropicSerif Text";
+pub const FONT_READER: &str = "AnthropicSans Text";
+pub const FONT_SIGNATURE: &str = "AnthropicSans Text";
+pub const FONT_MONO: &str = "AnthropicMono";
 
 /// 桌面端直接使用 Windows 自带字体，不再把几十万字节的中文字体塞进 exe。
 pub fn ensure_fonts_loaded() {}
