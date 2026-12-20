@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use chrono::Local;
+use crate::time::now;
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const LOG_PREFIX: &str = "RECFrame QY_";
@@ -20,7 +20,7 @@ pub fn default_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    let name = format!("{LOG_PREFIX}{}.log", Local::now().format("%Y-%m-%d"));
+    let name = format!("{LOG_PREFIX}{}.log", now().date_iso());
     base.join("RECFrame").join("logs").join(name)
 }
 
@@ -63,7 +63,7 @@ pub fn error(message: impl AsRef<str>) {
 fn write_line(level: &str, message: &str) {
     let line = format!(
         "{} [{}] {}\n",
-        Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+        now().log_timestamp(),
         level,
         message
     );

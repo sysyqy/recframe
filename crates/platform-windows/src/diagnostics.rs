@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use chrono::Local;
 use recframe_core::error::Result;
+use recframe_core::time::now as local_now;
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{
@@ -58,7 +58,7 @@ pub fn log_path() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("RECFrame").join("logs").join(format!("RECFrame_diag_{}.log", chrono::Local::now().format("%Y-%m-%d")))
+    base.join("RECFrame").join("logs").join(format!("RECFrame_diag_{}.log", local_now().date_iso()))
 }
 
 pub fn sample() -> Sample {
@@ -155,7 +155,7 @@ pub fn log(tag: &str, output_dir: Option<&Path>, note: &str) {
     let clean_note = note.replace(['\r', '\n'], " ");
     let line = format!(
         "{} [{}] cpu_total={:.0}ms cpu_interval={:.1}% ws={:.2}MB private={:.2}MB handles={} write={:.2}MB read={:.2}MB free_disk={}MB {}\n",
-        Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+        local_now().log_timestamp(),
         tag,
         now.cpu_ms(),
         cpu_percent,

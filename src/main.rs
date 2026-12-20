@@ -50,6 +50,7 @@ fn main() -> ExitCode {
         index += 1;
     }
 
+    recframe_platform_windows::time::init();
     let settings = Settings::load();
     let once = seconds.is_some();
     if let Err(err) = log::init(&log::default_path(), once) {

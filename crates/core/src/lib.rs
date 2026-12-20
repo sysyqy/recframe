@@ -5,4 +5,5 @@ pub mod error;
 pub mod log;
 pub mod naming;
 pub mod settings;
+pub mod time;
 pub mod state;

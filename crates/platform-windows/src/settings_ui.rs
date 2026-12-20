@@ -65,7 +65,7 @@ const WM_SETFONT: u32 = 0x0030;
 const EC_LEFTMARGIN: usize = 0x0001;
 const EC_RIGHTMARGIN: usize = 0x0002;
 
-pub(crate) const WIN_W: i32 = 720;
+pub(crate) const WIN_W: i32 = 780;
 pub(crate) const WIN_H: i32 = 560;
 pub(crate) const CONTENT_X: i32 = 190;
 const PAD_R: i32 = 14;
@@ -423,6 +423,12 @@ enum Action {
     CheckUpdate,
 }
 
+struct Backbuffer(Option<DibCanvas>);
+unsafe impl Send for Backbuffer {}
+unsafe impl Sync for Backbuffer {}
+static BACKBUFFER: Mutex<Backbuffer> = Mutex::new(Backbuffer(None));
+static BRAND_CACHE: Mutex<(i32, Vec<u32>)> = Mutex::new((0, Vec::new()));
+
 struct UiState {
     hwnd: HWND,
     current: Settings,
@@ -715,7 +721,7 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
             z.push((toggle_zone(right, page2_row_y(5), 38), Action::Toggle(ID_RECORD_CURSOR)));
         }
         _ => {
-            let r_right = 470 + 228 - PAD_R;
+            let r_right = 502 + 256 - PAD_R;
             z.push((toggle_zone(r_right, 76, ROW_H), Action::Toggle(ID_SHOW_BORDER)));
             z.push((toggle_zone(r_right, 208, ROW_H), Action::Toggle(ID_SOUND_EFFECTS)));
             z.push((page3_border_dropdown(), Action::Dropdown(ID_BORDER_WIDTH)));
@@ -1294,10 +1300,16 @@ fn draw_nav_icon(sf: &mut ui::Surface, index: usize, f: Frame, s: f32, color: (u
     }
 }
 fn draw_brand_pixels(sf: &mut Surface, ix: i32, iy: i32, size: i32) {
-    let brand = ui::render_brand_pixels(size, ui::ACCENT, false);
+    let mut cache = BRAND_CACHE.lock().unwrap();
+    let expected = (size.max(0) * size.max(0)) as usize;
+    if cache.0 != size || cache.1.len() != expected {
+        let brand = ui::render_brand_pixels(size, ui::ACCENT, false);
+        *cache = (size, brand.pixels);
+    }
+    let brand = &cache.1;
     for py in 0..size {
         for pxx in 0..size {
-            let p = brand.pixels[(py * size + pxx) as usize];
+            let p = brand[(py * size + pxx) as usize];
             let a = ((p >> 24) & 0xFF) as f32 / 255.0;
             if a > 0.002 {
                 let color = (((p >> 16) & 0xFF) as u8, ((p >> 8) & 0xFF) as u8, (p & 0xFF) as u8);
@@ -1546,17 +1558,17 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 toggle_shape(sf, right, page2_row_y(5), 38, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, s);
             }
             _ => {
-                card_shape(sf, Frame::new(CONTENT_X, 76, 268, 210), s);
-                preview_scene_shape(sf, Frame::new(196, 88, 256, 144), draft, s);
-                divider_shape(sf, 204, 252, 240, s);
+                card_shape(sf, Frame::new(CONTENT_X, 76, 300, 210), s);
+                preview_scene_shape(sf, Frame::new(196, 88, 288, 162), draft, s);
+                divider_shape(sf, 204, 252, 276, s);
                 field_shape(sf, page3_border_dropdown(), view.open_dropdown == Some(ID_BORDER_WIDTH), true, s);
                 dd_arrow_shape(sf, page3_border_dropdown(), true, s);
 
-                let rx = 470;
-                let r_right = rx + 228 - PAD_R;
-                card_shape(sf, Frame::new(rx, 76, 228, 210), s);
+                let rx = 502;
+                let r_right = rx + 264 - PAD_R;
+                card_shape(sf, Frame::new(rx, 76, 256, 210), s);
                 for y in [120, 164, 208] {
-                    divider_shape(sf, rx + PAD_R, y, 228 - PAD_R * 2, s);
+                    divider_shape(sf, rx + PAD_R, y, 256 - PAD_R * 2, s);
                 }
                 let t = |id: i32| view.hover == Some(Action::Toggle(id));
                 toggle_shape(sf, r_right, 76, ROW_H, draft.show_border, t(ID_SHOW_BORDER), true, s);
@@ -1737,8 +1749,8 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         }
         _ => {
             draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 256, 104, 28), ui::INK, s);
-            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(484, 76, 154, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(484, 208, 154, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(516, 76, 182, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(516, 208, 182, ROW_H), ui::INK, s);
             draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 308, 240, 28), ui::INK, s);
             draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 372, 360, ROW_H), ui::INK, s);
             draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD_R, 416, 320, ROW_H), ui::INK, s);
@@ -1903,8 +1915,8 @@ fn draw_dropdown_popup(
 // ---------------------------------------------------------------------------
 
 unsafe fn invalidate(hwnd: HWND) {
+    // 不强制 UpdateWindow：同步全窗重绘会和定时器/弹窗消息打架，造成可感知白帧或卡顿。
     let _ = InvalidateRect(Some(hwnd), None, false);
-    let _ = UpdateWindow(hwnd);
 }
 
 unsafe fn refresh_after_change(hwnd: HWND) {
@@ -2647,12 +2659,25 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             match wparam.0 {
                 TIMER_UI_ANIM => anim_step(hwnd),
                 TIMER_TARGET_THUMB => {
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
+                    let (page, scale, visible) = {
+                        let Ok(mut g) = UI.lock() else { return LRESULT(0) };
+                        let Some(st) = g.as_mut() else { return LRESULT(0) };
+                        if st.page == 2 {
                             refresh_target_thumb(st);
                         }
+                        (st.page, st.scale, st.page == 2 && !crate::modal::is_open())
+                    };
+                    if visible {
+                        let thumb = Frame::new(204, 116, 160, 90);
+                        let rc = RECT {
+                            left: (thumb.x as f32 * scale).round() as i32,
+                            top: (thumb.y as f32 * scale).round() as i32,
+                            right: (thumb.right() as f32 * scale).round() as i32,
+                            bottom: (thumb.bottom() as f32 * scale).round() as i32,
+                        };
+                        let _ = InvalidateRect(Some(hwnd), Some(&rc as *const RECT), false);
                     }
-                    invalidate(hwnd);
+                    let _ = page;
                 }
                 TIMER_BRAND_CLICK => {
                     let _ = KillTimer(Some(hwnd), TIMER_BRAND_CLICK);
@@ -2677,29 +2702,37 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let hdc = BeginPaint(hwnd, &mut ps);
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
-            if let Ok(guard) = UI.lock() {
-                if let Some(st) = guard.as_ref() {
-                    if let Some(mut canvas) = DibCanvas::new(rc.right - rc.left, rc.bottom - rc.top) {
-                        let view = View {
-                            page: st.page,
-                            hover: st.hover,
-                            pressed: st.pressed,
-                            open_dropdown: st.open_dropdown,
-                            dropdown_highlight: st.dropdown_highlight,
-                            capture_slot: st.capture_slot,
-                            focus_edit: st.focus_edit,
-                            dirty: st.dirty,
-                            save_anim: st.save_anim,
-                            egg_anim: st.egg_anim,
-                            mic_names: &st.mic_names,
-                            preview: None,
-                            target_thumb: st.target_thumb.as_ref(),
-                        };
-                        paint_settings_ui(&mut canvas, &st.draft, &st.res, st.scale, &view);
-                        if let Some(id) = st.open_dropdown {
-                            draw_dropdown_popup(&mut canvas, st, st.page, id, st.dropdown_highlight, st.scale);
+            if let Ok(mut buffer) = BACKBUFFER.lock() {
+                let bw = rc.right - rc.left;
+                let bh = rc.bottom - rc.top;
+                let size_ok = buffer.0.as_ref().map(|canvas| canvas.surface.width == bw && canvas.surface.height == bh).unwrap_or(false);
+                if !size_ok {
+                    buffer.0 = DibCanvas::new(bw, bh);
+                }
+                if let Ok(guard) = UI.lock() {
+                    if let Some(st) = guard.as_ref() {
+                        if let Some(canvas) = buffer.0.as_mut() {
+                            let view = View {
+                                page: st.page,
+                                hover: st.hover,
+                                pressed: st.pressed,
+                                open_dropdown: st.open_dropdown,
+                                dropdown_highlight: st.dropdown_highlight,
+                                capture_slot: st.capture_slot,
+                                focus_edit: st.focus_edit,
+                                dirty: st.dirty,
+                                save_anim: st.save_anim,
+                                egg_anim: st.egg_anim,
+                                mic_names: &st.mic_names,
+                                preview: None,
+                                target_thumb: st.target_thumb.as_ref(),
+                            };
+                            paint_settings_ui(canvas, &st.draft, &st.res, st.scale, &view);
+                            if let Some(id) = st.open_dropdown {
+                                draw_dropdown_popup(canvas, st, st.page, id, st.dropdown_highlight, st.scale);
+                            }
+                            canvas.blit_to(hdc, 0, 0);
                         }
-                        canvas.blit_to(hdc, 0, 0);
                     }
                 }
             }
@@ -3015,8 +3048,8 @@ pub fn dispatch_dialog_message(hwnd: HWND, message: &MSG) -> bool {
 mod tests {
     use super::*;
 
-    fn render_preview(page: usize, settings: &Settings) -> Option<Surface> {
-        let res = Resources::new(96);
+    fn render_preview_scaled(page: usize, settings: &Settings, scale: f32) -> Option<Surface> {
+        let res = Resources::new((96.0 * scale).round() as i32);
         let draft = DraftState::from_settings(settings, 0);
         let mic_names = vec!["系统默认麦克风".to_string()];
         let fields = PreviewFields {
@@ -3026,7 +3059,9 @@ mod tests {
             custom_bitrate: draft.custom_bitrate.to_string(),
             countdown: draft.countdown_secs.to_string(),
         };
-        let mut canvas = DibCanvas::new(WIN_W, WIN_H)?;
+        let canvas_w = (WIN_W as f32 * scale).round() as i32;
+        let canvas_h = (WIN_H as f32 * scale).round() as i32;
+        let mut canvas = DibCanvas::new(canvas_w, canvas_h)?;
         let view = View {
             page,
             hover: None,
@@ -3042,7 +3077,7 @@ mod tests {
             preview: Some(&fields),
             target_thumb: None,
         };
-        paint_settings_ui(&mut canvas, &draft, &res, 1.0, &view);
+        paint_settings_ui(&mut canvas, &draft, &res, scale, &view);
         canvas.read_back_pixels();
         Some(Surface {
             width: canvas.surface.width,
@@ -3093,11 +3128,11 @@ mod tests {
 
     #[test]
     fn settings_window_clamps_to_work_area() {
-        assert_eq!(clamped_settings_size(1920, 1080, 1.0), (720, 560));
-        assert_eq!(clamped_settings_size(1920, 1040, 1.25), (720, 560));
-        assert_eq!(clamped_settings_size(1366, 700, 1.25), (720, 528));
+        assert_eq!(clamped_settings_size(1920, 1080, 1.0), (780, 560));
+        assert_eq!(clamped_settings_size(1920, 1040, 1.25), (780, 560));
+        assert_eq!(clamped_settings_size(1366, 700, 1.25), (780, 528));
         let (w, h) = clamped_settings_size(800, 600, 1.0);
-        assert!(w <= 720 && h <= 560 && w >= 500 && h >= 400);
+        assert!(w <= 780 && h <= 560 && w >= 500 && h >= 400);
     }
 
     #[test]
@@ -3205,9 +3240,9 @@ mod tests {
             .max()
             .unwrap_or(0);
 
-        let scene = Frame::new(196, 88, 256, 144);
-        let left = Frame::new(CONTENT_X, 76, 268, 210);
-        let right = Frame::new(470, 76, 228, 210);
+        let scene = Frame::new(196, 88, 288, 162);
+        let left = Frame::new(CONTENT_X, 76, 300, 210);
+        let right = Frame::new(502, 76, 256, 210);
         let label = Frame::new(right.x + PAD_R, 76, right.w - PAD_R * 2 - 38 - 8, ROW_H);
         let track = Frame::new(right.right() - PAD_R - 38, 76, 38, 22);
 
@@ -3229,10 +3264,16 @@ mod tests {
             return;
         };
         let out = std::path::PathBuf::from(dir);
+        let scale = std::env::var("RECFRAME_DUMP_SCALE")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(1.0)
+            .clamp(1.0, 2.0);
+        let scale_tag = format!("{:.2}", scale).replace('.', "_");
         let settings = Settings::default();
         for page in 0..4 {
-            if let Some(surface) = render_preview(page, &settings) {
-                ui::save_surface_bmp(&out.join(format!("settings_page_{page}.bmp")), &surface).unwrap();
+            if let Some(surface) = render_preview_scaled(page, &settings, scale) {
+                ui::save_surface_bmp(&out.join(format!("settings_page_{page}_scale_{scale_tag}.bmp")), &surface).unwrap();
             }
         }
         let res = Resources::new(96);

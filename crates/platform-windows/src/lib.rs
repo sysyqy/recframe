@@ -10,6 +10,7 @@ pub mod recorder;
 pub mod modal;
 pub mod settings_ui;
 pub mod sound;
+pub mod time;
 pub mod targets;
 pub mod tray;
 pub mod updater;

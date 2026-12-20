@@ -16,7 +16,7 @@ A light, fast, open-source screen recorder for Windows written in Rust: one hotk
 
 Download `RECFrame-vX.Y.Z-windows-x64.zip` (or the standalone `.exe`) from the releases page and run `RECFrame.exe`. Requires Windows 10 2004 or newer, x64.
 
-RECFrame checks `update.json` from the latest GitHub release at startup and every 6 hours. Normal updates show a notice and can be turned off in settings. Critical updates (marked `force` in the manifest) ask whether to update, postpone, or quit; recording stays disabled until the update is installed.
+RECFrame checks `update.json` from the latest GitHub release at startup and every 6 hours. Normal updates show a notice and can be turned off in settings. Critical updates (marked `force` in the manifest) ask whether to update, postpone, or quit; recording stays disabled until the update is installed. Local acceptance only: `RECFRAME_UPDATE_URL` overrides the manifest source; when unset, production behavior still uses the GitHub release URL.
 
 Platforms: Windows is the current target. macOS and Linux are planned, not shipped.
 
@@ -37,11 +37,11 @@ Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 1
 
 | Metric | Value |
 | --- | --- |
-| Local round-4 release build | 483,328 bytes, single portable exe; the previously published website asset remains the old 0.5.9 build |
-| Idle at startup (round 4) | working set 19,275,776 bytes, private 4,972,544 bytes |
-| Settings window open (round 4) | working set 17,240,064 bytes, private 5,173,248 bytes |
-| Peak while recording (1080p60) | not remeasured in round 4 |
-| After stop | not remeasured in round 4 |
+| Local round-4c release build | 436,224 bytes, single portable exe; the previously published website asset remains the old 0.5.9 build |
+| Idle at startup (round 4c) | working set 31,391,744 bytes, private 10,563,584 bytes |
+| Settings window open (round 4c) | working set 31,391,744 bytes, private 10,563,584 bytes |
+| Peak while recording (1080p60, configured target) | working set 98,144,256 bytes, private 72,511,488 bytes; encoded dimensions/fps were not decoded by an external probe |
+| After stop and finalize | working set 56,676,352 bytes, private 15,368,192 bytes |
 
 "After stop" means the recording thread and encoder are released and the working set is trimmed; private memory is returned at the system's discretion. These numbers are from one machine and vary slightly between runs.
 

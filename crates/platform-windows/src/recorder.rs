@@ -641,7 +641,7 @@ pub fn record_once(settings: &Settings, seconds: u64) -> Result<RecordingSummary
             targets::resolve(&TargetChoice::Monitor(targets::mouse_monitor()?.index))?
         }
     };
-    let path = naming::unique_path(&plan.dir, chrono::Local::now());
+    let path = naming::unique_path(&plan.dir, &recframe_core::time::now());
     let mut warnings = Vec::new();
     if let Some(warning) = plan.warning.clone() {
         warnings.push(warning);

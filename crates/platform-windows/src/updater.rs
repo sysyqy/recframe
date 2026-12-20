@@ -4,10 +4,11 @@
 use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use recframe_core::log;
 use windows::core::PCWSTR;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData,
     WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -148,7 +149,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     h.iter().map(|v| format!("{v:08x}")).collect()
 }
 
-fn split_url(url: &str) -> Result<(String, String, bool), String> {
+fn split_url(url: &str) -> Result<(String, String, u16, bool), String> {
     let (secure, rest) = if let Some(rest) = url.strip_prefix("https://") {
         (true, rest)
     } else if let Some(rest) = url.strip_prefix("http://") {
@@ -156,14 +157,19 @@ fn split_url(url: &str) -> Result<(String, String, bool), String> {
     } else {
         return Err("更新地址不是 http(s)".to_string());
     };
-    let (host, path) = match rest.find('/') {
+    let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
+    };
+    let (host, port) = match authority.rfind(':') {
+        Some(i) => (&authority[..i], Some(authority[i + 1..].parse::<u16>().map_err(|_| "更新地址端口无效".to_string())?)),
+        None => (authority, None),
     };
     if host.is_empty() {
         return Err("更新地址缺少主机名".to_string());
     }
-    Ok((host.to_string(), path.to_string(), secure))
+    let port = port.unwrap_or(if secure { 443 } else { 80 });
+    Ok((host.to_string(), path.to_string(), port, secure))
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -171,7 +177,7 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 fn http_get(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
-    let (host, path, secure) = split_url(url)?;
+    let (host, path, port, secure) = split_url(url)?;
     let host_w = wide(&host);
     let path_w = wide(&path);
     let agent_w = wide("RECFrame-Updater/1.0");
@@ -190,7 +196,7 @@ fn http_get(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
             return Err("无法初始化 WinHTTP".to_string());
         }
         let _ = WinHttpSetTimeouts(session, 5000, 5000, 8000, 15000);
-        let connect = WinHttpConnect(session, PCWSTR(host_w.as_ptr()), if secure { 443u16 } else { 80u16 }, 0);
+        let connect = WinHttpConnect(session, PCWSTR(host_w.as_ptr()), port, 0);
         if connect.is_null() {
             let _ = WinHttpCloseHandle(session);
             return Err("无法连接更新服务器".to_string());
@@ -267,8 +273,13 @@ fn http_get(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
 }
 
 /// 联网读取 update.json；只有远端版本比当前新时才返回清单。
+fn manifest_url() -> String {
+    // 仅用于本地验收：未设置环境变量时生产路径仍读取 GitHub release 的 update.json。
+    std::env::var("RECFRAME_UPDATE_URL").unwrap_or_else(|_| MANIFEST_URL.to_string())
+}
+
 pub fn check() -> Result<Option<Manifest>, String> {
-    let body = http_get(MANIFEST_URL, 64 * 1024)?;
+    let body = http_get(&manifest_url(), 64 * 1024)?;
     let text = String::from_utf8(body).map_err(|_| "更新清单不是 UTF-8 文本".to_string())?;
     let manifest = parse_manifest(&text).ok_or_else(|| "更新清单格式无法识别".to_string())?;
     if !is_newer(&manifest.version, current_version()) {
@@ -319,7 +330,20 @@ pub fn apply_and_restart(staged: &Path) -> Result<(), String> {
         return Err(format!("写入新程序失败：{err}"));
     }
     let _ = fs::remove_file(staged);
-    Command::new(&exe).spawn().map_err(|err| format!("启动新版本失败：{err}"))?;
+    let exe_wide = wide(&exe.to_string_lossy());
+    let handle = unsafe {
+        ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            PCWSTR(exe_wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if handle.0 as isize <= 32 {
+        return Err("启动新版本失败".to_string());
+    }
     log::info(format!("已替换程序并启动新版本：{}", exe.display()));
     Ok(())
 }

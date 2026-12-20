@@ -7,7 +7,7 @@ use recframe_core::log;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, DeleteObject, EndPaint, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER, DT_END_ELLIPSIS,
+    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, HBRUSH, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER, DT_END_ELLIPSIS,
     DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -74,7 +74,12 @@ struct ModalState {
 }
 
 static MODAL: Mutex<Option<ModalState>> = Mutex::new(None);
+static MODAL_BRUSH: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
 const MODAL_CLASS: &str = "RECFrameModal";
+
+pub fn is_open() -> bool {
+    MODAL.lock().map(|guard| guard.is_some()).unwrap_or(false)
+}
 
 pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], default: usize, cancel: usize) -> usize {
     if actions.is_empty() {
@@ -86,11 +91,14 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
         let module = GetModuleHandleW(None).unwrap_or_default();
         let class = wide(MODAL_CLASS);
         let cursor = LoadCursorW(None, windows::Win32::UI::WindowsAndMessaging::IDC_ARROW).unwrap_or_default();
+        let raw_brush = MODAL_BRUSH.get_or_init(|| { CreateSolidBrush(ui::colorref((20, 20, 19))).0 as isize });
+        let brush = HBRUSH(*raw_brush as *mut core::ffi::c_void);
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(modal_proc),
             hInstance: HINSTANCE(module.0),
             hCursor: cursor,
+            hbrBackground: brush,
             lpszClassName: PCWSTR(class.as_ptr()),
             ..Default::default()
         };
@@ -220,7 +228,6 @@ unsafe fn system_parameters_info_work_area(work: &mut RECT) {
 unsafe extern "system" fn modal_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_PAINT => paint_modal(hwnd),
-        0x0014 => LRESULT(1), // WM_ERASEBKGND：全部由 WM_PAINT 绘制，避免闪白
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;

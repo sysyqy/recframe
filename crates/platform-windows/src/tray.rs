@@ -1,14 +1,12 @@
 //! 托盘常驻：隐藏窗口、托盘图标和菜单、全局热键、倒计时、录制状态机，以及与设置窗口、覆盖层的联动。
 
 use std::path::Path;
-use std::process::Command;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use chrono::Local;
 use recframe_core::error::{Error, Result};
 use recframe_core::log;
 use recframe_core::naming;
@@ -24,7 +22,7 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
+    ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NOTIFY_ICON_DATA_FLAGS, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -33,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowsHookExW, TrackPopupMenu, TranslateMessage,
     UnhookWindowsHookEx, HHOOK, HICON, HWND_MESSAGE, KBDLLHOOKSTRUCT, MF_GRAYED,
     MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-    WM_DESTROY, WM_HOTKEY, WM_KEYUP, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
+    WM_DESTROY, WM_HOTKEY, WM_KEYUP, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW, SW_SHOWNORMAL,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -1221,7 +1219,7 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
         let outcome = (|| -> Result<(Recorder, Vec<String>)> {
             let plan = recorder::resolve_output_dir(&settings)?;
             let target = targets::resolve(&choice)?;
-            let path = naming::unique_path(&plan.dir, Local::now());
+            let path = naming::unique_path(&plan.dir, &recframe_core::time::now());
             let mut warnings = Vec::new();
             if let Some(warning) = plan.warning {
                 warnings.push(warning);
@@ -1516,6 +1514,28 @@ fn open_settings(hwnd: HWND) {
     }
 }
 
+fn wide_text(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+unsafe fn shell_open(file: &str, parameters: Option<&str>) -> bool {
+    let file_wide = wide_text(file);
+    let params_wide = parameters.map(wide_text);
+    let params_ptr = match &params_wide {
+        Some(params) => PCWSTR(params.as_ptr()),
+        None => PCWSTR::null(),
+    };
+    let handle = ShellExecuteW(
+        None,
+        windows::core::w!("open"),
+        PCWSTR(file_wide.as_ptr()),
+        params_ptr,
+        PCWSTR::null(),
+        SW_SHOWNORMAL,
+    );
+    handle.0 as isize > 32
+}
+
 fn open_output_folder() {
     let Some(dir) = APP.lock().ok().and_then(|guard| guard.as_ref().map(|app| app.settings.output_dir.clone())) else {
         return;
@@ -1523,8 +1543,8 @@ fn open_output_folder() {
     if !dir.exists() {
         let _ = std::fs::create_dir_all(&dir);
     }
-    if let Err(err) = Command::new("explorer.exe").arg(&dir).spawn() {
-        log::error(format!("打开输出文件夹失败：{err}"));
+    if !unsafe { shell_open(&dir.to_string_lossy(), None) } {
+        log::error("打开输出文件夹失败");
     }
 }
 
@@ -1536,8 +1556,9 @@ fn open_diagnostics() {
     if !path.exists() {
         let _ = std::fs::write(&path, b"");
     }
-    if let Err(err) = Command::new("explorer.exe").arg("/select,").arg(&path).spawn() {
-        log::error(format!("打开诊断日志失败：{err}"));
+    let parameters = format!("/select,\"{}\"", path.display());
+    if !unsafe { shell_open("explorer.exe", Some(&parameters)) } {
+        log::error("打开诊断日志失败");
     }
 }
 
