@@ -73,8 +73,6 @@ pub struct ShowSpec {
 enum OverlayCommand {
     Show(ShowSpec),
     Mode(OverlayMode),
-    /// 录制真正开始的那一刻重播一次展开动画，这样「把红框录进成片」时开头能录到它。
-    ReplayIntro,
     Hide,
 }
 
@@ -101,12 +99,6 @@ impl Overlay {
     pub fn set_mode(&self, mode: OverlayMode) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(OverlayCommand::Mode(mode));
-        }
-    }
-
-    pub fn replay_intro(&self) {
-        if let Ok(tx) = self.tx.lock() {
-            let _ = tx.send(OverlayCommand::ReplayIntro);
         }
     }
 
@@ -523,6 +515,8 @@ pub(crate) struct Visual {
     border_ok: bool,
     bar_ok: bool,
     last_second: u64,
+    /// 进入动画是否已经播过一次；重播路径已删除，进入动画只随新会话淡入一次。
+    intro_done: bool,
 }
 
 impl Visual {
@@ -534,7 +528,7 @@ impl Visual {
         Self {
             spec,
             mode,
-            progress: if animated { 0.08 } else { 1.0 },
+            progress: 1.0,
             target_progress: 1.0,
             alpha: if animated { 0.0 } else { 1.0 },
             target_alpha: 1.0,
@@ -547,6 +541,7 @@ impl Visual {
             border_ok: true,
             bar_ok: true,
             last_second: u64::MAX,
+            intro_done: !animated,
         }
     }
 
@@ -554,6 +549,10 @@ impl Visual {
         self.spec = spec;
         self.exiting = false;
         self.target_progress = 1.0;
+        // 重新显示只做一次克制淡入；尺寸始终保持整屏，不缩回中心小方框。
+        if self.animated && !self.intro_done {
+            self.alpha = 0.0;
+        }
         self.target_alpha = 1.0;
         self.set_mode(self.spec.mode);
     }
@@ -601,6 +600,7 @@ impl Visual {
         }
         if (self.target_alpha - self.alpha).abs() < 0.002 {
             self.alpha = self.target_alpha;
+            self.intro_done = true;
         }
     }
 
@@ -628,12 +628,13 @@ impl Visual {
 fn update_edges(w: Windows, rect: &RECT, progress: f32, alpha: f32, color: (u8, u8, u8), scale: f32, border_px: f32) {
     let total_w = (rect.right - rect.left).max(4);
     let total_h = (rect.bottom - rect.top).max(4);
-    let t = (border_px.max(1.0) * scale).round().clamp(2.0, 14.0) as i32;
     let p = progress.clamp(0.0, 1.0);
-    let cur_w = ((total_w as f32) * p).round().max(t as f32) as i32;
-    let cur_h = ((total_h as f32) * p).round().max(t as f32) as i32;
-    let off_x = (total_w - cur_w) / 2;
-    let off_y = (total_h - cur_h) / 2;
+    let t = ((border_px.max(1.0) * scale) * (0.55 + 0.45 * p)).round().clamp(2.0, 14.0) as i32;
+    // 几何始终是整屏边框：进入动画只动透明度和厚度，四边不再向中心缩成小方框。
+    let cur_w = total_w;
+    let cur_h = total_h;
+    let off_x = 0;
+    let off_y = 0;
 
     let alpha_u8 = (alpha.clamp(0.0, 1.0) * 245.0).round() as u8;
     let cr = rgb_to_colorref(color);
@@ -715,6 +716,7 @@ fn run(rx: Receiver<OverlayCommand>) {
     let mut last_alpha = f32::NAN;
     let mut last_color = (0u8, 0u8, 0u8);
     let mut last_raise = Instant::now();
+    let mut bar_shown = false;
 
     loop {
         let first = match rx.recv() {
@@ -777,6 +779,7 @@ fn run(rx: Receiver<OverlayCommand>) {
                 }
                 visual = None;
                 bar_canvas.clear();
+                bar_shown = false;
                 last_progress = f32::NAN;
                 last_alpha = f32::NAN;
                 break;
@@ -816,7 +819,18 @@ fn run(rx: Receiver<OverlayCommand>) {
                     let (bar_x, bar_y) = bar_position(&state.spec, bar_canvas.width, bar_canvas.height, scale);
                     bar_surface.present(w.bar, bar_x, bar_y, &bar_canvas);
                     state.last_second = second;
+                    if !bar_shown {
+                        unsafe {
+                            let _ = ShowWindow(w.bar, SW_SHOWNOACTIVATE);
+                        }
+                        bar_shown = true;
+                    }
                 }
+            } else if bar_shown {
+                unsafe {
+                    let _ = ShowWindow(w.bar, SW_HIDE);
+                }
+                bar_shown = false;
             }
 
             wait_ms = if state.is_transitioning() || state.exiting {
@@ -865,17 +879,17 @@ fn handle_command(
             }
             state.border_ok = edges_ok;
             state.bar_ok = apply_affinity(w.bar, state.spec.exclude_bar, "时间码");
+            let pre_color = mode_color(state.mode);
+            // 先把四条边定位到最终几何并压到零透明度，再显示，避免首帧在 (0,0) 闪 1×1 小点。
+            update_edges(w, &state.spec.rect, 1.0, state.alpha, pre_color, scale, state.spec.border_px);
             if state.border_ok {
                 show_edges(w);
             } else {
                 hide_edges(w);
             }
+            // 时间码窗口等第一帧 UpdateLayeredWindow 成功后再显示，避免未初始化首帧闪现。
             unsafe {
-                if state.bar_ok {
-                    let _ = ShowWindow(w.bar, SW_SHOWNOACTIVATE);
-                } else {
-                    let _ = ShowWindow(w.bar, SW_HIDE);
-                }
+                let _ = ShowWindow(w.bar, SW_HIDE);
             }
             *visual = Some(state);
         }
@@ -885,19 +899,6 @@ fn handle_command(
                 state.target_progress = 1.0;
                 state.target_alpha = 1.0;
                 state.set_mode(mode);
-            }
-        }
-        OverlayCommand::ReplayIntro => {
-            if let Some(state) = visual.as_mut() {
-                if state.animated {
-                    state.progress = 0.08;
-                    state.target_progress = 1.0;
-                    state.alpha = 0.0;
-                    state.target_alpha = 1.0;
-                    state.exiting = false;
-                    *last_progress = f32::NAN;
-                    *last_alpha = f32::NAN;
-                }
             }
         }
         OverlayCommand::Hide => {
@@ -1092,9 +1093,53 @@ unsafe extern "system" fn edge_proc(hwnd: HWND, message: u32, wparam: WPARAM, lp
 }
 
 unsafe extern "system" fn overlay_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if message == windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND {
+        return LRESULT(1);
+    }
     DefWindowProcW(hwnd, message, wparam, lparam)
 }
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    fn test_spec() -> ShowSpec {
+        ShowSpec {
+            rect: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+            mode: OverlayMode::Recording,
+            start_stop: String::new(),
+            pause_resume: String::new(),
+            exclude_border: true,
+            exclude_bar: true,
+            border_px: 3.5,
+        }
+    }
+
+    #[test]
+    fn intro_plays_once_and_mode_does_not_restart() {
+        let mut v = Visual::new(test_spec());
+        let alpha_before = v.alpha;
+        // 暂停/继续/切状态不重置透明度，也不重新进入动画。
+        v.set_mode(OverlayMode::Paused);
+        assert_eq!(v.alpha, alpha_before);
+        for _ in 0..200 {
+            v.tick(Duration::from_millis(16));
+        }
+        assert!(v.intro_done);
+        assert!((v.alpha - 1.0).abs() < 0.002);
+        // 进入动画完成后，再次显示不再淡入。
+        v.interrupt_show(test_spec());
+        assert!((v.alpha - 1.0).abs() < 0.002);
+    }
+
+    #[test]
+    fn fresh_visual_keeps_full_screen_geometry() {
+        let v = Visual::new(test_spec());
+        assert_eq!(v.progress, 1.0);
+        assert_eq!(v.target_progress, 1.0);
+    }
 }
