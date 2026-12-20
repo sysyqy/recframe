@@ -312,6 +312,10 @@ impl Recorder {
             ));
         }
         let bytes = fs::metadata(&summary.path).map(|meta| meta.len()).unwrap_or(0);
+        // 写入线程已 join；先释放发送端和已退出线程句柄，再做工作集修剪。设备、采集会话和样本槽在停止流程中已依次关闭并 drop。
+        drop(self.sender);
+        drop(self.audio.take());
+        drop(self.writer.take());
         let mut trimmed = None;
         if self.trim_memory {
             match diagnostics::trim_own_working_set() {

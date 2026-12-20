@@ -609,8 +609,10 @@ fn page3_mic_dropdown(w: i32) -> Frame {
 }
 
 fn edit_inner(field: Frame) -> Frame {
-    // 原生 EDIT 控件按控件矩形做单行垂直居中；不再额外压矮内部矩形，避免文字视觉上翘。
-    Frame::new(field.x + 6, field.y, (field.w - 12).max(10), field.h)
+    // 原生 EDIT 不会像自绘标签那样按整框 DT_VCENTER 排版；把控件高度收窄并在字段框内垂直居中。
+    let edit_h = 24.min(field.h);
+    let edit_y = field.y + ((field.h - edit_h) / 2);
+    Frame::new(field.x + 6, edit_y, (field.w - 12).max(10), edit_h)
 }
 
 fn dropdown_rect(page: usize, id: i32, w: i32) -> Option<Frame> {
@@ -2988,8 +2990,11 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         }
         WM_SIZE => {
             if wparam.0 == 1 {
-                // SIZE_MINIMIZED：最小化时停掉缩略图定时器，避免后台抓取占内存。
+                // SIZE_MINIMIZED：最小化时停掉缩略图定时器并释放整窗 DIB 后备缓冲。
                 let _ = KillTimer(Some(hwnd), TIMER_TARGET_THUMB);
+                if let Ok(mut buffer) = BACKBUFFER.lock() {
+                    buffer.0 = None;
+                }
             } else {
                 let _ = SetTimer(Some(hwnd), TIMER_TARGET_THUMB, THUMB_REFRESH_MS, None);
             }
@@ -3001,6 +3006,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         }
         WM_DESTROY => {
             let _ = KillTimer(Some(hwnd), TIMER_TARGET_THUMB);
+            if let Ok(mut buffer) = BACKBUFFER.lock() {
+                buffer.0 = None;
+            }
             if let Ok(mut guard) = UI.lock() {
                 let _ = guard.take();
             }
@@ -3255,6 +3263,37 @@ mod tests {
         assert!(measured <= label.w, "measured={}, label_w={}", measured, label.w);
         assert!(label.w >= 152, "fallback-safe label_w={}", label.w);
         assert!(label.right() + 8 <= track.x);
+    }
+
+    #[test]
+    fn edit_control_is_vertically_centered_in_field() {
+        let field = page0_dir_field();
+        let edit = edit_inner(field);
+        let top = edit.y - field.y;
+        let bottom = field.bottom() - edit.bottom();
+        assert_eq!(top, 2);
+        assert_eq!(bottom, 2);
+        assert!(edit.h <= field.h);
+    }
+
+    #[test]
+    fn layout_holds_at_common_logical_dpi_scales() {
+        for scale in [1.0f32, 1.25, 1.5] {
+            let scale_i = |v: i32| (v as f32 * scale).round() as i32;
+            let scene_logical = Frame::new(196, 88, 288, 162);
+            let scene = Frame::new(scale_i(scene_logical.x), scale_i(scene_logical.y), scale_i(scene_logical.w), scale_i(scene_logical.h));
+            let left = Frame::new(scale_i(CONTENT_X), scale_i(76), scale_i(300), scale_i(210));
+            let right = Frame::new(scale_i(502), scale_i(76), scale_i(256), scale_i(210));
+            let label = Frame::new(right.x + scale_i(PAD_R), right.y, right.w - scale_i(PAD_R) * 2 - scale_i(38) - scale_i(8), scale_i(ROW_H));
+            let track = Frame::new(right.right() - scale_i(PAD_R) - scale_i(38), right.y, scale_i(38), scale_i(22));
+
+            assert_eq!(scene_logical.w * 9, scene_logical.h * 16);
+            assert!(i32::abs(scene.w * 9 - scene.h * 16) <= 16, "scale {scale}");
+            assert!(left.right() <= right.x, "scale {scale}");
+            assert!(right.right() <= scale_i(content_right(WIN_W)), "scale {scale}");
+            assert!(label.right() + scale_i(8) <= track.x, "scale {scale}");
+            assert!(scene.right() <= right.x || scene.bottom() <= left.y, "scale {scale}");
+        }
     }
 
     #[test]

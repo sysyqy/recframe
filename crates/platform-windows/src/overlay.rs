@@ -25,7 +25,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, PeekMessageW, RegisterClassExW, SetLayeredWindowAttributes,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, PeekMessageW, RegisterClassExW, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
     UpdateLayeredWindow, HWND_TOPMOST, LWA_ALPHA, MSG, PM_REMOVE, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE,
@@ -771,14 +771,18 @@ fn run(rx: Receiver<OverlayCommand>) {
             state.tick(dt);
 
             if state.finished() {
-                if let Some(w) = windows.as_ref() {
-                    hide_edges(*w);
+                if let Some(w) = windows.take() {
                     unsafe {
-                        let _ = ShowWindow(w.bar, SW_HIDE);
+                        for edge in w.edges {
+                            let _ = DestroyWindow(edge);
+                        }
+                        let _ = DestroyWindow(w.bar);
                     }
                 }
                 visual = None;
-                bar_canvas.clear();
+                gdi = None;
+                bar_surface = LayeredSurface::new();
+                bar_canvas = Canvas::new(1, 1);
                 bar_shown = false;
                 last_progress = f32::NAN;
                 last_alpha = f32::NAN;

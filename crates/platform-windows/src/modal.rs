@@ -1,6 +1,5 @@
 //! RECFrame 自绘模态框：替代原生 MessageBoxW，保持与设置页同一套暖色令牌。
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use recframe_core::log;
@@ -12,12 +11,12 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_ESCAPE, VK_RETURN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
-    GetWindowRect, LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow, SetWindowPos,
-    ShowWindow, TranslateMessage, MSG, SW_SHOW, WNDCLASSEXW, WS_EX_APPWINDOW, WS_POPUP,
-    WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, SPI_GETWORKAREA, SWP_NOZORDER,
+    LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow, SetWindowPos,
+    ShowWindow, TranslateMessage, MSG, SW_SHOW, WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD,
+    WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, SWP_NOZORDER,
 };
 
 use crate::ui::{self, DibCanvas};
@@ -131,10 +130,10 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
 
         let title_wide = wide(title);
         let hwnd = match CreateWindowExW(
-            WS_EX_APPWINDOW,
+            WINDOW_EX_STYLE(0),
             PCWSTR(class.as_ptr()),
             PCWSTR(title_wide.as_ptr()),
-            WS_POPUP,
+            WS_CHILD,
             0,
             0,
             0,
@@ -152,43 +151,22 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             }
         };
 
-        // 只覆盖父窗口（设置页），不把整块屏幕刷成白底。
+        // 子窗口按父窗客户区定位，避免顶层 WS_POPUP 在 DWM 首帧产生白面。
         let mut bounds = RECT::default();
-        let placed = if !parent.0.is_null() && GetWindowRect(parent, &mut bounds).is_ok() {
-            bounds.right > bounds.left && bounds.bottom > bounds.top
-        } else {
-            false
-        };
-        if placed {
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                bounds.left,
-                bounds.top,
-                bounds.right - bounds.left,
-                bounds.bottom - bounds.top,
-                SWP_NOZORDER,
-            );
-        } else {
-            let mut work = RECT::default();
-            system_parameters_info_work_area(&mut work);
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                work.left,
-                work.top,
-                work.right - work.left,
-                work.bottom - work.top,
-                SWP_NOZORDER,
-            );
-        }
+        let _ = GetClientRect(parent, &mut bounds);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
+            SWP_NOZORDER,
+        );
         if let Ok(mut guard) = MODAL.lock() {
             if let Some(state) = guard.as_mut() {
                 state.hwnd = hwnd.0 as isize;
             }
-        }
-        if !parent.0.is_null() {
-            let _ = EnableWindow(parent, false);
         }
         let _ = SetCursor(Some(cursor));
         let _ = ShowWindow(hwnd, SW_SHOW);
@@ -207,21 +185,11 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
         let choice = MODAL.lock().ok().and_then(|guard| guard.as_ref().and_then(|state| state.choice)).unwrap_or(cancel);
         let _ = DestroyWindow(hwnd);
         if !parent.0.is_null() {
-            let _ = EnableWindow(parent, true);
             let _ = SetForegroundWindow(parent);
             let _ = SetCursor(Some(LoadCursorW(None, windows::Win32::UI::WindowsAndMessaging::IDC_ARROW).unwrap_or_default()));
         }
         let _ = MODAL.lock().ok().and_then(|mut guard| guard.take());
         choice
-    }
-}
-
-unsafe fn system_parameters_info_work_area(work: &mut RECT) {
-    use windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
-    let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(work as *mut RECT as *mut c_void), Default::default());
-    if work.right <= work.left || work.bottom <= work.top {
-        work.right = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN);
-        work.bottom = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN);
     }
 }
 
