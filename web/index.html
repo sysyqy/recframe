@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RECFrame · 轻·快·好·省 录屏软件</title>
-  <meta name="description" content="RECFrame 是 Rust 编写的 Windows 开源录屏软件：单文件免安装，录制时显示红框提示，结束直接输出 MP4，录完可复制视频文件，停录自动回收内存，Apache-2.0 协议。">
+  <meta name="description" content="RECFrame 是一款简单的录屏软件：Rust 编写的 Windows 开源录屏软件，单文件免安装，录制时显示红框提示，结束直接输出 MP4，录完可复制视频文件，停录自动回收内存，Apache-2.0 协议。">
   <meta name="keywords" content="RECFrame, 录屏软件, 屏幕录制, Rust 录屏, Windows 录屏, 免费录屏, 开源录屏, MP4 录制, 红框提示, 剪贴板复制视频, 低内存, 单文件免安装, Apache-2.0, 提示音, 快捷键">
   <meta name="author" content="SYSYQY">
   <meta name="robots" content="index,follow">
@@ -15,7 +15,7 @@
   <meta property="og:site_name" content="RECFrame">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:title" content="RECFrame · 轻·快·好·省 录屏软件">
-  <meta property="og:description" content="单文件免安装，红框提示，结束就是 MP4；录完可复制视频，停录回收内存，Apache-2.0 开源。">
+  <meta property="og:description" content="简单的录屏软件：单文件免安装，红框提示，结束就是 MP4；录完可复制视频，停录回收内存，Apache-2.0 开源。">
   <meta property="og:url" content="https://sysyqy.github.io/recframe/">
   <meta property="og:image" content="https://sysyqy.github.io/recframe/assets/hero-day.webp">
   <meta name="twitter:card" content="summary_large_image">
@@ -41,7 +41,7 @@
     "@type": "SoftwareApplication",
     "name": "RECFrame",
     "url": "https://sysyqy.github.io/recframe/",
-    "description": "Rust 编写的 Windows 开源录屏软件：单文件免安装，红框提示，MP4 输出，录完可复制视频文件，停录自动回收内存。",
+    "description": "简单的录屏软件。Rust 编写的 Windows 开源录屏软件：单文件免安装，红框提示，MP4 输出，录完可复制视频文件，停录自动回收内存。",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Windows 10 (2004 or later), Windows 11, x64; macOS and Linux in development",
     "softwareVersion": "0.5.9",
@@ -112,7 +112,7 @@
           </h1>
 
           <p class="pitch-lead" data-i18n="heroLead">
-            没有场景和轨道，打开就能录。
+            简单的录屏软件
           </p>
 
           <div class="pitch-actions">
@@ -278,6 +278,17 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
         <div class="table-wrap" tabindex="0" aria-label="录屏工具对比，可左右滑动">
           <table class="cmp-table" id="cmp-table"></table>
         </div>
+        <div class="cmp-foot">
+          <ol class="cmp-footnotes" id="cmp-footnotes">
+            <li id="cmp-fn-1"><a class="cmp-ref" href="#cmp-fn-1">1</a> <span data-i18n="fnDate"></span></li>
+            <li id="cmp-fn-2"><a class="cmp-ref" href="#cmp-fn-2">2</a> <span data-i18n="fnDash"></span></li>
+            <li id="cmp-fn-3"><a class="cmp-ref" href="#cmp-fn-3">3</a> <span data-i18n="fnMem"></span></li>
+          </ol>
+          <details class="cmp-sources" id="cmp-source-details">
+            <summary data-i18n="sourcesTitle">数据来源</summary>
+            <div class="cmp-source-list" id="cmp-source-list"></div>
+          </details>
+        </div>
       </div>
     </section>
 
@@ -412,6 +423,14 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             <p class="sec-kicker" data-i18n="kickDl">下载</p>
             <h2>RECFrame <span class="num" id="release-version">v0.5.9</span></h2>
             <p class="download-lead" data-i18n-html="dlLead">Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。</p>
+            <p class="download-stats" id="download-stats">
+              <span class="dl-stat"><span data-i18n="dlCount">已下载</span> <strong id="dl-count">—</strong><span data-i18n="times">次</span></span>
+              <span class="stats-sep" aria-hidden="true">·</span>
+              <span id="busuanzi_container_site_uv" class="dl-stat"><span data-i18n="visitUv">访客</span> <span id="busuanzi_value_site_uv">—</span></span>
+              <span class="stats-sep" aria-hidden="true">·</span>
+              <span id="busuanzi_container_site_pv" class="dl-stat"><span data-i18n="visitPv">访问</span> <span id="busuanzi_value_site_pv">—</span></span>
+            </p>
+            <p class="stats-src" data-i18n="statsSrc">下载次数来自 GitHub Releases 公开接口；访问量来自 Busuanzi 统计。</p>
             <div class="download-actions">
               <a class="btn btn-primary js-download" id="download-zip" href="https://github.com/sysyqy/recframe/releases/download/v0.5.9/RECFrame-v0.5.9-windows-x64.zip">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -422,9 +441,6 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
               <a class="btn js-download" id="download-exe" href="https://github.com/sysyqy/recframe/releases/download/v0.5.9/RECFrame-v0.5.9.exe" data-i18n="dlExe">只要 exe</a>
             </div>
             <p class="download-meta" data-i18n="dlMeta">免费，无广告，无需账号 · exe 约 492 KB · Apache-2.0</p>
-            <p class="download-stats" id="download-stats">
-              <span data-i18n="dlCount">已下载</span> <strong id="dl-count">—</strong> <span data-i18n="times">次</span>
-            </p>
           </div>
         </div>
       </div>
@@ -762,6 +778,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       </div>
     </form>
   </dialog>
+  <script defer src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
   <script src="text-en.js?v=0.5.9.8"></script>
   <script src="app.js?v=0.5.9.8" defer></script>
 </body>
