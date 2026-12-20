@@ -12,7 +12,9 @@ use std::time::Instant;
 use recframe_core::error::Result;
 use recframe_core::time::now as local_now;
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows::Win32::System::Memory::{GetProcessHeaps, HeapCompact, HEAP_FLAGS};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetProcessHandleCount, GetProcessIoCounters, GetProcessTimes, SetProcessWorkingSetSize,
     IO_COUNTERS,
@@ -184,6 +186,23 @@ pub fn trim_own_working_set() -> Result<(f64, f64)> {
         .map_err(fail("修剪自身工作集"))?;
     let after = sample().working_set_mb();
     Ok((before, after))
+}
+
+
+/// 录制对象全部 drop 后，压缩进程内 Windows 堆空闲块；这是归还 committed heap，不是修剪工作集。
+pub fn compact_process_heaps() -> Result<(f64, f64, usize)> {
+    let before = sample().private_bytes as f64 / (1024.0 * 1024.0);
+    let mut largest_free = 0usize;
+    unsafe {
+        let count = GetProcessHeaps(&mut []);
+        let mut heaps = vec![HANDLE::default(); count as usize];
+        let actual = GetProcessHeaps(&mut heaps);
+        for heap in &heaps[..actual as usize] {
+            largest_free = largest_free.saturating_add(HeapCompact(*heap, HEAP_FLAGS(0)));
+        }
+    }
+    let after = sample().private_bytes as f64 / (1024.0 * 1024.0);
+    Ok((before, after, largest_free))
 }
 
 /// 程序启动时记下环境信息，方便把资源数字和机器对上。

@@ -316,6 +316,16 @@ impl Recorder {
         drop(self.sender);
         drop(self.audio.take());
         drop(self.writer.take());
+        match diagnostics::compact_process_heaps() {
+                Ok((before, after, largest_free)) => {
+                    log::info(format!("已压缩进程堆：Private {before:.2} MB → {after:.2} MB，最大空闲块 {largest_free} B"));
+                    diagnostics::log("heap-compact", Some(&self.output_dir), &format!("private {before:.2}MB -> {after:.2}MB largest_free={largest_free}B"));
+                }
+                Err(err) => {
+                    warnings.push(format!("压缩进程堆失败：{err}"));
+                    log::error(format!("压缩进程堆失败：{err}"));
+                }
+            }
         let mut trimmed = None;
         if self.trim_memory {
             match diagnostics::trim_own_working_set() {
