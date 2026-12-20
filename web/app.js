@@ -10,11 +10,11 @@
 
   // 内存实测数字集中在这一处；客户端拿到最终实测后只改这段。
   const MEMORY = {
-  idle: { ws: "8.26", private: "3.74", settingsWs: "15.14", settingsPrivate: "4.18" },
-  peak: { ws: "72.73", private: "62.92", profile: "录制峰值 · 1080p60 · 智能画质", codecZh: "H.264 硬编", codecEn: "H.264 hardware encoder" },
-  stopped: { ws: "9.77", private: "36.68", instant: "0.73–1.05" },
-  conditionZh: "RECFrame 内存主口径为私有内存（PrivateUsage / PrivateMemorySize64），2026-12-21 本机 Get-Process 实测：Windows 11 x64，Ryzen 9 5900HX / RTX 3060 Laptop，1920×1080@240Hz，125% 缩放；录制目标显示器 1，1080p60、H.264 智能画质；4K / 8K 未实测。工作集（WorkingSet64）仅作参考；停录后 EmptyWorkingSet / SetProcessWorkingSetSize 修剪会让工作集短暂下降，不代表私有内存已释放。竞品未公布可复现的私有内存基准。",
-  conditionEn: "RECFrame memory uses private memory (PrivateUsage / PrivateMemorySize64) as the primary metric, measured locally on 2026-12-21 with Get-Process: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling; recording monitor 1 at 1080p60 with H.264 smart quality; 4K / 8K were not measured. Working set (WorkingSet64) is reference only; EmptyWorkingSet / SetProcessWorkingSetSize after stop can briefly lower it without releasing private memory. Competitors do not publish a reproducible private-memory baseline."
+  idle: { private: "4.36", ws: "19.76", settingsPrivate: "10.57", settingsWs: "31.40" },
+  peak: { private: "72.31", ws: "91.07", profile: "录制峰值 · 1080p60 · 智能画质", codecZh: "H.264 硬编", codecEn: "H.264 hardware encoder" },
+  stopped: { private: "9.94", ws: "8.00", settingsOpenPrivate: "16.65", settingsOpenWs: "57.07" },
+  conditionZh: "RECFrame 内存主口径为私有内存（PrivateUsage / PrivateMemorySize64），2026-12-21 07:18 本机 Get-Process 实测，trim_memory=false：Windows 11 x64、Ryzen 9 5900HX / RTX 3060 Laptop、1920×1080@240Hz、125% 缩放、1080p60 H.264；4K / 8K 未实测。工作集（WorkingSet64）仅作参考；修剪会短暂降低工作集，不代表私有内存释放。停录 30 秒且设置窗关闭时私有 9.94 MB，未回落到空闲 4.36 MB；设置窗仍开时私有 16.65 MB。",
+  conditionEn: "RECFrame memory uses private memory (PrivateUsage / PrivateMemorySize64) as the primary metric, measured locally at 07:18 on 2026-12-21 with Get-Process and trim_memory=false: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling, 1080p60 H.264; 4K / 8K were not measured. Working set (WorkingSet64) is reference only; trimming can briefly lower it without releasing private memory. Thirty seconds after stop with Settings closed, private memory was 9.94 MB and had not returned to the idle 4.36 MB; with Settings still open it was 16.65 MB."
 };
 const MEM_DETAIL = {
   idle: {
@@ -26,8 +26,8 @@ const MEM_DETAIL = {
     en: `${MEMORY.peak.profile} · private memory ${MEMORY.peak.private} MB · ${MEMORY.peak.codecEn}; working set ${MEMORY.peak.ws} MB (reference)`
   },
   stopped: {
-    zh: `停录后私有内存 ${MEMORY.stopped.private} MB 尚未全部归还；工作集 ${MEMORY.stopped.ws} MB（修剪后参考）；裁剪瞬间工作集日志 ${MEMORY.stopped.instant} MB，随后回升约 8–9.8 MB`,
-    en: `After stop, private memory ${MEMORY.stopped.private} MB is not fully returned; working set ${MEMORY.stopped.ws} MB (trimmed reference); the trim instant logs ${MEMORY.stopped.instant} MB working set before rising back to about 8–9.8 MB`
+    zh: `停录 30 秒且设置窗关闭：私有 ${MEMORY.stopped.private} MB、工作集 ${MEMORY.stopped.ws} MB（参考）；设置窗仍开：私有 ${MEMORY.stopped.settingsOpenPrivate} MB、工作集 ${MEMORY.stopped.settingsOpenWs} MB。私有内存未回落到空闲 ${MEMORY.idle.private} MB。`,
+    en: `Thirty seconds after stop with Settings closed: private ${MEMORY.stopped.private} MB, working set ${MEMORY.stopped.ws} MB (reference); with Settings still open: private ${MEMORY.stopped.settingsOpenPrivate} MB, working set ${MEMORY.stopped.settingsOpenWs} MB. Private memory had not returned to the idle ${MEMORY.idle.private} MB.`
   }
 };
 
@@ -673,7 +673,7 @@ const MEM_DETAIL = {
       fnDate: "数据核对日期 2026-12-21。",
       fnDash: "未查到可靠公开资料时，表格写“官方未公开”；这不代表对方一定做不到。",
       fnMem: MEMORY.conditionZh,
-      fnMethod: "内存口径：表格以私有内存为主；工作集只有在明确标注“工作集（修剪后参考）”时保留。官方未公布运行内存时写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制私有内存、工作集或安装包体积。",
+      fnMethod: "内存口径：表格以私有内存为主；工作集仅作参考。RECFrame 为 2026-12-21 07:18 本机 Get-Process 实测，trim_memory=false；WCap 为本机同机 Process API 外部采样（非官方），两次测试本机产物均为 0 B、设置界面未能打开，成功录制稳态未验证，仅供参考。官方未公布运行内存时写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制私有内存、工作集或安装包体积。",
       fnSizeMethod: "安装包字节数于 2026-12-21 复核：GitHub Releases 使用 release 资产元数据；WCap 使用 wiki 托管 exe 的 HTTP HEAD Content-Length；未公布字节数时不填第三方估算。",
       visitUv: "访客", visitPv: "访问",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
@@ -715,7 +715,7 @@ const MEM_DETAIL = {
       fnDate: "Data checked 2026-12-21.",
       fnDash: "When reliable public data was not found, the table says “not published officially”; this does not mean the capability is impossible.",
       fnMem: MEMORY.conditionEn,
-      fnMethod: "Memory method: the table uses private memory as the primary metric; working set is retained only when labeled as working set (trimmed reference). When runtime memory is not published, it says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording private memory, working set, or installer size.",
+      fnMethod: "Memory method: the table uses private memory as the primary metric; working set is reference only. RECFrame was measured locally at 07:18 on 2026-12-21 with Get-Process and trim_memory=false; WCap is local same-machine Process API sampling (unofficial). In both WCap runs the local artifact was 0 B and the Settings UI could not be opened, so steady-state memory after successful recording was not verified; it is reference only. When runtime memory is not published, it says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording private memory, working set, or installer size.",
       fnSizeMethod: "Installer bytes were checked on 2026-12-21: GitHub Releases use release-asset metadata; WCap uses HTTP HEAD Content-Length for the wiki-hosted exe; third-party estimates are not used when bytes are unpublished.",
       visitUv: "Visitors", visitPv: "Views",
       macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
@@ -1065,11 +1065,11 @@ const MEM_DETAIL = {
       dim: "运行内存",
       cells: {
         rec: {
-          note: `私有内存：空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB；工作集（修剪后参考）：${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB；2026-12-21 本机实测`,
-          noteEn: `Private memory: idle ${MEMORY.idle.private}; peak ${MEMORY.peak.private}; after stop ${MEMORY.stopped.private} MB; working set (trimmed reference): ${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB; local test 2026-12-21`
+          note: `私有内存：空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB；工作集（参考）：${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB；停录 30 秒设置窗仍开私有 ${MEMORY.stopped.settingsOpenPrivate} MB；2026-12-21 07:18 本机实测，trim_memory=false`,
+          noteEn: `Private memory: idle ${MEMORY.idle.private}; peak ${MEMORY.peak.private}; after stop ${MEMORY.stopped.private} MB; working set (reference): ${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB; 30 s after stop with Settings open private ${MEMORY.stopped.settingsOpenPrivate} MB; local test 07:18 on 2026-12-21, trim_memory=false`
         },
         wing: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
-        wcap: { note: "官方未公开；README 仅定性称占用很小", noteEn: "Not published officially; the README only states CPU and memory usage are very low" },
+        wcap: { note: "本机实测（非官方）：空闲 3.54 / 17.11；录制中峰值 87.52 / 77.21；停录 30 s 13.36 / 48.55 MiB（私有 / 工作集）", noteEn: "Local test (unofficial): idle 3.54 / 17.11; recording peak 87.52 / 77.21; 30 s after stop 13.36 / 48.55 MiB (private / working set)" },
         obs: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
         nvidia: { note: "官方未公开运行占用；2 GB 是系统内存需求，不是录制工作集", noteEn: "Runtime usage is not published officially; 2 GB is a system memory requirement, not the recording working set" },
       },
@@ -1137,7 +1137,7 @@ const MEM_DETAIL = {
       { labelZh: "Microsoft Services Agreement：随 Windows 附带软件的许可条款", labelEn: "Microsoft Services Agreement: license terms for software included with Windows", url: "https://www.microsoft.com/en-us/servicesagreement/upcoming" },
     ],
     wcap: [
-      { labelZh: "wcap-x64.exe（HTTP Content-Length 67,072 字节）", labelEn: "wcap-x64.exe (HTTP Content-Length 67,072 bytes)", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe" },
+      { labelZh: "wcap-x64.exe（67,072 B；WCap 内存为本机同机 Process API 外部采样、非官方；两次测试产物 0 B、设置界面未打开，成功录制稳态未验证，仅供参考；句柄空闲 297、停录 30 s 600）", labelEn: "wcap-x64.exe (67,072 B; WCap memory is local same-machine Process API sampling, unofficial; both runs produced a 0 B artifact and Settings UI could not be opened, successful recording steady state was not verified, reference only; handles 297 idle, 600 at 30 s after stop)", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe" },
       { labelZh: "wcap-arm64.exe（HTTP Content-Length 68,096 字节）", labelEn: "wcap-arm64.exe (HTTP Content-Length 68,096 bytes)", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-arm64.exe" },
       { labelZh: "GitHub 仓库（C 语言、Unlicense 元数据）", labelEn: "GitHub repository (C language, Unlicense metadata)", url: "https://api.github.com/repos/mmozeiko/wcap" },
       { labelZh: "README.md（采集、编码、指示边框、内存定性说明）", labelEn: "README.md (capture, encoder, indicator border, qualitative memory note)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/README.md" },
