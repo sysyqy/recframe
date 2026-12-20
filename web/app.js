@@ -10,25 +10,25 @@
 
   // 内存实测数字集中在这一处；客户端拿到最终实测后只改这段。
   const MEMORY = {
-  idle: { value: "8.26", private: "3.74", settingsOpen: "15.14", settingsPrivate: "4.18" },
-  peak: { value: "72.73", private: "62.92", profile: "1080p60", codecZh: "H.264 智能画质", codecEn: "H.264 smart quality" },
-  stopped: { value: "9.77", private: "36.68", instant: "0.73–1.05" },
-  conditionZh: "RECFrame 内存为 2026-12-21 本机 Get-Process 实测：Windows 11 x64，Ryzen 9 5900HX / RTX 3060 Laptop，1920×1080@240Hz，125% 缩放；录制目标显示器 1，1080p60、H.264 智能画质；4K / 8K 未实测。竞品未公布可复现的工作集 / 私有内存基准。",
-  conditionEn: "RECFrame memory was measured locally on 2026-12-21 with Get-Process: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling; recording monitor 1 at 1080p60 with H.264 smart quality; 4K / 8K were not measured. Competitors do not publish reproducible working-set / private-memory baselines.",
+  idle: { ws: "8.26", private: "3.74", settingsWs: "15.14", settingsPrivate: "4.18" },
+  peak: { ws: "72.73", private: "62.92", profile: "录制峰值 · 1080p60 · 智能画质", codecZh: "H.264 硬编", codecEn: "H.264 hardware encoder" },
+  stopped: { ws: "9.77", private: "36.68", instant: "0.73–1.05" },
+  conditionZh: "RECFrame 内存主口径为私有内存（PrivateUsage / PrivateMemorySize64），2026-12-21 本机 Get-Process 实测：Windows 11 x64，Ryzen 9 5900HX / RTX 3060 Laptop，1920×1080@240Hz，125% 缩放；录制目标显示器 1，1080p60、H.264 智能画质；4K / 8K 未实测。工作集（WorkingSet64）仅作参考；停录后 EmptyWorkingSet / SetProcessWorkingSetSize 修剪会让工作集短暂下降，不代表私有内存已释放。竞品未公布可复现的私有内存基准。",
+  conditionEn: "RECFrame memory uses private memory (PrivateUsage / PrivateMemorySize64) as the primary metric, measured locally on 2026-12-21 with Get-Process: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling; recording monitor 1 at 1080p60 with H.264 smart quality; 4K / 8K were not measured. Working set (WorkingSet64) is reference only; EmptyWorkingSet / SetProcessWorkingSetSize after stop can briefly lower it without releasing private memory. Competitors do not publish a reproducible private-memory baseline."
 };
 const MEM_DETAIL = {
   idle: {
-    zh: `私有内存 ${MEMORY.idle.private} MB · 打开设置时工作集 ${MEMORY.idle.settingsOpen} MB（私有 ${MEMORY.idle.settingsPrivate} MB）`,
-    en: `Private memory ${MEMORY.idle.private} MB · working set with Settings open ${MEMORY.idle.settingsOpen} MB (private ${MEMORY.idle.settingsPrivate} MB)`,
+    zh: `私有内存 ${MEMORY.idle.private} MB；工作集（参考）${MEMORY.idle.ws} MB。打开设置时私有 ${MEMORY.idle.settingsPrivate} MB、工作集 ${MEMORY.idle.settingsWs} MB。`,
+    en: `Private memory ${MEMORY.idle.private} MB; working set (reference) ${MEMORY.idle.ws} MB. With Settings open: private ${MEMORY.idle.settingsPrivate} MB, working set ${MEMORY.idle.settingsWs} MB.`
   },
   peak: {
-    zh: `${MEMORY.peak.profile} · 私有内存 ${MEMORY.peak.private} MB · ${MEMORY.peak.codecZh}`,
-    en: `${MEMORY.peak.profile} · private memory ${MEMORY.peak.private} MB · ${MEMORY.peak.codecEn}`,
+    zh: `${MEMORY.peak.profile} · 私有内存 ${MEMORY.peak.private} MB · ${MEMORY.peak.codecZh}；工作集 ${MEMORY.peak.ws} MB（参考）`,
+    en: `${MEMORY.peak.profile} · private memory ${MEMORY.peak.private} MB · ${MEMORY.peak.codecEn}; working set ${MEMORY.peak.ws} MB (reference)`
   },
   stopped: {
-    zh: `停录后工作集 ${MEMORY.stopped.value} MB，私有内存 ${MEMORY.stopped.private} MB 尚未全部归还；裁剪瞬间工作集日志 ${MEMORY.stopped.instant} MB，随后回升约 8–9.8 MB`,
-    en: `After stop, working set is ${MEMORY.stopped.value} MB and private memory is ${MEMORY.stopped.private} MB and not fully returned; the trim instant logs ${MEMORY.stopped.instant} MB working set before rising back to about 8–9.8 MB`,
-  },
+    zh: `停录后私有内存 ${MEMORY.stopped.private} MB 尚未全部归还；工作集 ${MEMORY.stopped.ws} MB（修剪后参考）；裁剪瞬间工作集日志 ${MEMORY.stopped.instant} MB，随后回升约 8–9.8 MB`,
+    en: `After stop, private memory ${MEMORY.stopped.private} MB is not fully returned; working set ${MEMORY.stopped.ws} MB (trimmed reference); the trim instant logs ${MEMORY.stopped.instant} MB working set before rising back to about 8–9.8 MB`
+  }
 };
 
   let lang = "zh";
@@ -484,8 +484,8 @@ const MEM_DETAIL = {
       actions: [],
     },
     memory: {
-      title: "停录后回落，<br>私有内存仍在归还",
-      desc: "固定纹理池，录制时内存不随时间长上去；停录后工作集回落到约 9.8 MB，私有内存尚未全部归还，裁剪瞬间工作集会短暂更低。",
+      title: "私有内存为主口径，<br>停录后未全部归还",
+      desc: "主口径取私有内存（PrivateUsage）；工作集只作参考。停录后修剪工作集会让工作集短暂更低，这不代表私有内存已经释放。",
       actions: [],
     },
     size: {
@@ -554,7 +554,7 @@ const MEM_DETAIL = {
     memory: `
       <div class="m-card">
         <div class="m-head"><span>内存占用</span><em id="m-phase">空闲</em></div>
-        <div class="m-reading"><strong id="m-value"></strong><span>MB</span><small id="m-kind">工作集 · 空闲启动</small></div>
+        <div class="m-reading"><strong id="m-value"></strong><span>MB</span><small id="m-kind">私有内存 · 空闲启动</small></div>
         <div class="m-steps">
           <div class="m-step is-on" data-step="idle"><span>空闲启动</span><strong data-m-value><i>MB</i></strong></div>
           <div class="m-step" data-step="rec"><span>录制峰值</span><strong data-m-value><i>MB</i></strong></div>
@@ -607,8 +607,8 @@ const MEM_DETAIL = {
       actions: [],
     },
     memory: {
-      title: "Working set drops after stop;<br>private memory is still returning",
-      desc: "A fixed texture pool keeps memory flat while recording. After stop, the working set falls back to about 9.8 MB; private memory is not fully returned, and the trim instant can briefly show a lower working set.",
+      title: "Private memory is the primary metric;<br>private memory is still returning",
+      desc: "PrivateUsage is the primary memory metric; working set is reference only. After stop, trimming the working set can briefly lower it; that does not mean private memory has been released.",
       actions: [],
     },
     size: {
@@ -633,8 +633,8 @@ const MEM_DETAIL = {
     "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
     "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
     "内存占用": "Memory", "内存状态": "Memory state", "空闲": "Idle", "空闲启动": "Idle", "录制中": "Recording", "停录后": "After stop",
-    "工作集 · 空闲启动": "Working set · idle", "录制峰值": "Peak",
-    "工作集 · 录制峰值": "Working set · peak", "工作集 · 停录后": "Working set · after stop",
+    "私有内存 · 空闲启动": "Private memory · idle", "录制峰值": "Peak",
+    "私有内存 · 录制峰值": "Private memory · peak", "私有内存 · 停录后": "Private memory · after stop",
     "开始演示": "Start demo", "结束演示": "Stop demo",
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
     "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
@@ -673,7 +673,7 @@ const MEM_DETAIL = {
       fnDate: "数据核对日期 2026-12-21。",
       fnDash: "未查到可靠公开资料时，表格写“官方未公开”；这不代表对方一定做不到。",
       fnMem: MEMORY.conditionZh,
-      fnMethod: "估算方法：官方未公布运行内存时，表格写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制工作集或安装包体积。",
+      fnMethod: "内存口径：表格以私有内存为主；工作集只有在明确标注“工作集（修剪后参考）”时保留。官方未公布运行内存时写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制私有内存、工作集或安装包体积。",
       fnSizeMethod: "安装包字节数于 2026-12-21 复核：GitHub Releases 使用 release 资产元数据；WCap 使用 wiki 托管 exe 的 HTTP HEAD Content-Length；未公布字节数时不填第三方估算。",
       visitUv: "访客", visitPv: "访问",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
@@ -698,7 +698,7 @@ const MEM_DETAIL = {
       repo: "GitHub 仓库", dlCount: "已下载", times: "次",
       rustBadge: "Rust 原生单文件", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生单文件",
       rustDesc: "整个软件只有一个 RECFrame.exe，约 492 KB；双击运行，不需要安装器和额外运行库。",
-      rustPoint1: "单文件约 492 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器并回收内存",
+      rustPoint1: "单文件约 492 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器与纹理池",
       footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
       dlLead: 'Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。',
       dlMeta: "免费，无广告，无需账号 · exe 约 492 KB · Apache-2.0",
@@ -715,10 +715,10 @@ const MEM_DETAIL = {
       fnDate: "Data checked 2026-12-21.",
       fnDash: "When reliable public data was not found, the table says “not published officially”; this does not mean the capability is impossible.",
       fnMem: MEMORY.conditionEn,
-      fnMethod: "Method: when runtime memory is not published, the table says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording working set or installer size.",
+      fnMethod: "Memory method: the table uses private memory as the primary metric; working set is retained only when labeled as working set (trimmed reference). When runtime memory is not published, it says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording private memory, working set, or installer size.",
       fnSizeMethod: "Installer bytes were checked on 2026-12-21: GitHub Releases use release-asset metadata; WCap uses HTTP HEAD Content-Length for the wiki-hosted exe; third-party estimates are not used when bytes are unpublished.",
       visitUv: "Visitors", visitPv: "Views",
-      macosSoon: "macOS · In development", linuxSoon: "Linux · In development",
+      macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
       specSingleFile: "Single file, run after extraction", specMemoryRelease: "Encoder and texture pool released after stop", specPresets: "Presets up to 8K / 360 FPS",
       specRedFrame: "Four-edge frame, out of the final video", specCodec: "Hardware encoder first, software fallback", specGpu: "Works with integrated or discrete GPU",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
@@ -738,9 +738,9 @@ const MEM_DETAIL = {
       kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
       kickFaq: "FAQ", hFaq: "Questions you may have",
       repo: "GitHub repository", dlCount: "Downloads", times: "",
-      rustBadge: "Native Rust, single file", ossBadge: "Apache-2.0 open source", rustTitle: "Native Rust, single file",
+      rustBadge: "Rust", ossBadge: "Apache-2.0", rustTitle: "Native Rust, single file",
       rustDesc: "The whole app is one RECFrame.exe, about 492 KB. Double-click to run, with no installer and no extra runtime.",
-      rustPoint1: "About 492 KB in one file, Apache-2.0", rustPoint2: "Encoder released and memory trimmed after recording",
+      rustPoint1: "About 492 KB in one file, Apache-2.0", rustPoint2: "Encoder and texture pool released after stop",
       footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
       dlLead: 'Windows 10 / 11 x64. Download and double-click <code>RECFrame.exe</code> to run. macOS and Linux are in development.',
       dlMeta: "Free, no ads, no account · ~492 KB exe · Apache-2.0",
@@ -882,20 +882,20 @@ const MEM_DETAIL = {
       let state = "idle";
       const COPY = {
         idle: {
-          phase: ["空闲", "Idle"], value: MEMORY.idle.value,
-          kind: ["工作集 · 空闲启动", "Working set · idle"],
+          phase: ["空闲", "Idle"], value: MEMORY.idle.private,
+          kind: ["私有内存 · 空闲启动", "Private memory · idle"],
           detail: [MEM_DETAIL.idle.zh, MEM_DETAIL.idle.en],
           step: "idle",
         },
         recording: {
-          phase: ["录制中", "Recording"], value: MEMORY.peak.value,
-          kind: ["工作集 · 录制峰值", "Working set · peak"],
+          phase: ["录制中", "Recording"], value: MEMORY.peak.private,
+          kind: ["私有内存 · 录制峰值", "Private memory · peak"],
           detail: [MEM_DETAIL.peak.zh, MEM_DETAIL.peak.en],
           step: "rec",
         },
         stopped: {
-          phase: ["停录后", "After stop"], value: MEMORY.stopped.value,
-          kind: ["工作集 · 停录后", "Working set · after stop"],
+          phase: ["停录后", "After stop"], value: MEMORY.stopped.private,
+          kind: ["私有内存 · 停录后", "Private memory · after stop"],
           detail: [MEM_DETAIL.stopped.zh, MEM_DETAIL.stopped.en],
           step: "stop",
         },
@@ -911,7 +911,7 @@ const MEM_DETAIL = {
         steps.forEach((el) => {
           const m = memByStep[el.dataset.step];
           const strong = $("strong", el);
-          if (m && strong) strong.innerHTML = `${m.value} <i>MB</i>`;
+          if (m && strong) strong.innerHTML = `${m.private} <i>MB</i>`;
         });
         steps.forEach((el) => el.classList.toggle("is-on", el.dataset.step === c.step));
         if (toggleBtn) {
@@ -1065,8 +1065,8 @@ const MEM_DETAIL = {
       dim: "运行内存",
       cells: {
         rec: {
-          note: `空闲 ${MEMORY.idle.value} / ${MEMORY.idle.private}；峰值 ${MEMORY.peak.value} / ${MEMORY.peak.private}；停录后 ${MEMORY.stopped.value} / ${MEMORY.stopped.private} MB（工作集 / 私有；2026-12-21 本机实测）`,
-          noteEn: `Idle ${MEMORY.idle.value}/${MEMORY.idle.private}; peak ${MEMORY.peak.value}/${MEMORY.peak.private}; after stop ${MEMORY.stopped.value}/${MEMORY.stopped.private} MB (working set/private; local test 2026-12-21)`
+          note: `私有内存：空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB；工作集（修剪后参考）：${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB；2026-12-21 本机实测`,
+          noteEn: `Private memory: idle ${MEMORY.idle.private}; peak ${MEMORY.peak.private}; after stop ${MEMORY.stopped.private} MB; working set (trimmed reference): ${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB; local test 2026-12-21`
         },
         wing: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
         wcap: { note: "官方未公开；README 仅定性称占用很小", noteEn: "Not published officially; the README only states CPU and memory usage are very low" },
