@@ -186,7 +186,7 @@ window.RECFRAME_TEXT_EN = {
   "隐私：录像只写本机保存目录；日志只记录制事件和帧统计，不记画面内容；软件唯一联网是检查 GitHub 更新。官网加载 Busuanzi 访问统计并请求 GitHub 公开下载量，不加载外部字体。": "Privacy: recordings stay in your chosen local folder; logs record capture events and frame stats, not picture content; the software's only outbound request checks GitHub updates. The website loads Busuanzi visit stats and the public GitHub download count; it loads no external fonts.",
   "作者主页：": "Author page:",
   "赞赏码 · 自愿支持，不影响功能": "Tip QR code · optional, unlocks nothing",
-  "轻量开源的 Windows 录屏软件。": "A lightweight, open-source screen recorder for Windows.",
+  "轻·快·好·省 录屏软件。": "Light, fast, refined screen recorder.",
   "最新版本": "Latest version",
   "历史版本与校验码": "Older releases and checksums",
   "源码": "Source",
