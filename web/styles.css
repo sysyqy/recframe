@@ -3268,7 +3268,7 @@ body{font-variant-numeric:lining-nums tabular-nums}
 
 /* ---------- v0.5.9.6 refinement ---------- */
 #busuanzi_container_site_uv,
-#busuanzi_container_site_pv { display: none !important; }
+#busuanzi_container_site_pv { display: inline; }
 
 /* 顶部品牌：圆角方形，与安装包、快速入门图标统一，不放大小图标内部 */
 .brand { gap: 10px; font-size: 20px; }
@@ -3528,3 +3528,62 @@ html[lang="en"] .brand-sub { font-size: 12px; padding-left: 8px; }
 .download-stats strong { color: var(--ink); font-variant-numeric: lining-nums tabular-nums; }
 .stats-sep { opacity: .45; }
 .stats-src { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+
+
+/* ---------- Round 2 acceptance fixes ---------- */
+section[id] { scroll-margin-top: calc(var(--header-h, 72px) + 14px); }
+.stat-item[hidden], .stat-sep[hidden], .dl-stat[hidden], .stats-sep[hidden] { display: none; }
+.hero-inner { min-height: clamp(400px, calc(100vh - 230px), 620px); }
+.capture-window.is-idle .tally-pill { visibility: hidden; opacity: 0; transform: translateY(-6px); }
+.sony-edge, .tally-pill { will-change: transform, opacity; }
+.cmp-cell-text { color: var(--text); font-weight: inherit; }
+#compare .cmp-table tbody td.hl { color: var(--ink); }
+#compare .cmp-table tbody td.hl .cmp-cell-text { color: var(--ink); font-weight: 600; }
+.tool-pill:active, .btn:active, .action-chip:active, .opt-chip:active, .hold-btn:active { transform: translateY(1px); }
+@media (min-width: 1080px) {
+  .spec-row { flex-wrap: nowrap; gap: 18px; min-height: 64px; }
+  .spec-item { font-size: 13.5px; gap: 8px; }
+}
+
+
+/* Round 2: compact compare table, non-overflowing spec strip, constrained hero timing. */
+.spec-row { gap: 14px; }
+.spec-item { min-width: 0; flex: 1 1 0; overflow-wrap: anywhere; }
+.spec-item svg { flex: 0 0 auto; }
+#compare .cmp-table { table-layout: fixed; }
+#compare .cmp-table th,
+#compare .cmp-table td { padding: 10px 12px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+#compare .cmp-table thead th { padding: 14px 12px 10px; }
+#compare .cmp-table tbody td.hl { min-width: 0; }
+
+
+/* Round 2: keep the first screen and narrow layout inside the viewport. */
+.spec-item { white-space: normal; }
+#compare .table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: auto; }
+@media (max-width: 860px) {
+  #compare .cmp-table { min-width: 720px; }
+}
+@media (min-width: 1080px) and (min-height: 820px) {
+  .hero-inner { min-height: auto; padding-block: 24px; gap: 24px; }
+  .hero-demo { gap: 10px; }
+  .capture-window { aspect-ratio: 16 / 8.8; }
+  .win-chrome { height: 34px; }
+  .win-body { padding: 12px 16px; }
+  .platform-row { margin-top: 16px; gap: 12px; }
+}
+
+
+/* Round 2: tighten compare density and English first-screen rhythm. */
+#compare .cmp-table th,
+#compare .cmp-table td { padding: 8px 10px; font-size: 12.5px; line-height: 1.35; }
+#compare .cmp-table thead th { padding: 10px 10px 8px; font-size: 13px; }
+#compare .cmp-table tbody td:first-child { width: 108px; }
+.pitch-actions { margin-top: 16px; }
+html[lang="en"] .pitch h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.12; }
+
+
+/* Round 2: shave the desktop demo so the spec strip appears inside 900 px height. */
+@media (min-width: 1080px) and (min-height: 820px) {
+  .capture-window { aspect-ratio: 16 / 8.4; }
+  .win-body { padding: 10px 16px; }
+}

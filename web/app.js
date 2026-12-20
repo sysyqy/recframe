@@ -10,30 +10,26 @@
 
   // 内存实测数字集中在这一处；客户端拿到最终实测后只改这段。
   const MEMORY = {
-    idle: { value: "10.6", private: "4.3", settingsOpen: "17.8", settingsPrivate: "4.9" },
-    peak: { value: "78.8", private: "64.5", profile: "1080p60", codecZh: "H.264 智能画质", codecEn: "H.264 smart quality" },
-    stopped: { value: "0.4" },
-    conditionZh: "RECFrame 内存为 v0.5.9 本机实测：Windows 11 x64，Ryzen 9 5900HX / RTX 3060 Laptop，1920×1080@240Hz，125% 缩放；录制目标显示器 1，1080p60、H.264 智能画质；4K / 8K 未实测。竞品未公布公开运行内存实测数据。",
-    conditionEn: "RECFrame memory is a local v0.5.9 measurement on Windows 11 x64 (Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling), monitor 1, 1080p60, H.264 smart quality; 4K / 8K were not measured. Competitors publish no public runtime working-set measurement.",
-  };
-  const MEM_DETAIL = {
-    idle: {
-      zh: `私有内存 ${MEMORY.idle.private} MB · 打开设置时工作集 ${MEMORY.idle.settingsOpen} MB（私有 ${MEMORY.idle.settingsPrivate} MB）`,
-      en: `Private ${MEMORY.idle.private} MB · Settings open working set ${MEMORY.idle.settingsOpen} MB (private ${MEMORY.idle.settingsPrivate} MB)`,
-    },
-    peak: {
-      zh: `${MEMORY.peak.profile} · 私有内存 ${MEMORY.peak.private} MB · ${MEMORY.peak.codecZh}`,
-      en: `${MEMORY.peak.profile} · Private ${MEMORY.peak.private} MB · ${MEMORY.peak.codecEn}`,
-    },
-    stopped: {
-      zh: `编码器已释放，工作集从 ${MEMORY.peak.value} MB 降到 ${MEMORY.stopped.value} MB`,
-      en: `Encoder released; working set dropped from ${MEMORY.peak.value} MB to ${MEMORY.stopped.value} MB`,
-    },
-  };
-  const MEM_NOTE = {
-    zh: `空闲工作集 ${MEMORY.idle.value} MB（私有 ${MEMORY.idle.private} MB）；录制峰值 ${MEMORY.peak.value} MB（私有 ${MEMORY.peak.private} MB）；停录后 ${MEMORY.stopped.value} MB`,
-    en: `Idle working set ${MEMORY.idle.value} MB (private ${MEMORY.idle.private} MB); recording peak ${MEMORY.peak.value} MB (private ${MEMORY.peak.private} MB); ${MEMORY.stopped.value} MB after stop`,
-  };
+  idle: { value: "8.26", private: "3.74", settingsOpen: "15.14", settingsPrivate: "4.18" },
+  peak: { value: "72.73", private: "62.92", profile: "1080p60", codecZh: "H.264 智能画质", codecEn: "H.264 smart quality" },
+  stopped: { value: "9.77", private: "36.68", instant: "0.73–1.05" },
+  conditionZh: "RECFrame 内存为 2026-12-21 本机 Get-Process 实测：Windows 11 x64，Ryzen 9 5900HX / RTX 3060 Laptop，1920×1080@240Hz，125% 缩放；录制目标显示器 1，1080p60、H.264 智能画质；4K / 8K 未实测。竞品未公布可复现的工作集 / 私有内存基准。",
+  conditionEn: "RECFrame memory was measured locally on 2026-12-21 with Get-Process: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling; recording monitor 1 at 1080p60 with H.264 smart quality; 4K / 8K were not measured. Competitors do not publish reproducible working-set / private-memory baselines.",
+};
+const MEM_DETAIL = {
+  idle: {
+    zh: `私有内存 ${MEMORY.idle.private} MB · 打开设置时工作集 ${MEMORY.idle.settingsOpen} MB（私有 ${MEMORY.idle.settingsPrivate} MB）`,
+    en: `Private memory ${MEMORY.idle.private} MB · working set with Settings open ${MEMORY.idle.settingsOpen} MB (private ${MEMORY.idle.settingsPrivate} MB)`,
+  },
+  peak: {
+    zh: `${MEMORY.peak.profile} · 私有内存 ${MEMORY.peak.private} MB · ${MEMORY.peak.codecZh}`,
+    en: `${MEMORY.peak.profile} · private memory ${MEMORY.peak.private} MB · ${MEMORY.peak.codecEn}`,
+  },
+  stopped: {
+    zh: `停录后工作集 ${MEMORY.stopped.value} MB，私有内存 ${MEMORY.stopped.private} MB 尚未全部归还；裁剪瞬间工作集日志 ${MEMORY.stopped.instant} MB，随后回升约 8–9.8 MB`,
+    en: `After stop, working set is ${MEMORY.stopped.value} MB and private memory is ${MEMORY.stopped.private} MB and not fully returned; the trim instant logs ${MEMORY.stopped.instant} MB working set before rising back to about 8–9.8 MB`,
+  },
+};
 
   let lang = "zh";
   const TITLE_ZH = document.title;
@@ -484,22 +480,22 @@
     },
     quality: {
       title: "默认组合已经够用，<br>想改也能细调",
-      desc: "默认 H.264、智能画质。也能换 HEVC、4K、8K、更高帧率或固定码率；上限跟显示器刷新率和编码器能力走。",
-      actions: [{ label: "恢复默认组合", act: "qualityReset" }],
+      desc: "默认 H.264、智能画质。也能换 HEVC、720p 到 8K 预设、30 到 360 FPS 或固定码率；上限跟显示器刷新率和编码器能力走。",
+      actions: [],
     },
     memory: {
-      title: "停录就回收，<br>空闲也不留着",
-      desc: "固定纹理池，录制时内存不随时间长上去；停录就释放编码器并回收内存，设置窗口关掉也不留着。",
+      title: "停录后回落，<br>私有内存仍在归还",
+      desc: "固定纹理池，录制时内存不随时间长上去；停录后工作集回落到约 9.8 MB，私有内存尚未全部归还，裁剪瞬间工作集会短暂更低。",
       actions: [],
     },
     size: {
       title: "整个软件，<br>只有一个 exe",
-      desc: "用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。单文件约 492 KB，解压双击就能用。",
+      desc: "整个软件只有一个 RECFrame.exe，约 492 KB；用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。",
       actions: [{ label: "看看怎么做到的", act: "rustInfo" }],
     },
     ui: {
       title: "误触停止，<br>按住再确认",
-      desc: "启停和暂停能改成任意单键或组合键，保存前检查冲突。怕打游戏误触，就把停止键改成按住 0.5 到 2.0 秒。",
+      desc: "启停和暂停能改成任意单键或组合键，保存前检查冲突。怕打游戏误触，停止键只保留按一下、0.5、1、1.5 秒四档。",
       actions: [{ label: "换一组快捷键", act: "hotkeyCycle" }],
     },
   };
@@ -521,6 +517,7 @@
       </div>
       <div class="f-controls">
         <button type="button" class="tool-pill is-primary" data-f="toggle" aria-pressed="false">开始演示</button>
+        <button type="button" class="tool-pill" data-f="pause" disabled>暂停</button>
         <span class="f-opts">
           <button type="button" class="opt-chip is-on" data-opt="border">红框</button>
           <button type="button" class="opt-chip is-on" data-opt="bar">时间码</button>
@@ -528,7 +525,6 @@
         </span>
       </div>
       <div class="f-sound-row">
-        <span>提示音风格</span>
         <div class="style-picker is-up" data-style-picker>
           <button type="button" class="style-picker-btn" aria-haspopup="listbox" aria-expanded="false"><span class="style-picker-value">柔和</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           <div class="style-picker-menu" role="listbox" hidden></div>
@@ -538,10 +534,10 @@
     quality: `
       <div class="q-panel">
         <div class="q-row"><span>帧率</span><div class="seg" data-seg="fps">
-          <button type="button" data-v="30">30</button><button type="button" class="on" data-v="60">60</button><button type="button" data-v="120">120</button><button type="button" data-v="240">240</button><button type="button" data-v="跟随屏幕">跟随屏幕</button>
+          <button type="button" data-v="跟随屏幕">跟随屏幕</button><button type="button" data-v="30">30</button><button type="button" class="on" data-v="60">60</button><button type="button" data-v="120">120</button><button type="button" data-v="240">240</button><button type="button" data-v="360">360</button>
         </div></div>
         <div class="q-row"><span>分辨率</span><div class="seg" data-seg="res">
-          <button type="button" class="on" data-v="原生">原生</button><button type="button" data-v="1440p">1440p</button><button type="button" data-v="4K">4K</button><button type="button" data-v="8K">8K</button>
+          <button type="button" class="on" data-v="原生分辨率">原生分辨率</button><button type="button" data-v="720p">720p</button><button type="button" data-v="1080p">1080p</button><button type="button" data-v="1440p">1440p</button><button type="button" data-v="4K">4K</button><button type="button" data-v="8K">8K</button>
         </div></div>
         <div class="q-row"><span>编码</span><div class="seg" data-seg="codec">
           <button type="button" class="on" data-v="H.264">H.264</button><button type="button" data-v="HEVC">HEVC</button>
@@ -552,7 +548,7 @@
       </div>
       <div class="q-summary">
         <span>当前组合</span>
-        <strong id="q-summary-text">原生 · 60 FPS · H.264 · 智能画质</strong>
+        <strong id="q-summary-text">原生分辨率 · 60 FPS · H.264 · 智能画质</strong>
       </div>`,
 
     memory: `
@@ -575,7 +571,7 @@
         <div class="k-line"><span>开始 / 结束</span><div class="k-keys" id="k-start"><kbd>F9</kbd></div></div>
         <div class="k-line"><span>暂停 / 继续</span><div class="k-keys"><kbd>Shift</kbd><i>+</i><kbd>F9</kbd></div></div>
         <div class="k-row"><span>停止键</span><div class="seg" data-seg="hold">
-          <button type="button" class="on" data-v="0">按一下</button><button type="button" data-v="500">0.5 秒</button><button type="button" data-v="800">0.8 秒</button><button type="button" data-v="1000">1.0 秒</button><button type="button" data-v="1200">1.2 秒</button><button type="button" data-v="1500">1.5 秒</button><button type="button" data-v="2000">2.0 秒</button>
+          <button type="button" class="on" data-v="0">按一下</button><button type="button" data-v="500">0.5 秒</button><button type="button" data-v="1000">1 秒</button><button type="button" data-v="1500">1.5 秒</button>
         </div></div>
         <div class="k-test">
           <button type="button" class="hold-btn" id="hold-btn"><i id="hold-fill"></i><span id="hold-label">按住试一下</span></button>
@@ -595,7 +591,7 @@
           <div><span>界面与采集</span><b>Windows 原生接口</b></div>
           <div><span>安装与运行库</span><b>不需要</b></div>
         </div>
-        <div class="s-foot">503,296 字节 · Apache-2.0</div>
+        <div class="s-foot">整个软件只有一个 RECFrame.exe，503,296 字节 · Apache-2.0</div>
       </div>`,
   };
 
@@ -607,22 +603,22 @@
     },
     quality: {
       title: "Sensible defaults,<br>still yours to tune",
-      desc: "H.264 and smart quality by default. Switch to HEVC, 4K, 8K, higher frame rates or a fixed bitrate; the limit follows your display and encoder.",
-      actions: [{ label: "Reset defaults", act: "qualityReset" }],
+      desc: "H.264 and smart quality by default. Switch to HEVC, 720p to 8K presets, 30 to 360 FPS, or a fixed bitrate; the limit follows your display and encoder.",
+      actions: [],
     },
     memory: {
-      title: "Freed on stop,<br>not held while idle",
-      desc: "A fixed texture pool keeps memory flat while recording. Stopping releases the encoder and working set; closing Settings releases UI resources too.",
+      title: "Working set drops after stop;<br>private memory is still returning",
+      desc: "A fixed texture pool keeps memory flat while recording. After stop, the working set falls back to about 9.8 MB; private memory is not fully returned, and the trim instant can briefly show a lower working set.",
       actions: [],
     },
     size: {
       title: "The whole app,<br>in one tiny exe",
-      desc: "Written in Rust and calling native Windows APIs directly. No embedded browser, no runtime. A single 492 KB file that runs on double-click.",
+      desc: "The whole app is one RECFrame.exe, about 492 KB. It is written in Rust and calls native Windows APIs directly, with no embedded browser or runtime.",
       actions: [{ label: "See how it is built", act: "rustInfo" }],
     },
     ui: {
       title: "Guard against stray stops<br>with a hold to confirm",
-      desc: "Start, pause and stop accept any key combination. Hold the stop key for 0.5 to 2.0 seconds; repeat presses are debounced so holding or mashing the key fires once.",
+      desc: "Start, pause and stop accept any key combination. To avoid accidental stops while gaming, the stop key has only Tap, 0.5s, 1s and 1.5s hold modes.",
       actions: [{ label: "Try another hotkey", act: "hotkeyCycle" }],
     },
   };
@@ -630,25 +626,23 @@
   // 英文模式下，演示控件里写死的中文短语按文本节点替换成英文。
   const MOCK_EN = {
     "开始": "Start", "暂停": "Pause", "继续": "Resume", "结束": "Stop", "红框": "Frame", "时间码": "Timer", "录入成片": "Burn in",
-    "红框和时间码都关了，只剩计时在后台走。": "Frame and timer are both off; the timer still runs in the background.",
-    "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生": "Native", "跟随屏幕": "Display rate",
+    "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生分辨率": "Native resolution", "跟随屏幕": "Display refresh",
+    "720p": "720p", "1080p": "1080p", "1440p": "1440p", "4K": "4K", "8K": "8K", "30": "30", "120": "120", "240": "240", "360": "360",
     "保持当前占用": "Holding current usage", "已暂停": "Paused", "停在托盘，不占着内存": "Parked in the tray",
     "智能画质": "Smart", "固定码率": "Fixed", "当前组合": "Current setup",
     "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
     "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
     "内存占用": "Memory", "内存状态": "Memory state", "空闲": "Idle", "空闲启动": "Idle", "录制中": "Recording", "停录后": "After stop",
-    "工作集 · 空闲启动": "Working set · idle", "录制峰值": "Peak", "停录后": "After stop",
-    "工作集 · 录制峰值": "Working set · peak",
-    "工作集 · 停录后剩余": "Working set · remaining after stop", "已回收": "After stop",
+    "工作集 · 空闲启动": "Working set · idle", "录制峰值": "Peak",
+    "工作集 · 录制峰值": "Working set · peak", "工作集 · 停录后": "Working set · after stop",
     "开始演示": "Start demo", "结束演示": "Stop demo",
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
     "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
-    "503,296 字节 · Apache-2.0": "503,296 bytes · Apache-2.0",
+    "整个软件只有一个 RECFrame.exe，503,296 字节 · Apache-2.0": "The whole app is one RECFrame.exe, 503,296 bytes · Apache-2.0",
     "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume", "停止键": "Stop key",
-    "按一下": "Tap", "按住试一下": "Hold to test",
+    "按一下": "Tap", "0.5 秒": "0.5s", "1 秒": "1s", "1.5 秒": "1.5s", "按住试一下": "Hold to test",
     "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
     "进度走满，触发停止并播放结束提示音。再按一次可以重试。": "Threshold reached, stop fires and plays the stop cue. Press again to retry.",
-    "点开始进入录制，点暂停保持当前占用，点结束释放编码器并回收内存。": "Press Start to record, Pause to hold usage, Stop to release the encoder and memory.",
   };
   function localizeMock(stage) {
     if (lang !== "en" || !stage) return;
@@ -670,19 +664,25 @@
     zh: {
       brandSub: "录屏软件",
       heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">轻·快·好·省</span>',
-      heroLead: "简单的录屏软件",
+      heroLead: "简单的录屏软件，打开就能录，录完直接保存。",
       downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoResume: "继续", demoScene: "换个画面",
       styleLabel: "提示音风格",
       featTitle: "功能演示",
       tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabSize: "小体积与 Rust", tabKeys: "热键与防误触",
       cmpTitle: "放在一起看",
       fnDate: "数据核对日期 2026-12-21。",
-      fnDash: "“—”表示未查到可靠公开资料，不代表对方一定做不到。",
+      fnDash: "未查到可靠公开资料时，表格写“官方未公开”；这不代表对方一定做不到。",
       fnMem: MEMORY.conditionZh,
+      fnMethod: "估算方法：官方未公布运行内存时，表格写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制工作集或安装包体积。",
+      fnSizeMethod: "安装包字节数于 2026-12-21 复核：GitHub Releases 使用 release 资产元数据；WCap 使用 wiki 托管 exe 的 HTTP HEAD Content-Length；未公布字节数时不填第三方估算。",
       visitUv: "访客", visitPv: "访问",
+      macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
+      specSingleFile: "单文件，解压即用", specMemoryRelease: "录完释放编码器与纹理池", specPresets: "预设支持 8K / 360 FPS",
+      specRedFrame: "四边红框，不进成片", specCodec: "硬编优先，软编兜底", specGpu: "核显 / 独显都能用",
+      footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
       statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Busuanzi 统计。",
-      sourcesTitle: "数据来源",
-      dlBtn: "下载", dlExe: "只要 exe", sizeNote: '单文件 exe：约 492 KB（503,296 字节，v0.5.9 本机构建实测）',
+      sourcesTitle: "数据来源与校对",
+      dlBtn: "下载", dlExe: "下载 RECFrame.exe", sizeNote: '整个软件只有一个 RECFrame.exe，约 492 KB（503,296 字节，v0.5.9 发布资产）',
       thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
       navFeat: "特性", navQuick: "快速入门", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答",
       kickQuick: "快速入门", quickTitle: "三步开始录制", quickLead: "下载即用，不需要安装，也不用注册账号。",
@@ -697,7 +697,7 @@
       kickFaq: "问答", hFaq: "你可能想问",
       repo: "GitHub 仓库", dlCount: "已下载", times: "次",
       rustBadge: "Rust 原生单文件", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生单文件",
-      rustDesc: "整个录屏软件就是一个 RECFrame.exe，双击运行，不需要安装器和额外运行库。",
+      rustDesc: "整个软件只有一个 RECFrame.exe，约 492 KB；双击运行，不需要安装器和额外运行库。",
       rustPoint1: "单文件约 492 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器并回收内存",
       footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
       dlLead: 'Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。',
@@ -706,19 +706,25 @@
     en: {
       brandSub: "Screen recorder",
       heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">Light · Fast</span><br><span class="h1-soft">Good · Lean</span>',
-      heroLead: "A simple screen recorder.",
+      heroLead: "A simple recorder: open it, record, and save the video.",
       downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoResume: "Resume", demoScene: "Switch scene",
       styleLabel: "Cue style",
       featTitle: "Live demo",
       tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabSize: "Size & Rust", tabKeys: "Hotkeys",
       cmpTitle: "Side by side",
       fnDate: "Data checked 2026-12-21.",
-      fnDash: "A dash means no reliable public data was found, not that it is impossible.",
+      fnDash: "When reliable public data was not found, the table says “not published officially”; this does not mean the capability is impossible.",
       fnMem: MEMORY.conditionEn,
+      fnMethod: "Method: when runtime memory is not published, the table says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording working set or installer size.",
+      fnSizeMethod: "Installer bytes were checked on 2026-12-21: GitHub Releases use release-asset metadata; WCap uses HTTP HEAD Content-Length for the wiki-hosted exe; third-party estimates are not used when bytes are unpublished.",
       visitUv: "Visitors", visitPv: "Views",
+      macosSoon: "macOS · In development", linuxSoon: "Linux · In development",
+      specSingleFile: "Single file, run after extraction", specMemoryRelease: "Encoder and texture pool released after stop", specPresets: "Presets up to 8K / 360 FPS",
+      specRedFrame: "Four-edge frame, out of the final video", specCodec: "Hardware encoder first, software fallback", specGpu: "Works with integrated or discrete GPU",
+      footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
       statsSrc: "Downloads come from the public GitHub Releases API; visits are counted by Busuanzi.",
-      sourcesTitle: "Data sources",
-      dlBtn: "Download", dlExe: "EXE only", sizeNote: 'Single exe: ~492 KB (503,296 bytes, measured on the local v0.5.9 build)',
+      sourcesTitle: "Data sources and proofreading",
+      dlBtn: "Download", dlExe: "Download RECFrame.exe", sizeNote: 'The whole app is one RECFrame.exe, about 492 KB (503,296 bytes, v0.5.9 release asset)',
       thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
       navFeat: "Features", navQuick: "Quick start", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ",
       kickQuick: "Quick start", quickTitle: "Start recording in three steps", quickLead: "Download and run. No installer, no account.",
@@ -733,7 +739,7 @@
       kickFaq: "FAQ", hFaq: "Questions you may have",
       repo: "GitHub repository", dlCount: "Downloads", times: "",
       rustBadge: "Native Rust, single file", ossBadge: "Apache-2.0 open source", rustTitle: "Native Rust, single file",
-      rustDesc: "The whole recorder is one RECFrame.exe. Double-click to run, with no installer and no extra runtime.",
+      rustDesc: "The whole app is one RECFrame.exe, about 492 KB. Double-click to run, with no installer and no extra runtime.",
       rustPoint1: "About 492 KB in one file, Apache-2.0", rustPoint2: "Encoder released and memory trimmed after recording",
       footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
       dlLead: 'Windows 10 / 11 x64. Download and double-click <code>RECFrame.exe</code> to run. macOS and Linux are in development.',
@@ -796,24 +802,38 @@
       const label = $("#f-tally-label", stage);
       const time = $("#f-tally-time", stage);
       const toggleBtn = $('[data-f="toggle"]', stage);
+      const pauseBtn = $('[data-f="pause"]', stage);
       let state = "idle";
       let secs = 0;
       const paint = () => {
+        const busy = state !== "idle";
         const live = state === "recording";
+        const paused = state === "paused";
         screen.classList.toggle("is-live", live);
-        screen.classList.remove("is-paused");
-        label.textContent = live ? "REC" : "STBY";
-        time.textContent = live ? `${pad(Math.floor(secs / 60))}:${pad(secs % 60)}` : "--:--";
+        screen.classList.toggle("is-paused", paused);
+        screen.classList.toggle("is-idle", state === "idle");
+        label.textContent = state === "idle" ? "STBY" : paused ? "PAUSED" : "REC";
+        time.textContent = state === "idle" ? "--:--" : `${pad(Math.floor(secs / 60))}:${pad(secs % 60)}`;
         if (toggleBtn) {
-          toggleBtn.textContent = live ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
-          toggleBtn.setAttribute("aria-pressed", String(live));
+          toggleBtn.textContent = busy ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
+          toggleBtn.setAttribute("aria-pressed", String(busy));
+        }
+        if (pauseBtn) {
+          pauseBtn.disabled = !busy;
+          pauseBtn.textContent = paused ? L("继续", "Resume") : L("暂停", "Pause");
         }
       };
       const timer = setInterval(() => { if (state === "recording") { secs += 1; paint(); } }, 1000);
       cleanups.push(() => clearInterval(timer));
       if (toggleBtn) toggleBtn.addEventListener("click", () => {
-        if (state === "recording") { state = "idle"; secs = 0; playCue("stop"); }
+        if (state !== "idle") { state = "idle"; secs = 0; playCue("stop"); }
         else { state = "recording"; secs = 0; playCue("start"); }
+        paint();
+      });
+      if (pauseBtn) pauseBtn.addEventListener("click", () => {
+        if (state === "idle") return;
+        if (state === "recording") { state = "paused"; playCue("pause"); }
+        else { state = "recording"; playCue("resume"); }
         paint();
       });
       const updateOpts = () => {
@@ -833,10 +853,11 @@
     }
 
     if (tab === "quality") {
-      const state = { fps: "60", res: "原生", codec: "H.264", rate: "智能画质" };
+      const state = { fps: "60", res: "原生分辨率", codec: "H.264", rate: "智能画质" };
       const summary = $("#q-summary-text", stage);
       const paint = () => {
-        summary.textContent = `${state.res} · ${state.fps === "跟随屏幕" ? L("跟随屏幕", "Display rate") : state.fps + " FPS"} · ${state.codec} · ${state.rate === "智能画质" ? L("智能画质", "Smart") : L("固定码率", "Fixed")}`;
+        const fpsText = state.fps === "跟随屏幕" ? L("跟随屏幕", "Display refresh") : state.fps + " FPS";
+        summary.textContent = `${state.res} · ${fpsText} · ${state.codec} · ${state.rate === "智能画质" ? L("智能画质", "Smart") : L("固定码率", "Fixed")}`;
       };
       $$(".seg", stage).forEach((seg) => {
         const key = seg.dataset.seg;
@@ -848,16 +869,6 @@
           paint();
         });
       });
-      mockHooks.qualityReset = () => {
-        const defaults = { fps: "60", res: "原生", codec: "H.264", rate: "智能画质" };
-        Object.keys(defaults).forEach((key) => {
-          state[key] = defaults[key];
-          const seg = $(`.seg[data-seg="${key}"]`, stage);
-          if (!seg) return;
-          $$("button", seg).forEach((b) => b.classList.toggle("on", b.dataset.v === defaults[key]));
-        });
-        paint();
-      };
       paint();
     }
 
@@ -884,7 +895,7 @@
         },
         stopped: {
           phase: ["停录后", "After stop"], value: MEMORY.stopped.value,
-          kind: ["工作集 · 停录后剩余", "Working set · remaining after stop"],
+          kind: ["工作集 · 停录后", "Working set · after stop"],
           detail: [MEM_DETAIL.stopped.zh, MEM_DETAIL.stopped.en],
           step: "stop",
         },
@@ -1031,94 +1042,123 @@
     { key: "wing" },
     { key: "wcap" },
     { key: "obs" },
+    { key: "nvidia" },
   ];
   const TOOLS_LABEL = {
-    wing: "Windows 录制",
-    wcap: "WCap",
-    obs: "OBS Studio",
+    wing: ["Windows 录制", "Windows recording"],
+    wcap: ["WCap", "WCap"],
+    obs: ["OBS Studio", "OBS Studio"],
+    nvidia: ["NVIDIA 录制", "NVIDIA recording"],
   };
   const CMP_ROWS = [
     {
-      dim: "安装包大小",
+      dim: "安装包大小（exe）",
       cells: {
-        rec:  { st: "yes", note: "exe 503,296 字节（约 492 KB）；zip 292,581 字节（约 286 KB），v0.5.9 Windows x64" },
-        wing: { st: "partial", note: "Windows 内置组件，无独立安装包" },
-        wcap: { st: "dash", note: "—" },
-        obs:  { st: "partial", note: "安装包 193,809,816 字节（约 184.9 MiB），v33.0.3 Windows x64" },
+        rec: { note: "单文件 exe 503,296 字节（约 492 KiB）；v0.5.9", noteEn: "Single exe: 503,296 bytes (~492 KiB); v0.5.9" },
+        wing: { note: "Windows 内置系统组件，无独立安装包", noteEn: "Built into Windows; no separate installer" },
+        wcap: { note: "x64 exe 67,072 字节（65.5 KiB）；arm64 68,096 字节", noteEn: "x64 exe 67,072 bytes (65.5 KiB); arm64 68,096 bytes" },
+        obs: { note: "v33.0.3 x64 安装器 193,809,816 字节；另有便携 zip", noteEn: "v33.0.3 x64 installer 193,809,816 bytes; portable zip also available" },
+        nvidia: { note: "官方未公布安装包字节；官方要求磁盘 600 MB", noteEn: "Installer bytes are not published officially; official disk requirement is 600 MB" },
       },
     },
     {
-      dim: "运行内存", ref: 3,
+      dim: "运行内存",
       cells: {
-        rec:  { st: "yes", note: MEM_NOTE.zh, noteEn: MEM_NOTE.en },
-        wing: { st: "dash", note: "—" },
-        wcap: { st: "dash", note: "—" },
-        obs:  { st: "dash", note: "—" },
+        rec: {
+          note: `空闲 ${MEMORY.idle.value} / ${MEMORY.idle.private}；峰值 ${MEMORY.peak.value} / ${MEMORY.peak.private}；停录后 ${MEMORY.stopped.value} / ${MEMORY.stopped.private} MB（工作集 / 私有；2026-12-21 本机实测）`,
+          noteEn: `Idle ${MEMORY.idle.value}/${MEMORY.idle.private}; peak ${MEMORY.peak.value}/${MEMORY.peak.private}; after stop ${MEMORY.stopped.value}/${MEMORY.stopped.private} MB (working set/private; local test 2026-12-21)`
+        },
+        wing: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
+        wcap: { note: "官方未公开；README 仅定性称占用很小", noteEn: "Not published officially; the README only states CPU and memory usage are very low" },
+        obs: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
+        nvidia: { note: "官方未公开运行占用；2 GB 是系统内存需求，不是录制工作集", noteEn: "Runtime usage is not published officially; 2 GB is a system memory requirement, not the recording working set" },
+      },
+    },
+    {
+      dim: "架构",
+      cells: {
+        rec: { note: "Rust；WGC + D3D11 + Media Foundation + WASAPI，硬编优先", noteEn: "Rust; WGC + D3D11 + Media Foundation + WASAPI, hardware encoding first" },
+        wing: { note: "闭源 Windows 系统组件；实现语言官方未公开", noteEn: "Closed Windows system component; implementation language is not published officially" },
+        wcap: { note: "C；Win32 + WGC + Media Foundation + WASAPI，D3D11/HLSL", noteEn: "C; Win32 + WGC + Media Foundation + WASAPI, D3D11/HLSL" },
+        obs: { note: "C / C++；libobs、UI、插件分层", noteEn: "C / C++; libobs, UI and plugins are layered" },
+        nvidia: { note: "NVIDIA 闭源专有；GPU 硬件加速录制，实现语言官方未公开", noteEn: "Closed NVIDIA proprietary; GPU hardware-accelerated recording; implementation language is not published officially" },
       },
     },
     {
       dim: "开录提示",
       cells: {
-        rec:  { st: "yes", note: "四边红框 + 右上计时，默认不进成片" },
-        wing: { st: "partial", note: "Win+G 控件条与计时器显示录制状态" },
-        wcap: { st: "partial", note: "录制指示边框，可在设置中关闭" },
-        obs:  { st: "dash", note: "—" },
-      },
-    },
-    {
-      dim: "启停方式",
-      cells: {
-        rec:  { st: "yes", note: "任意单键或组合键启停，保存前查冲突" },
-        wing: { st: "partial", note: "Win+Alt+R 快捷键，或 Win+G 面板点录制" },
-        wcap: { st: "yes", note: "Ctrl+PrintScreen 等组合键启停，同组合键停止" },
-        obs:  { st: "partial", note: "先建场景、选来源，再开始录制；热键可在设置中配置" },
+        rec: { note: "四边红框 + 计时，默认不进成片；提示音可关", noteEn: "Four-edge frame + timer, out of the final video by default; cue can be disabled" },
+        wing: { note: "Win+G 控件条；官方页未列常驻指示边框", noteEn: "Win+G control bar; the official page does not list a persistent indicator border" },
+        wcap: { note: "录制指示边框，设置中可关闭", noteEn: "Recording indicator border can be disabled in settings" },
+        obs: { note: "主界面录制按钮切换；托盘红点/计时为论坛说明", noteEn: "The main interface switches the record button; tray dot/timer are forum-reported details" },
+        nvidia: { note: "Alt+Z 浮窗查看 Record 状态；常驻指示样式官方未公开", noteEn: "Check Record status in the Alt+Z overlay; persistent indicator style is not published officially" },
       },
     },
     {
       dim: "画质细节",
       cells: {
-        rec:  { st: "yes", note: "预设最高 4320p（8K）；H.264 / HEVC；智能画质或固定码率（4K / 8K 未实测）" },
-        wing: { st: "partial", note: "MP4 输出；官方文档未列编码器与码率选项" },
-        wcap: { st: "partial", note: "H.264 / HEVC / AV1（HEVC / AV1 可 10-bit），AAC / FLAC；可限分辨率与帧率" },
-        obs:  { st: "partial", note: "编码器与码率手动配置；可选 x264 / Quick Sync / NVENC / AMD VCE" },
+        rec: { note: "H.264 / HEVC；智能画质或固定码率；8K 为预设上限，未实测", noteEn: "H.264 / HEVC; smart quality or fixed bitrate; 8K is a preset upper limit and was not measured" },
+        wing: { note: "MP4 输出；编码器与码率官方未列", noteEn: "MP4 output; encoder and bitrate options are not listed officially" },
+        wcap: { note: "H.264 / HEVC / AV1，HEVC/AV1 可 10-bit；AAC / FLAC", noteEn: "H.264 / HEVC / AV1, HEVC/AV1 can use 10-bit; AAC / FLAC audio" },
+        obs: { note: "编码器与码率手动配置；x264 / Quick Sync / NVENC / AMD", noteEn: "Encoder and bitrate are configured manually; x264 / Quick Sync / NVENC / AMD" },
+        nvidia: { note: "最高 8K HDR30 / 4K HDR120；RTX 40 系可录 AV1", noteEn: "Up to 8K HDR30 / 4K HDR120; RTX 40-series can record AV1" },
       },
     },
     {
       dim: "保存后",
       cells: {
-        rec:  { st: "yes", note: "可通知、可复制视频，通知默认关闭" },
-        wing: { st: "partial", note: "MP4 保存到 视频\\Captures 文件夹" },
-        wcap: { st: "partial", note: "MP4 保存到可选输出目录；可设置录制后打开视频文件夹" },
-        obs:  { st: "partial", note: "文件保存到设定的录制路径；文件名格式可配置" },
+        rec: { note: "MP4 命名 QY_年月日_时分秒；可复制视频/通知，均可关", noteEn: "MP4 named QY_date_time; video copy and notification can be disabled" },
+        wing: { note: "MP4 存 视频\\Captures；文件名含应用名与时间", noteEn: "MP4 goes to Videos\\Captures; the file name includes app name and time" },
+        wcap: { note: "MP4 到可选输出目录（默认 Videos）；录完可开文件夹", noteEn: "MP4 to a configurable output folder (default Videos); folder can open after stop" },
+        obs: { note: "录制路径与文件名格式可配；官方 Overview 未列自动开文件夹", noteEn: "Recording path and file-name format are configurable; auto-open folder is not listed in the official Overview" },
+        nvidia: { note: "保存位置可在浮窗设置改；App 图库管理", noteEn: "Save location is configurable in overlay settings; the App Gallery manages recordings" },
       },
     },
     {
       dim: "协议",
       cells: {
-        rec:  { st: "yes", note: "Apache-2.0" },
-        wing: { st: "no", note: "闭源（Windows 系统组件）" },
-        wcap: { st: "yes", note: "Unlicense（公有领域贡献）" },
-        obs:  { st: "yes", note: "GPL-2.0" },
+        rec: { note: "Apache-2.0；名称与图标为商标（NOTICE）", noteEn: "Apache-2.0; name and icon are trademarks (NOTICE)" },
+        wing: { note: "闭源；随 Windows 许可条款，未见单独开源许可证", noteEn: "Closed; governed by Windows license terms; no separate open-source license was found" },
+        wcap: { note: "Unlicense（公有领域贡献）", noteEn: "Unlicense (public-domain dedication)" },
+        obs: { note: "GPL-2.0", noteEn: "GPL-2.0" },
+        nvidia: { note: "闭源专有免费软件；未见公开源码", noteEn: "Free closed proprietary software; public source was not found" },
       },
     },
   ];
   const CMP_SOURCES = {
     rec: [
-      { label: "README.zh-CN.md（体积、内存实测与测试条件）", url: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
-      { label: "Releases 资产（exe / zip 字节数）", url: "https://api.github.com/repos/sysyqy/recframe/releases/latest" },
-      { label: "LICENSE（Apache-2.0）", url: "https://github.com/sysyqy/recframe/blob/main/LICENSE" },
+      { labelZh: "Releases 资产（v0.5.9 exe 字节数与下载量）", labelEn: "Releases asset (v0.5.9 exe bytes and downloads)", url: "https://api.github.com/repos/sysyqy/recframe/releases/latest" },
+      { labelZh: "README.zh-CN.md（功能、保存命名、协议与测量条件）", labelEn: "README.zh-CN.md (features, save name, license and measurement conditions)", url: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
+      { labelZh: "LICENSE（Apache-2.0）", labelEn: "LICENSE (Apache-2.0)", url: "https://github.com/sysyqy/recframe/blob/main/LICENSE" },
     ],
     wing: [
-      { label: "Microsoft Support：Xbox Game Bar 录制", url: "https://support.microsoft.com/zh-CN/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar" },
+      { labelZh: "Microsoft Support：Xbox Game Bar 录制", labelEn: "Microsoft Support: Xbox Game Bar recording", url: "https://support.microsoft.com/zh-CN/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar" },
+      { labelZh: "Microsoft Store：Xbox Game Bar 为 Windows 系统组件", labelEn: "Microsoft Store: Xbox Game Bar is a Windows system component", url: "https://apps.microsoft.com/detail/9nzkpstsnw4p?hl=zh-CN&gl=SI" },
+      { labelZh: "Microsoft Services Agreement：随 Windows 附带软件的许可条款", labelEn: "Microsoft Services Agreement: license terms for software included with Windows", url: "https://www.microsoft.com/en-us/servicesagreement/upcoming" },
     ],
     wcap: [
-      { label: "LICENSE（Unlicense 原文）", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/LICENSE" },
-      { label: "README.md（快捷键、编码、指示边框、输出目录）", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/README.md" },
+      { labelZh: "wcap-x64.exe（HTTP Content-Length 67,072 字节）", labelEn: "wcap-x64.exe (HTTP Content-Length 67,072 bytes)", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe" },
+      { labelZh: "wcap-arm64.exe（HTTP Content-Length 68,096 字节）", labelEn: "wcap-arm64.exe (HTTP Content-Length 68,096 bytes)", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-arm64.exe" },
+      { labelZh: "GitHub 仓库（C 语言、Unlicense 元数据）", labelEn: "GitHub repository (C language, Unlicense metadata)", url: "https://api.github.com/repos/mmozeiko/wcap" },
+      { labelZh: "README.md（采集、编码、指示边框、内存定性说明）", labelEn: "README.md (capture, encoder, indicator border, qualitative memory note)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/README.md" },
+      { labelZh: "LICENSE（Unlicense 原文）", labelEn: "LICENSE (Unlicense text)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/LICENSE" },
+      { labelZh: "wcap_config.h（输出目录、打开文件夹、指示边框配置）", labelEn: "wcap_config.h (output folder, open-folder and indicator-border settings)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap_config.h" },
+      { labelZh: "wcap.c（文件名与停录后打开文件夹逻辑）", labelEn: "wcap.c (file name and post-stop folder behavior)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap.c" },
+      { labelZh: "CHANGELOG.md（编码器、10-bit 与边框记录）", labelEn: "CHANGELOG.md (encoder, 10-bit and border history)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/CHANGELOG.md" },
     ],
     obs: [
-      { label: "Releases 资产（Windows 安装包字节数）", url: "https://api.github.com/repos/obsproject/obs-studio/releases/latest" },
-      { label: "仓库 LICENSE（GPL-2.0）", url: "https://api.github.com/repos/obsproject/obs-studio" },
-      { label: "OBS Studio Overview（场景、来源、输出、编码器、热键）", url: "https://obsproject.com/uk/wiki/obs-studio-overview" },
+      { labelZh: "Releases 资产（v33.0.3 Windows 安装包字节数）", labelEn: "Releases asset (v33.0.3 Windows installer bytes)", url: "https://api.github.com/repos/obsproject/obs-studio/releases/latest" },
+      { labelZh: "GitHub 仓库（GPL-2.0 元数据）", labelEn: "GitHub repository (GPL-2.0 metadata)", url: "https://api.github.com/repos/obsproject/obs-studio" },
+      { labelZh: "GitHub Languages（C / C++ 占比）", labelEn: "GitHub Languages (C / C++ share)", url: "https://api.github.com/repos/obsproject/obs-studio/languages" },
+      { labelZh: "OBS Studio Overview（录制路径、文件名格式、编码器）", labelEn: "OBS Studio Overview (recording path, file-name format, encoder)", url: "https://obsproject.com/wiki/OBS-Studio-Overview" },
+      { labelZh: "OBS 开发指南（C/C++ 与 GPLv2）", labelEn: "OBS development guide (C/C++ and GPLv2)", url: "https://obsproject.com/wiki/Getting-Started-With-OBS-Studio-Development" },
+      { labelZh: "OBS 官方论坛（托盘红点与计时为论坛二级说明）", labelEn: "OBS official forum (tray dot and timer are secondary forum notes)", url: "https://obsproject.com/forum/threads/111369/" },
+    ],
+    nvidia: [
+      { labelZh: "NVIDIA ShadowPlay 官方页（8K HDR30 / 4K HDR120、AV1）", labelEn: "NVIDIA ShadowPlay official page (8K HDR30 / 4K HDR120, AV1)", url: "https://www.nvidia.com/en-us/geforce/geforce-experience/shadowplay/" },
+      { labelZh: "NVIDIA FAQ（600 MB 磁盘、2 GB 系统内存、驱动要求）", labelEn: "NVIDIA FAQ (600 MB disk, 2 GB system memory, driver requirement)", url: "https://www.nvidia.com/en-us/geforce/geforce-experience/faq/" },
+      { labelZh: "NVIDIA App Release Highlights（240 FPS、保存目录可配置、Gallery）", labelEn: "NVIDIA App Release Highlights (240 FPS, configurable save folder, Gallery)", url: "https://www.nvidia.com/en-me/software/nvidia-app/release-highlights/" },
+      { labelZh: "NVIDIA App 功能页（Alt+Z / Alt+F9、保存位置与 Gallery）", labelEn: "NVIDIA App features page (Alt+Z / Alt+F9, save location and Gallery)", url: "https://www.nvidia.cn/geforce/news/gfecnt/202411/nvidia-app-download-and-features/" },
     ],
   };
   const tr = (zh) => (lang === "en" && TEXT_EN[zh]) ? TEXT_EN[zh] : zh;
@@ -1126,10 +1166,8 @@
   function cmpCellHtml(cell, hl) {
     if (!cell) return "<td></td>";
     const note = lang === "en" ? (cell.noteEn || tr(cell.note)) : cell.note;
-    if (cell.st === "dash") return `<td class="cmp-empty"><a class="cmp-empty-ref" href="#cmp-fn-2">—</a></td>`;
-    if (hl) return `<td class="hl"><span class="yes">${note}</span></td>`;
-    const cls = cell.st === "no" ? ' class="cmp-lose"' : ' class="cmp-note"';
-    return `<td><span${cls}>${note}</span></td>`;
+    if (hl) return `<td class="hl"><span class="cmp-cell-text">${note}</span></td>`;
+    return `<td><span class="cmp-cell-text">${note}</span></td>`;
   }
 
   function renderCompare() {
@@ -1138,15 +1176,15 @@
 
     let head = "<thead><tr><th>" + tr("项目") + "</th>";
     TOOLS.forEach((t) => {
-      const label = t.hl ? "RECFrame" : tr(TOOLS_LABEL[t.key]);
+      const labels = t.hl ? ["RECFrame", "RECFrame"] : TOOLS_LABEL[t.key];
+      const label = lang === "en" ? labels[1] : labels[0];
       head += `<th${t.hl ? ' class="hl"' : ' class="tool-head"'}>${label}</th>`;
     });
     head += "</tr></thead>";
 
     let body = "<tbody>";
     CMP_ROWS.forEach((row) => {
-      const ref = row.ref ? `<sup class="cmp-ref"><a href="#cmp-fn-${row.ref}">${row.ref}</a></sup>` : "";
-      body += `<tr data-dim="${row.dim}"><td>${tr(row.dim)}${ref}</td>`;
+            body += `<tr data-dim="${row.dim}"><td>${tr(row.dim)}</td>`;
       TOOLS.forEach((t) => { body += cmpCellHtml(row.cells[t.key], t.hl); });
       body += "</tr>";
     });
@@ -1160,7 +1198,8 @@
         const group = document.createElement("div");
         group.className = "cmp-source-group";
         const label = document.createElement("strong");
-        label.textContent = key === "rec" ? "RECFrame" : tr(TOOLS_LABEL[key]);
+        const labels = key === "rec" ? ["RECFrame", "RECFrame"] : TOOLS_LABEL[key];
+        label.textContent = lang === "en" ? labels[1] : labels[0];
         const ul = document.createElement("ul");
         CMP_SOURCES[key].forEach((s) => {
           const li = document.createElement("li");
@@ -1168,7 +1207,7 @@
           a.href = s.url;
           a.target = "_blank";
           a.rel = "noopener";
-          a.textContent = s.label;
+          a.textContent = lang === "en" ? (s.labelEn || s.labelZh) : s.labelZh;
           li.appendChild(a);
           ul.appendChild(li);
         });
@@ -1231,10 +1270,58 @@
   }
 
   // ---------- 下载数：页面加载取一次；sessionStorage 缓存 10 分钟，失败保留旧值 ----------
+  const siteStats = { dl: "", uv: "", pv: "" };
+
+  function setStatText(id, value) {
+    const el = $(id);
+    if (el) el.textContent = value || "—";
+  }
+
+  function refreshSiteStats() {
+    const order = ["dl", "uv", "pv"];
+    const visible = { dl: Boolean(siteStats.dl), uv: Boolean(siteStats.uv), pv: Boolean(siteStats.pv) };
+    const pairs = [
+      ["stat-download", "download-stat-dl", "dl"],
+      ["stat-uv", "download-stat-uv", "uv"],
+      ["stat-pv", "download-stat-pv", "pv"],
+    ];
+    pairs.forEach(([heroId, dlId, key]) => {
+      const on = visible[key];
+      [heroId, dlId].forEach((id) => { const el = $("#" + id); if (el) el.hidden = !on; });
+    });
+    [["stat-sep-1", "download-sep-1", visible.dl && visible.uv], ["stat-sep-2", "download-sep-2", visible.uv && visible.pv]].forEach(([heroId, dlId, on]) => {
+      [heroId, dlId].forEach((id) => { const el = $("#" + id); if (el) el.hidden = !on; });
+    });
+    setStatText("#dl-count", siteStats.dl);
+    setStatText("#download-dl-count", siteStats.dl);
+    setStatText("#download-uv", siteStats.uv);
+    setStatText("#download-pv", siteStats.pv);
+  }
+
+  function readBusuanziStats() {
+    const uv = $("#busuanzi_value_site_uv");
+    const pv = $("#busuanzi_value_site_pv");
+    const num = (el) => {
+      if (!el) return "";
+      const n = parseInt((el.textContent || "").replace(/[^0-9]/g, ""), 10);
+      return Number.isFinite(n) && n > 0 ? String(n) : "";
+    };
+    siteStats.uv = num(uv);
+    siteStats.pv = num(pv);
+    refreshSiteStats();
+  }
+
+  function observeBusuanzi() {
+    ["#busuanzi_value_site_uv", "#busuanzi_value_site_pv"].forEach((sel) => {
+      const el = $(sel);
+      if (!el) return;
+      const obs = new MutationObserver(() => readBusuanziStats());
+      obs.observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    readBusuanziStats();
+  }
+
   function loadDownloadCount() {
-    const el = $("#dl-count");
-    const footer = $("#footer-dl-count");
-    if (!el && !footer) return;
     const KEY = "recframe-dl-count";
     const TTL = 10 * 60 * 1000;
     const readCache = () => {
@@ -1248,28 +1335,30 @@
     const writeCache = (v, failed = false) => {
       try { sessionStorage.setItem(KEY, JSON.stringify({ ts: Date.now(), value: v, failed })); } catch (e) {}
     };
-    const setCount = (v) => { if (el) el.textContent = v; if (footer) footer.textContent = v; };
     const cached = readCache();
-    if (cached) { if (cached.value) setCount(cached.value); return; }
+    if (cached && cached.value) {
+      siteStats.dl = cached.value;
+      refreshSiteStats();
+    }
     const sum = (rels) => (rels || []).flatMap((r) => r.assets || [])
       .filter((a) => /\.(exe|zip)$/i.test(a.name) && !/\.(sig|txt|json|md)$/i.test(a.name))
-      .reduce((s, a) => s + (a.download_count || 0), 0);
+      .reduce((sum, a) => sum + (a.download_count || 0), 0);
     fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", {
       cache: "no-store", headers: { Accept: "application/vnd.github+json" },
     }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((rels) => {
         if (!Array.isArray(rels)) throw new Error("bad response");
-        const v = sum(rels).toLocaleString();
-        setCount(v);
-        writeCache(v, false);
+        siteStats.dl = sum(rels).toLocaleString();
+        writeCache(siteStats.dl, false);
+        refreshSiteStats();
       })
       .catch(() => {
-        if (cached && cached.value) setCount(cached.value);
+        if (cached && cached.value) { siteStats.dl = cached.value; refreshSiteStats(); }
         writeCache(cached && cached.value ? cached.value : null, true);
       });
+    observeBusuanzi();
   }
 
-  // ---------- Rust 原生单文件：点击展开详情 ----------
   const rustBadge = $("#rust-badge");
   const rustDialog = $("#rust-dialog");
   if (rustBadge && rustDialog && typeof rustDialog.showModal === "function") {
