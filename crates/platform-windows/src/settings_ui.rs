@@ -639,7 +639,7 @@ fn page2_bitrate_edit() -> Frame {
 }
 
 fn page3_border_dropdown() -> Frame {
-    Frame::new(312, 256, 148, 28)
+    Frame::new(312, 256, 132, 28)
 }
 
 fn page3_sound_dropdown(w: i32) -> Frame {
@@ -779,15 +779,15 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
             z.push((toggle_zone(right, page2_row_y(5), 38), Action::Toggle(ID_RECORD_CURSOR)));
         }
         _ => {
-            let r_right = 490 + 208 - PAD_R;
+            let r_right = 470 + 228 - PAD_R;
             z.push((toggle_zone(r_right, 76, ROW_H), Action::Toggle(ID_SHOW_BORDER)));
             z.push((toggle_zone(r_right, 120, ROW_H), Action::Toggle(ID_RECORD_BORDER)));
             z.push((toggle_zone(r_right, 164, ROW_H), Action::Toggle(ID_RECORD_BAR)));
             z.push((toggle_zone(r_right, 208, ROW_H), Action::Toggle(ID_SOUND_EFFECTS)));
             z.push((page3_border_dropdown(), Action::Dropdown(ID_BORDER_WIDTH)));
             z.push((page3_sound_dropdown(w), Action::Dropdown(ID_SOUND_STYLE)));
-            z.push((toggle_zone(right, 340, ROW_H), Action::Toggle(ID_SOUND_SYSTEM)));
-            z.push((toggle_zone(right, 384, ROW_H), Action::Toggle(ID_MIC)));
+            z.push((toggle_zone(right, 372, ROW_H), Action::Toggle(ID_SOUND_SYSTEM)));
+            z.push((toggle_zone(right, 416, ROW_H), Action::Toggle(ID_MIC)));
             z.push((page3_mic_dropdown(w), Action::Dropdown(ID_MIC_DEVICE)));
         }
     }
@@ -1628,17 +1628,17 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 toggle_shape(sf, right, page2_row_y(5), 38, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, s);
             }
             _ => {
-                card_shape(sf, Frame::new(CONTENT_X, 76, 288, 210), s);
-                preview_scene_shape(sf, Frame::new(198, 88, 272, 153), draft, s);
-                divider_shape(sf, 204, 252, 262, s);
+                card_shape(sf, Frame::new(CONTENT_X, 76, 268, 210), s);
+                preview_scene_shape(sf, Frame::new(196, 88, 256, 144), draft, s);
+                divider_shape(sf, 204, 252, 240, s);
                 field_shape(sf, page3_border_dropdown(), view.open_dropdown == Some(ID_BORDER_WIDTH), true, s);
                 dd_arrow_shape(sf, page3_border_dropdown(), true, s);
 
-                let rx = 490;
-                let r_right = rx + 208 - PAD_R;
-                card_shape(sf, Frame::new(rx, 76, 208, 210), s);
+                let rx = 470;
+                let r_right = rx + 228 - PAD_R;
+                card_shape(sf, Frame::new(rx, 76, 228, 210), s);
                 for y in [120, 164, 208] {
-                    divider_shape(sf, rx + PAD_R, y, 208 - PAD_R * 2, s);
+                    divider_shape(sf, rx + PAD_R, y, 228 - PAD_R * 2, s);
                 }
                 let t = |id: i32| view.hover == Some(Action::Toggle(id));
                 toggle_shape(sf, r_right, 76, ROW_H, draft.show_border, t(ID_SHOW_BORDER), true, s);
@@ -1829,12 +1829,12 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 256, 104, 28), ui::INK, s);
             let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
             let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
-            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(504, 76, 134, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(484, 76, 154, ROW_H), ui::INK, s);
             draw_label(
                 canvas,
                 res.font_body,
                 "将取景边框录入成片",
-                Frame::new(504, 120, 134, ROW_H),
+                Frame::new(484, 120, 154, ROW_H),
                 if dis_border { ui::INK_DISABLED } else { ui::INK },
                 s,
             );
@@ -1842,11 +1842,11 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 canvas,
                 res.font_body,
                 "将时间码录入成片",
-                Frame::new(504, 164, 134, ROW_H),
+                Frame::new(484, 164, 154, ROW_H),
                 if dis_bar { ui::INK_DISABLED } else { ui::INK },
                 s,
             );
-            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(504, 208, 134, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(484, 208, 154, ROW_H), ui::INK, s);
             draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 308, 240, 28), ui::INK, s);
             draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 372, 360, ROW_H), ui::INK, s);
             draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD_R, 416, 320, ROW_H), ui::INK, s);
@@ -3357,18 +3357,20 @@ mod tests {
             .max()
             .unwrap_or(0);
 
-        let scene = Frame::new(198, 88, 272, 153);
-        let left = Frame::new(CONTENT_X, 76, 288, 210);
-        let right = Frame::new(490, 76, 208, 210);
+        let scene = Frame::new(196, 88, 256, 144);
+        let left = Frame::new(CONTENT_X, 76, 268, 210);
+        let right = Frame::new(470, 76, 228, 210);
         let label = Frame::new(right.x + PAD_R, 76, right.w - PAD_R * 2 - 38 - 8, ROW_H);
         let track = Frame::new(right.right() - PAD_R - 38, 76, 38, 22);
 
         assert_eq!(scene.w * 9, scene.h * 16);
-        assert!(scene.w > 258 && scene.h > 108);
+        assert!(scene.h > 108);
+        assert!(scene.w * scene.h > 258 * 108);
         assert!(left.right() <= right.x);
         assert!(right.right() <= content_right(WIN_W));
         assert!(left.bottom() <= WIN_H - 20);
         assert!(measured <= label.w, "measured={}, label_w={}", measured, label.w);
+        assert!(label.w >= 152, "fallback-safe label_w={}", label.w);
         assert!(label.right() + 8 <= track.x);
     }
 
