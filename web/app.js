@@ -1154,9 +1154,6 @@
     body += "</tbody>";
     table.innerHTML = head + body;
 
-    const cmpH2 = $("#compare h2");
-    if (cmpH2) cmpH2.innerHTML = `${tr("放在一起看")}<sup class="cmp-refs"><a href="#cmp-fn-1">1</a><a href="#cmp-fn-2">2</a><a href="#cmp-fn-3">3</a></sup>`;
-
     const sourceList = $("#cmp-source-list");
     if (sourceList) {
       sourceList.innerHTML = "";

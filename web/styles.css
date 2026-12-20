@@ -3512,8 +3512,9 @@ html[lang="en"] .brand-sub { font-size: 12px; padding-left: 8px; }
 
 /* 对比表脚注、数据来源与下载统计 */
 .cmp-foot { max-width: 1080px; margin: 18px auto 0; }
-.cmp-footnotes { margin: 0 0 10px; padding-left: 22px; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+.cmp-footnotes { margin: 0 0 10px; padding-left: 0; list-style: none; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
 .cmp-footnotes li { margin: 4px 0; }
+.cmp-footnotes .cmp-ref { display: inline-block; min-width: 14px; margin-right: 4px; font-size: 11.5px; vertical-align: super; line-height: 1; }
 .cmp-ref, .cmp-empty-ref { color: var(--accent); text-decoration: none; }
 .cmp-refs { margin-left: 6px; white-space: nowrap; }
 .cmp-refs a { margin: 0 2px; }
