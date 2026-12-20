@@ -66,7 +66,6 @@ const TIMER_RECORD_DIAG: usize = 3;
 const TIMER_HOLD_STOP: usize = 4;
 const TIMER_UPDATE: usize = 5;
 /// 等采集首帧到达后重播红框展开动画，确保开启“录进成片”时开头动效录得到。
-const TIMER_INTRO_REPLAY: usize = 6;
 static IDLE_TRIM_TICK: AtomicUsize = AtomicUsize::new(0);
 const UPDATE_INTERVAL_MS: u32 = 6 * 60 * 60 * 1000;
 const WM_POWERBROADCAST: u32 = 0x0218;
@@ -83,6 +82,10 @@ const ID_OPEN_DIAG: usize = 1006;
 /// 资源管理器重启后广播的 TaskbarCreated 消息号，用来重新添加托盘图标。
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static UPDATE_RESULT: Mutex<Option<std::result::Result<Option<updater::Manifest>, String>>> = Mutex::new(None);
+/// 后台检查是否在途；防重复点击导致的多次请求与弹窗频闪。
+static UPDATE_CHECKING: AtomicBool = AtomicBool::new(false);
+/// 本次检查是否由设置页「检查更新」按钮触发；手动触发要把结果弹窗告知用户。
+static UPDATE_MANUAL: AtomicBool = AtomicBool::new(false);
 static UPDATE_ERROR: Mutex<Option<String>> = Mutex::new(None);
 /// 长按停止的截止时间与主键码；None 表示当前没有等待确认的长按。
 static HOLD_STOP: Mutex<Option<(Instant, i32)>> = Mutex::new(None);
@@ -147,9 +150,6 @@ struct App {
     recorder: Option<Recorder>,
     overlay: Overlay,
     overlay_shown: bool,
-    /// 等首帧到达后再重播展开动画。
-    intro_pending: bool,
-    intro_deadline: Option<Instant>,
     icons: ui::TrayIcons,
     registered_start: Option<KeyCombo>,
     registered_pause: Option<KeyCombo>,
@@ -237,8 +237,6 @@ pub fn run(settings: Settings) -> Result<()> {
                 recorder: None,
                 overlay: Overlay::spawn(),
                 overlay_shown: false,
-                intro_pending: false,
-                intro_deadline: None,
                 icons,
                 registered_start,
                 registered_pause,
@@ -316,7 +314,6 @@ pub fn run(settings: Settings) -> Result<()> {
         let _ = KillTimer(Some(hwnd), TIMER_IDLE_DIAG);
         let _ = KillTimer(Some(hwnd), TIMER_RECORD_DIAG);
         let _ = KillTimer(Some(hwnd), TIMER_UPDATE);
-        let _ = KillTimer(Some(hwnd), TIMER_INTRO_REPLAY);
         let raw_hook = HOLD_KEYBOARD_HOOK.swap(0, Ordering::Relaxed);
         if raw_hook != 0 {
             let _ = UnhookWindowsHookEx(HHOOK(raw_hook as *mut c_void));
@@ -505,6 +502,9 @@ fn sound_style_now() -> SoundStyle {
 // ---------------------------------------------------------------------------
 
 fn spawn_update_check(hwnd: HWND) {
+    if UPDATE_CHECKING.swap(true, Ordering::Acquire) {
+        return;
+    }
     let target = Threaded(hwnd);
     let _ = thread::Builder::new().name("recframe-update-check".to_string()).spawn(move || {
         let target = target;
@@ -526,46 +526,70 @@ fn spawn_update_check(hwnd: HWND) {
 
 /// 设置页“检查更新”按钮调用：立刻后台查一次，结果按原有流程提示或安装。
 pub fn manual_update_check() {
+    UPDATE_MANUAL.store(true, Ordering::Relaxed);
     let hwnd = APP.lock().ok().and_then(|guard| guard.as_ref().map(|app| app.hwnd.0));
     if let Some(hwnd) = hwnd {
         log::info("设置页请求手动检查更新");
         spawn_update_check(hwnd);
+    } else {
+        UPDATE_MANUAL.store(false, Ordering::Relaxed);
     }
+}
+
+fn modal_info(hwnd: HWND, title: &str, body: &str) {
+    let actions = [ModalAction::new("知道了", ModalRole::Primary)];
+    let _ = modal::show(hwnd, title, body, &actions, 0, 0);
 }
 
 fn handle_update_result(hwnd: HWND) {
     let Some(outcome) = UPDATE_RESULT.lock().ok().and_then(|mut slot| slot.take()) else { return };
-    let Ok(Some(manifest)) = outcome else { return };
-    let (state, auto_update) = APP
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().map(|app| (app.state, app.settings.auto_update)))
-        .unwrap_or((RecordingState::Idle, false));
-    if manifest.force {
-        if let Ok(mut guard) = APP.lock() {
-            if let Some(app) = guard.as_mut() {
-                app.update_required = Some(manifest.clone());
-                app.update_pending = None;
+    UPDATE_CHECKING.store(false, Ordering::Release);
+    let manual = UPDATE_MANUAL.swap(false, Ordering::Relaxed);
+    match outcome {
+        Ok(None) => {
+            if manual {
+                modal_info(hwnd, "检查更新", "当前已是最新版本。");
             }
         }
-        if state == RecordingState::Idle {
-            show_force_update_dialog(hwnd, &manifest);
-        }
-    } else {
-        if let Ok(mut guard) = APP.lock() {
-            if let Some(app) = guard.as_mut() {
-                app.update_pending = Some(manifest.clone());
+        Err(err) => {
+            log::warn(format!("检查更新失败：{err}"));
+            if manual {
+                modal_info(hwnd, "检查更新失败", &err);
             }
         }
-        if state == RecordingState::Idle {
-            if auto_update {
-                start_update_install(hwnd, manifest);
+        Ok(Some(manifest)) => {
+            let (state, auto_update) = APP
+                .lock()
+                .ok()
+                .and_then(|guard| guard.as_ref().map(|app| (app.state, app.settings.auto_update)))
+                .unwrap_or((RecordingState::Idle, false));
+            if manifest.force {
+                if let Ok(mut guard) = APP.lock() {
+                    if let Some(app) = guard.as_mut() {
+                        app.update_required = Some(manifest.clone());
+                        app.update_pending = None;
+                    }
+                }
+                if state == RecordingState::Idle {
+                    show_force_update_dialog(hwnd, &manifest);
+                }
             } else {
-                notify(
-                    hwnd,
-                    &format!("发现新版本 v{}", manifest.version),
-                    &format!("{}。托盘右键 → 设置 → 检查更新可立即安装。", manifest.notes),
-                );
+                if let Ok(mut guard) = APP.lock() {
+                    if let Some(app) = guard.as_mut() {
+                        app.update_pending = Some(manifest.clone());
+                    }
+                }
+                if state == RecordingState::Idle {
+                    if auto_update {
+                        start_update_install(hwnd, manifest);
+                    } else {
+                        notify(
+                            hwnd,
+                            &format!("发现新版本 v{}", manifest.version),
+                            &format!("{}。托盘右键 → 设置 → 检查更新可立即安装。", manifest.notes),
+                        );
+                    }
+                }
             }
         }
     }
@@ -847,7 +871,6 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                         }
                     }
                 }
-                TIMER_INTRO_REPLAY => intro_replay_tick(hwnd),
                 TIMER_HOLD_STOP => hold_stop_tick(hwnd),
                 TIMER_UPDATE => spawn_update_check(hwnd),
                 _ => {}
@@ -1137,9 +1160,6 @@ fn cancel_countdown(hwnd: HWND) {
             app.countdown_choice = None;
             app.overlay.hide();
             app.overlay_shown = false;
-        app.intro_pending = false;
-        app.intro_deadline = None;
-        unsafe { let _ = KillTimer(Some(hwnd), TIMER_INTRO_REPLAY); }
             unsafe {
                 let _ = KillTimer(Some(hwnd), TIMER_COUNTDOWN);
             }
@@ -1236,39 +1256,6 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
     });
 }
 
-fn clear_intro_timer(hwnd: HWND) {
-    unsafe { let _ = KillTimer(Some(hwnd), TIMER_INTRO_REPLAY); }
-    if let Ok(mut guard) = APP.lock() {
-        if let Some(app) = guard.as_mut() {
-            app.intro_pending = false;
-            app.intro_deadline = None;
-        }
-    }
-}
-
-fn intro_replay_tick(hwnd: HWND) {
-    let mut fire = None; // Some(frames)
-    if let Ok(mut guard) = APP.lock() {
-        let Some(app) = guard.as_mut() else { return };
-        if !app.intro_pending {
-            unsafe { let _ = KillTimer(Some(hwnd), TIMER_INTRO_REPLAY); }
-            return;
-        }
-        let frames = app.recorder.as_ref().map(|r| r.captured_frames()).unwrap_or(0);
-        let expired = app.intro_deadline.map(|d| Instant::now() >= d).unwrap_or(true);
-        if frames >= 2 || expired {
-            app.intro_pending = false;
-            app.intro_deadline = None;
-            app.overlay.replay_intro();
-            fire = Some(frames);
-        }
-    }
-    if let Some(frames) = fire {
-        unsafe { let _ = KillTimer(Some(hwnd), TIMER_INTRO_REPLAY); }
-        log::info(format!("首帧已入队（{frames} 帧），重播红框展开动画"));
-    }
-}
-
 fn started(hwnd: HWND, ok: bool) {
     let mut stop_now = false;
     if ok {
@@ -1307,14 +1294,8 @@ fn started(hwnd: HWND, ok: bool) {
             let settings = app.settings.clone();
             let rect = app.recorder.as_ref().map(|r| r.target_rect()).unwrap_or_default();
             if app.overlay_shown {
-                // 先保持静帧，等采集线程真的送进首帧再重播展开动画；只调一次 SetTimer，不阻塞消息循环。
-                if settings.record_border || settings.record_control_bar {
-                    app.intro_pending = true;
-                    app.intro_deadline = Some(Instant::now() + Duration::from_millis(900));
-                    unsafe { let _ = SetTimer(Some(hwnd), TIMER_INTRO_REPLAY, 15, None); }
-                } else {
-                    app.overlay.set_mode(OverlayMode::Recording);
-                }
+                // 状态切换只变色/淡入，不重播进入动画；进入动画只随新会话播一次。
+                app.overlay.set_mode(OverlayMode::Recording);
             } else if settings.show_border {
                 app.overlay.show(overlay_spec(rect, OverlayMode::Recording, &settings));
                 app.overlay_shown = true;
@@ -1354,8 +1335,6 @@ fn started(hwnd: HWND, ok: bool) {
 }
 
 fn on_pause_resume(hwnd: HWND) {
-    // 暂停时不重播展开动画。
-    clear_intro_timer(hwnd);
     let mut changed: Option<(RecordingState, String, bool)> = None;
     let mut resume_cue = false;
     if let Ok(mut guard) = APP.lock() {
