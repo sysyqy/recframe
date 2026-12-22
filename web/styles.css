@@ -17,7 +17,7 @@
   --rust: #c93b12;
   --amber: #d9912b;
   --green: #16794f;
-  --nav-bg: rgba(255, 255, 255, 0.86);
+  --nav-bg: rgba(255, 255, 255, 0.96);
   --hero-bg: #f4f2ec;
   --hero-img: url("assets/hero-light.webp");
   --hero-mask: linear-gradient(
@@ -75,7 +75,7 @@
     --rust: #ff956e;
     --amber: #f0ad4e;
     --green: #69c993;
-    --nav-bg: rgba(17, 19, 22, 0.84);
+    --nav-bg: rgba(17, 19, 22, 0.96);
     --hero-bg: #111317;
     --hero-img: url("assets/hero-dark.webp");
     --hero-mask: linear-gradient(
@@ -129,7 +129,7 @@
   --rust: #ff956e;
   --amber: #f0ad4e;
   --green: #69c993;
-  --nav-bg: rgba(17, 19, 22, 0.84);
+  --nav-bg: rgba(17, 19, 22, 0.96);
   --hero-bg: #111317;
   --hero-img: url("assets/hero-dark.webp");
   --hero-mask: linear-gradient(
@@ -3333,7 +3333,7 @@ html[lang="en"] .pitch h1 { font-size: clamp(34px, min(4.3vw, 6.9vh), 64px); lin
 .style-picker-opt.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 
 /* 功能演示：标题与正文拉开层级，去掉大片空隙和辅助小字 */
-#features { padding-top: clamp(60px, 6vw, 92px); padding-bottom: clamp(60px, 6vw, 92px); }
+#features { padding-top: clamp(36px, 3.2vw, 52px); padding-bottom: clamp(60px, 6vw, 92px); }
 #features .sec-head { margin-bottom: 28px; }
 #features .sec-head h2 { font-size: clamp(30px, 3vw, 44px); }
 .feature-tabs { margin-bottom: 22px; }

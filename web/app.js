@@ -1269,33 +1269,56 @@ const MEM_DETAIL = {
     $$(".release-chip .num").forEach((el) => { el.textContent = "v" + APP_VERSION; });
   }
 
-  // ---------- 下载数：页面加载取一次；sessionStorage 缓存 10 分钟，失败保留旧值 ----------
+  // ---------- 下载数与访问数：始终保留统计槽位；GitHub 用 10 分钟缓存，Busuanzi 失败用上次成功值或 “—” ----------
   const siteStats = { dl: "", uv: "", pv: "" };
+  const BUSUANZI_KEY = "recframe-busuanzi-counts";
 
   function setStatText(id, value) {
     const el = $(id);
     if (el) el.textContent = value || "—";
   }
 
+  function readBusuanziCache() {
+    try {
+      const raw = localStorage.getItem(BUSUANZI_KEY);
+      if (!raw) return null;
+      const j = JSON.parse(raw);
+      const uv = /^\d+$/.test(String(j.uv || "")) ? String(j.uv) : "";
+      const pv = /^\d+$/.test(String(j.pv || "")) ? String(j.pv) : "";
+      return (uv || pv) ? { uv, pv } : null;
+    } catch (e) { return null; }
+  }
+
+  function writeBusuanziCache() {
+    if (!siteStats.uv && !siteStats.pv) return;
+    try {
+      localStorage.setItem(BUSUANZI_KEY, JSON.stringify({
+        uv: siteStats.uv || "", pv: siteStats.pv || "", ts: Date.now(),
+      }));
+    } catch (e) {}
+  }
+
   function refreshSiteStats() {
-    const order = ["dl", "uv", "pv"];
-    const visible = { dl: Boolean(siteStats.dl), uv: Boolean(siteStats.uv), pv: Boolean(siteStats.pv) };
+    // 三个槽位始终显示；外部统计不可用时保留上次值或显示 “—”，不再整项消失。
     const pairs = [
-      ["stat-download", "download-stat-dl", "dl"],
-      ["stat-uv", "download-stat-uv", "uv"],
-      ["stat-pv", "download-stat-pv", "pv"],
+      ["stat-download", "download-stat-dl"],
+      ["stat-uv", "download-stat-uv"],
+      ["stat-pv", "download-stat-pv"],
     ];
-    pairs.forEach(([heroId, dlId, key]) => {
-      const on = visible[key];
-      [heroId, dlId].forEach((id) => { const el = $("#" + id); if (el) el.hidden = !on; });
+    pairs.forEach(([heroId, dlId]) => {
+      [heroId, dlId].forEach((id) => { const el = $("#" + id); if (el) el.hidden = false; });
     });
-    [["stat-sep-1", "download-sep-1", visible.dl && visible.uv], ["stat-sep-2", "download-sep-2", visible.uv && visible.pv]].forEach(([heroId, dlId, on]) => {
-      [heroId, dlId].forEach((id) => { const el = $("#" + id); if (el) el.hidden = !on; });
+    ["stat-sep-1", "download-sep-1", "stat-sep-2", "download-sep-2"].forEach((id) => {
+      const el = $("#" + id); if (el) el.hidden = false;
     });
     setStatText("#dl-count", siteStats.dl);
     setStatText("#download-dl-count", siteStats.dl);
     setStatText("#download-uv", siteStats.uv);
     setStatText("#download-pv", siteStats.pv);
+    // 首屏两项由 Busuanzi 元素承载；缓存兜底时只在值变化时写入，避免 MutationObserver 自触发循环。
+    const setIfChanged = (el, value) => { if (el && value && el.textContent !== value) el.textContent = value; };
+    setIfChanged($("#busuanzi_value_site_uv"), siteStats.uv);
+    setIfChanged($("#busuanzi_value_site_pv"), siteStats.pv);
   }
 
   function readBusuanziStats() {
@@ -1306,12 +1329,20 @@ const MEM_DETAIL = {
       const n = parseInt((el.textContent || "").replace(/[^0-9]/g, ""), 10);
       return Number.isFinite(n) && n > 0 ? String(n) : "";
     };
-    siteStats.uv = num(uv);
-    siteStats.pv = num(pv);
-    refreshSiteStats();
+    const nextUv = num(uv), nextPv = num(pv);
+    let changed = false;
+    if (nextUv && nextUv !== siteStats.uv) { siteStats.uv = nextUv; changed = true; }
+    if (nextPv && nextPv !== siteStats.pv) { siteStats.pv = nextPv; changed = true; }
+    if (changed) { writeBusuanziCache(); refreshSiteStats(); }
   }
 
   function observeBusuanzi() {
+    const cached = readBusuanziCache();
+    if (cached) {
+      siteStats.uv = cached.uv;
+      siteStats.pv = cached.pv;
+    }
+    refreshSiteStats();
     ["#busuanzi_value_site_uv", "#busuanzi_value_site_pv"].forEach((sel) => {
       const el = $(sel);
       if (!el) return;
@@ -1320,7 +1351,6 @@ const MEM_DETAIL = {
     });
     readBusuanziStats();
   }
-
   function loadDownloadCount() {
     const KEY = "recframe-dl-count";
     const TTL = 10 * 60 * 1000;
