@@ -546,20 +546,26 @@ impl Settings {
         self.output_dir.join("Cache")
     }
 
-    /// 输出目录不可写时的恢复路径。
-    pub fn fallback_output_dir() -> PathBuf {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        base.join("RECFrame").join("Recording")
+    /// 测试隔离目录：仅测试进程通过 `RECFRAME_SETTINGS_DIR` 指定，默认仍为真实配置目录。
+    pub fn settings_dir() -> PathBuf {
+        if let Some(dir) = std::env::var_os("RECFRAME_SETTINGS_DIR") {
+            PathBuf::from(dir)
+        } else {
+            let base = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir);
+            base.join("RECFrame")
+        }
     }
 
-    /// 设置文件：%LOCALAPPDATA%\RECFrame\settings.ini
+    /// 输出目录不可写时的恢复路径。
+    pub fn fallback_output_dir() -> PathBuf {
+        Self::settings_dir().join("Recording")
+    }
+
+    /// 设置文件：默认 `%LOCALAPPDATA%\RECFrame\settings.ini`；测试可用环境变量改到临时目录。
     pub fn default_path() -> PathBuf {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        base.join("RECFrame").join("settings.ini")
+        Self::settings_dir().join("settings.ini")
     }
 
     /// 修正越界或互相冲突的取值。设置界面和读取文件都会过一遍。

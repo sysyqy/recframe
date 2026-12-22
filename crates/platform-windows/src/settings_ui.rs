@@ -467,6 +467,14 @@ pub fn window() -> Option<HWND> {
     UI.lock().ok().and_then(|guard| guard.as_ref().map(|state| state.hwnd))
 }
 
+pub fn show_startup_hotkey_error(message: String) {
+    let Ok(mut guard) = UI.lock() else { return };
+    let Some(state) = guard.as_mut() else { return };
+    state.page = 1;
+    state.draft.key_hint = message;
+    unsafe { invalidate(state.hwnd) };
+}
+
 pub fn focus() {
     if let Ok(guard) = UI.lock() {
         if let Some(state) = guard.as_ref() {
@@ -947,6 +955,19 @@ unsafe fn populate_edits(hwnd: HWND, settings: &Settings) {
 // ---------------------------------------------------------------------------
 
 fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
+    conflict_message(draft, current, &mut |combo| unsafe {
+        let ok = RegisterHotKey(None, HOTKEY_PROBE_ID, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok();
+        if ok {
+            let _ = UnregisterHotKey(None, HOTKEY_PROBE_ID);
+        }
+        ok
+    })
+}
+
+fn conflict_message<F>(draft: &DraftState, current: &Settings, probe: &mut F) -> String
+where
+    F: FnMut(&KeyCombo) -> bool,
+{
     let start = KeyCombo::new(draft.start_mods | recframe_core::settings::MOD_NOREPEAT, draft.start_key);
     let pause = KeyCombo::new(draft.pause_mods | recframe_core::settings::MOD_NOREPEAT, draft.pause_key);
     if start == pause {
@@ -956,12 +977,7 @@ fn key_conflict_text(draft: &DraftState, current: &Settings) -> String {
         if combo == current.start_stop || combo == current.pause_resume {
             continue;
         }
-        let ok = unsafe { RegisterHotKey(None, HOTKEY_PROBE_ID, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok() };
-        if ok {
-            unsafe {
-                let _ = UnregisterHotKey(None, HOTKEY_PROBE_ID);
-            }
-        } else {
+        if !probe(&combo) {
             return format!("冲突：{} 已被系统或其他程序占用", combo.describe());
         }
     }
@@ -1694,7 +1710,11 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 }
             }
             if !draft.key_hint.is_empty() {
-                let color = if draft.key_hint.starts_with("冲突") { ui::ACCENT_DEEP } else { ui::INK_SUB };
+                let color = if draft.key_hint.starts_with("冲突") || draft.key_hint.starts_with("快捷键") {
+                    ui::ACCENT_DEEP
+                } else {
+                    ui::INK_SUB
+                };
                 draw_label(canvas, res.font_sub, &draft.key_hint, Frame::new(CONTENT_X + PAD_R, 168, cw - PAD_R * 2, 18), color, s);
             }
             draw_label(canvas, res.font_body, "开始前倒计时", Frame::new(CONTENT_X + PAD_R, 200, 260, ROW_H), ui::INK, s);
@@ -2621,7 +2641,7 @@ unsafe fn handle_capture_key(hwnd: HWND, msg: u32, wparam: WPARAM) {
 }
 
 fn key_from_vk(vk: u32) -> Option<u32> {
-    if matches!(vk as u16, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0x5D | 0xA0..=0xA5 | 0x5F) {
+    if matches!(vk as u16, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0x5D | 0xA0..=0xA5 | 0x5F | 0x25..=0x28) {
         return None;
     }
     Some(vk & 0xFF)
@@ -3171,9 +3191,42 @@ mod tests {
         let mut draft = DraftState::from_settings(&settings, 0);
         draft.pause_key = draft.start_key;
         draft.pause_mods = draft.start_mods;
-        let msg = key_conflict_text(&draft, &settings);
+        let mut calls = 0usize;
+        let msg = conflict_message(&draft, &settings, &mut |_| {
+            calls += 1;
+            true
+        });
         assert!(msg.starts_with("冲突："));
         assert!(msg.contains("开始/结束与暂停/继续"));
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn occupied_hotkey_seam_reports_external_conflict() {
+        let settings = Settings::default();
+        let mut draft = DraftState::from_settings(&settings, 0);
+        draft.start_key = 0x70;
+        draft.start_mods = 0;
+        let msg = conflict_message(&draft, &settings, &mut |_| false);
+        assert!(msg.contains("已被系统或其他程序占用"));
+    }
+
+    #[test]
+    fn arrow_keys_are_not_recordable_hotkeys() {
+        assert!(key_from_vk(0x25).is_none());
+        assert!(key_from_vk(VK_UP.0 as u32).is_none());
+        assert!(key_from_vk(0x27).is_none());
+        assert!(key_from_vk(VK_DOWN.0 as u32).is_none());
+    }
+
+    #[test]
+    fn free_hotkey_seam_reports_no_conflict() {
+        let settings = Settings::default();
+        let mut draft = DraftState::from_settings(&settings, 0);
+        draft.start_key = 0x70;
+        draft.start_mods = 0;
+        let msg = conflict_message(&draft, &settings, &mut |_| true);
+        assert!(msg.is_empty());
     }
 
     #[test]

@@ -289,8 +289,11 @@ pub fn check() -> Result<Option<Manifest>, String> {
 }
 
 fn update_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("RECFrame").join("update")
+    let base = std::env::var_os("RECFRAME_SETTINGS_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("update")
 }
 
 /// 下载安装包到本地并校验大小与 SHA-256，不改动正在运行的程序。

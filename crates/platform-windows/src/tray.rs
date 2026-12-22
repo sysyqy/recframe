@@ -278,23 +278,25 @@ pub fn run(settings: Settings) -> Result<()> {
             log::info("RECFRAME_OPEN_SETTINGS 已设置，启动后直接打开设置");
             open_settings(hwnd);
         }
+        let mut settings_opened = open_settings_on_start;
+        if !hotkey_errors.is_empty() {
+            open_settings(hwnd);
+            settings_opened = true;
+        }
         for error in &hotkey_errors {
             log::error(error.clone());
             notify(hwnd, "快捷键未注册", error);
+            settings_ui::show_startup_hotkey_error(format!(
+                "快捷键未注册：{}，请到设置重设或关闭占用程序。",
+                error
+            ));
         }
-        if !open_settings_on_start && hotkey_errors.is_empty() {
+        if !settings_opened && hotkey_errors.is_empty() {
             let text = format!("按 {} 开始或结束录制；右键托盘图标打开设置。", settings.start_stop.describe());
             notify(hwnd, "RECFrame 已启动", &text);
         }
 
-        if let Ok(module_handle) = GetModuleHandleW(None) {
-            match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hold_keyboard_hook), Some(HINSTANCE(module_handle.0)), 0) {
-                Ok(hook) => {
-                    HOLD_KEYBOARD_HOOK.store(hook.0 as isize, Ordering::Relaxed);
-                }
-                Err(err) => log::error(format!("安装长按松开检测钩子失败：{err}")),
-            }
-        }
+        ensure_hold_hook(settings.hold_stop_ms != 0);
         let mut message = MSG::default();
         loop {
             let code = GetMessageW(&mut message, None, 0, 0);
@@ -656,6 +658,10 @@ fn register_hotkeys(hwnd: HWND, settings: &Settings) -> (Option<KeyCombo>, Optio
     let mut errors = Vec::new();
     let mut start_ok = None;
     let mut pause_ok = None;
+    if std::env::var_os("RECFRAME_DISABLE_HOTKEYS").is_some() {
+        log::info("RECFRAME_DISABLE_HOTKEYS 已设置：跳过注册全局热键");
+        return (start_ok, pause_ok, errors);
+    }
     unsafe {
         let combo = settings.start_stop;
         match RegisterHotKey(Some(hwnd), HOTKEY_START, HOT_KEY_MODIFIERS(combo.modifiers), combo.key) {
@@ -681,6 +687,31 @@ fn unregister_all(hwnd: HWND) {
     unsafe {
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_START);
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_PAUSE);
+    }
+}
+
+fn ensure_hold_hook(enabled: bool) {
+    unsafe {
+        let raw = HOLD_KEYBOARD_HOOK.load(Ordering::Relaxed);
+        if enabled && raw == 0 {
+            if let Ok(module_handle) = GetModuleHandleW(None) {
+                match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hold_keyboard_hook), Some(HINSTANCE(module_handle.0)), 0) {
+                    Ok(hook) => {
+                        HOLD_KEYBOARD_HOOK.store(hook.0 as isize, Ordering::Relaxed);
+                        log::info("长按停止已启用：安装低级键盘钩子");
+                    }
+                    Err(err) => log::error(format!("安装长按松开检测钩子失败：{err}")),
+                }
+            }
+        } else if !enabled && raw != 0 {
+            let _ = UnhookWindowsHookEx(HHOOK(raw as *mut c_void));
+            HOLD_KEYBOARD_HOOK.store(0, Ordering::Relaxed);
+            log::info("单击停止：低级键盘钩子已卸载");
+        } else if enabled {
+            log::info("长按停止已启用：低级键盘钩子保持挂载");
+        } else {
+            log::info("单击停止：未安装低级键盘钩子");
+        }
     }
 }
 
@@ -742,6 +773,7 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
     } else {
         None
     };
+    ensure_hold_hook(new_settings.hold_stop_ms != 0);
     log::info(format!(
         "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，提示音={:?}，复制视频文件={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
         new_settings.output_dir.display(),

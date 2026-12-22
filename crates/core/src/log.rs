@@ -17,11 +17,12 @@ static SINK: OnceLock<Mutex<Sink>> = OnceLock::new();
 
 /// 当天日志文件：%LOCALAPPDATA%\RECFrame\logs\RECFrame QY_YYYY-MM-DD.log
 pub fn default_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
+    let base = std::env::var_os("RECFRAME_SETTINGS_DIR")
         .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
         .unwrap_or_else(std::env::temp_dir);
     let name = format!("{LOG_PREFIX}{}.log", now().date_iso());
-    base.join("RECFrame").join("logs").join(name)
+    base.join("logs").join(name)
 }
 
 /// 打开日志文件并追加写入。单文件超过 4 MB 时改名为 .1 再续写。
