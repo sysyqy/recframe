@@ -540,22 +540,30 @@ impl Default for Settings {
     }
 }
 
+/// 解析 RECFrame 数据根目录：测试隔离优先，生产环境固定为 `%LOCALAPPDATA%\RECFrame`。
+pub fn app_data_dir() -> PathBuf {
+    resolve_app_data_dir(std::env::var_os("RECFRAME_SETTINGS_DIR"), std::env::var_os("LOCALAPPDATA"))
+}
+
+fn resolve_app_data_dir(settings_dir: Option<std::ffi::OsString>, local: Option<std::ffi::OsString>) -> PathBuf {
+    match settings_dir {
+        Some(dir) => PathBuf::from(dir),
+        None => local
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("RECFrame"),
+    }
+}
+
 impl Settings {
     /// 录制时的缓存目录：输出目录下的 Cache。
     pub fn cache_dir(&self) -> PathBuf {
         self.output_dir.join("Cache")
     }
 
-    /// 测试隔离目录：仅测试进程通过 `RECFRAME_SETTINGS_DIR` 指定，默认仍为真实配置目录。
+    /// 数据目录：测试隔离时用 `RECFRAME_SETTINGS_DIR`，默认 `%LOCALAPPDATA%\RECFrame`。
     pub fn settings_dir() -> PathBuf {
-        if let Some(dir) = std::env::var_os("RECFRAME_SETTINGS_DIR") {
-            PathBuf::from(dir)
-        } else {
-            let base = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir);
-            base.join("RECFrame")
-        }
+        app_data_dir()
     }
 
     /// 输出目录不可写时的恢复路径。
@@ -1029,3 +1037,16 @@ mod extra_tests {
     }
 }
 
+#[cfg(test)]
+mod app_data_path_tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn isolated_dir_overrides_and_default_keeps_recframe_subfolder() {
+        let isolated = resolve_app_data_dir(Some(OsString::from(r"C:\Temp\isolate")), Some(OsString::from(r"C:\Users\A\AppData\Local")));
+        assert_eq!(isolated, PathBuf::from(r"C:\Temp\isolate"));
+        let default_dir = resolve_app_data_dir(None, Some(OsString::from(r"C:\Users\A\AppData\Local")));
+        assert_eq!(default_dir, PathBuf::from(r"C:\Users\A\AppData\Local").join("RECFrame"));
+    }
+}

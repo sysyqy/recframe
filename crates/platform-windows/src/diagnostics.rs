@@ -57,10 +57,7 @@ impl Sample {
 }
 
 pub fn log_path() -> PathBuf {
-    let base = std::env::var_os("RECFRAME_SETTINGS_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
-        .unwrap_or_else(std::env::temp_dir);
+    let base = recframe_core::settings::app_data_dir();
     base.join("logs").join(format!("RECFrame_diag_{}.log", local_now().date_iso()))
 }
 

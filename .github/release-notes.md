@@ -1,4 +1,4 @@
-# RECFrame v0.5.10
+# RECFrame v0.5.11
 
 ## 本次更新
 
@@ -10,12 +10,13 @@
 - 设置改动先写入草稿，只有存在改动时才显示“保存”按钮；关闭有未保存改动的窗口或更改保存目录时弹窗确认。
 - 修复设置窗口切换分页/悬停/按下时的闪烁与残影，使用持久 DIB 后备缓冲；模态确认框改为子窗口，不再遮挡整个桌面。
 - 录制红框与时间码保持置顶且不计入成片；停录后等待音频、写入、补帧线程结束再释放资源，并压缩进程堆，减少结束后的内存与句柄占用。
+- 修复 v0.5.10 测试隔离改动带来的默认路径回归：未设置 RECFRAME_SETTINGS_DIR 时，日志恢复写入 `%LOCALAPPDATA%\RECFrame\logs`，更新缓存恢复写入 `%LOCALAPPDATA%\RECFrame\update`。
 - `RECFRAME_SETTINGS_DIR` 仅用于隔离测试配置、日志与更新缓存；`RECFRAME_DISABLE_HOTKEYS` 仅用于隔离测试时不注册全局热键；生产默认路径与热键行为不变。
 
 ## 下载
 
-- 便携版：`RECFrame-v0.5.10-windows-x64.zip`
-- 单文件：`RECFrame-v0.5.10.exe`
+- 便携版：`RECFrame-v0.5.11-windows-x64.zip`
+- 单文件：`RECFrame-v0.5.11.exe`
 - 校验：`SHA256SUMS.txt`
 - 系统要求：Windows 10 2004 及以上 / Windows 11，x64
 - 单文件体积约 430 KB，保持 Apache-2.0 开源。

@@ -17,10 +17,7 @@ static SINK: OnceLock<Mutex<Sink>> = OnceLock::new();
 
 /// 当天日志文件：%LOCALAPPDATA%\RECFrame\logs\RECFrame QY_YYYY-MM-DD.log
 pub fn default_path() -> PathBuf {
-    let base = std::env::var_os("RECFRAME_SETTINGS_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
-        .unwrap_or_else(std::env::temp_dir);
+    let base = crate::settings::app_data_dir();
     let name = format!("{LOG_PREFIX}{}.log", now().date_iso());
     base.join("logs").join(name)
 }

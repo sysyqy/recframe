@@ -32,11 +32,11 @@ The settings window uses a grouped-card layout with four tabs: General, Hotkeys 
 
 ## Numbers
 
-Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.5.10 release build. Recording target is display 1 at 1080p60, H.264 smart quality. Output size varies with content; no fixed number is claimed.
+Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.5.11 release build. Recording target is display 1 at 1080p60, H.264 smart quality. Output size varies with content; no fixed number is claimed.
 
 | Metric | Value |
 | --- | --- |
-| Local v0.5.10 release build | 439,808 bytes, single portable exe |
+| Local v0.5.11 release build | 439,296 bytes, single portable exe |
 | Idle at startup (settings closed) | working set 19,763,200 bytes, private 4,337,664 bytes, handles 388 |
 | Settings window open | working set 31,293,440 bytes, private 10,493,952 bytes, handles 415 |
 | Peak while recording (1080p60, settings still open) | working set 104,198,144 bytes, private 81,518,592 bytes, handles 976 |
