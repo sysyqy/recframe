@@ -1,6 +1,6 @@
 [package]
 name = "recframe-platform-windows"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2021"
 publish = false
 license = "Apache-2.0"

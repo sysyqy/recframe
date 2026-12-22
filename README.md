@@ -32,19 +32,20 @@ The settings window uses a grouped-card layout with four tabs: General, Hotkeys 
 
 ## Numbers
 
-Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.5.9 release build. Recording target is display 1 at 1080p60, H.264 smart quality. Output size varies with content; no fixed number is claimed.
+Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.5.10 release build. Recording target is display 1 at 1080p60, H.264 smart quality. Output size varies with content; no fixed number is claimed.
 
 | Metric | Value |
 | --- | --- |
-| Local round-4g release build | 437,760 bytes, single portable exe; the previously published website asset remains the old 0.5.9 build |
-| Idle at startup (settings closed) | working set 19,709,952 bytes, private 4,358,144 bytes, handles 399 |
-| Settings window open | working set 31,281,152 bytes, private 10,493,952 bytes, handles 426 |
-| Peak while recording (1080p60, configured target) | working set 91,406,336 bytes, private 72,503,296 bytes, handles 990; encoded dimensions/fps were not decoded by an external probe |
-| After stop and finalize, 30 s (settings still open) | working set 57,307,136 bytes, private 15,159,296 bytes, handles 633 |
-| After stop and finalize, 30 s (settings closed) | working set 6,430,720 bytes, private 9,740,288 bytes, handles 630 |
+| Local v0.5.10 release build | 439,808 bytes, single portable exe |
+| Idle at startup (settings closed) | working set 19,763,200 bytes, private 4,337,664 bytes, handles 388 |
+| Settings window open | working set 31,293,440 bytes, private 10,493,952 bytes, handles 415 |
+| Peak while recording (1080p60, settings still open) | working set 104,198,144 bytes, private 81,518,592 bytes, handles 976 |
+| After stop and finalize, 30 s (settings still open) | working set 57,319,424 bytes, private 17,514,496 bytes, handles 605 |
+| After stop and finalize, 30 s (settings closed) | working set 6,377,472 bytes, private 10,047,488 bytes, handles 601 |
 
-"After stop" means a sample 30 seconds after stopping; trim_memory=false in this run, so the working set was not trimmed. With settings closed, private memory is still 5,382,144 bytes above the idle baseline and there are 231 extra handles (147 of them are one-time EtwRegistration handles registered by system DLLs) — this memory/handle retention is not yet resolved. These numbers are from one machine and vary slightly between runs.
+Three consecutive 1080p60 recordings produced handles 625 → 600 → 605 after each 30 s sample, so handles did not grow linearly with recording count. With settings closed after the third run, private memory is still 5,709,824 bytes above the closed-settings idle baseline and handles are 213 higher (151 of them one-time EtwRegistration handles registered by system DLLs). No safe unreleased COM/D3D11/MF/WGC object was found; `HeapCompact` did not lower committed private bytes. This retention is not yet resolved and is reported as measured.
 
+The three recordings were also probed externally with ffprobe/ffmpeg: 1920×1080 H.264 High plus AAC 48 kHz stereo, 254 / 319 / 286 frames, complete decode with no errors, average 58.4 / 55.6 / 55.2 FPS (60 FPS requested, not a locked 60). These numbers are from one machine and vary slightly between runs.
 ## Build
 
 ```
