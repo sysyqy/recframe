@@ -3611,3 +3611,8 @@ section[id] { scroll-margin-top: 22px; }
   .guide-stage.stage-locked .guide-pane { position: static; height: auto; display: none !important; }
   .guide-stage.stage-locked .guide-pane.is-active { display: flex !important; }
 }
+
+/* 761–820px：页头按钮较多，隐藏品牌副标题避免横向溢出 */
+@media (min-width: 761px) and (max-width: 820px) {
+  .brand-sub { display: none; }
+}
