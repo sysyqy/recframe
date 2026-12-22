@@ -386,7 +386,7 @@ const MEM_DETAIL = {
   if (guideNext) guideNext.addEventListener("click", () => goGuide(guideIdx + 1));
   paintGuide();
 
-  // ---------- 更新日志：默认只展开最近 5 个版本 ----------
+  // ---------- 更新日志：默认只展开最近 3 个版本 ----------
   const logMoreBtn = $("#log-more");
   const logExtraItems = $$(".log-item[data-extra]");
   let logExpanded = false;
