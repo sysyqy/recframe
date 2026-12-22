@@ -489,8 +489,8 @@ const MEM_DETAIL = {
       actions: [],
     },
     size: {
-      title: "整个软件，<br>只有一个 exe",
-      desc: "整个软件只有一个 RECFrame.exe，约 429 KB；用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。",
+      title: "体积小，<br>启动快",
+      desc: "用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。",
       actions: [{ label: "看看怎么做到的", act: "rustInfo" }],
     },
     ui: {
@@ -591,7 +591,7 @@ const MEM_DETAIL = {
           <div><span>界面与采集</span><b>Windows 原生接口</b></div>
           <div><span>安装与运行库</span><b>不需要</b></div>
         </div>
-        <div class="s-foot">整个软件只有一个 RECFrame.exe，439,296 字节 · Apache-2.0</div>
+        <div class="s-foot">Rust 编写 · 原生 Windows 接口 · Apache-2.0</div>
       </div>`,
   };
 
@@ -612,8 +612,8 @@ const MEM_DETAIL = {
       actions: [],
     },
     size: {
-      title: "The whole app,<br>in one tiny exe",
-      desc: "The whole app is one RECFrame.exe, about 429 KB. It is written in Rust and calls native Windows APIs directly, with no embedded browser or runtime.",
+      title: "Small footprint,<br>fast start",
+      desc: "Written in Rust and calls native Windows APIs directly, with no embedded browser or runtime.",
       actions: [{ label: "See how it is built", act: "rustInfo" }],
     },
     ui: {
@@ -638,7 +638,7 @@ const MEM_DETAIL = {
     "开始演示": "Start demo", "结束演示": "Stop demo",
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
     "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
-    "整个软件只有一个 RECFrame.exe，439,296 字节 · Apache-2.0": "The whole app is one RECFrame.exe, 439,296 bytes · Apache-2.0",
+    "Rust 编写 · 原生 Windows 接口 · Apache-2.0": "Written in Rust · Native Windows APIs · Apache-2.0",
     "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume", "停止键": "Stop key",
     "按一下": "Tap", "0.5 秒": "0.5s", "1 秒": "1s", "1.5 秒": "1.5s", "按住试一下": "Hold to test",
     "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
@@ -671,22 +671,19 @@ const MEM_DETAIL = {
       tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabSize: "小体积与 Rust", tabKeys: "热键与防误触",
       cmpTitle: "放在一起看",
       fnDate: "数据核对日期 2026-12-22。",
-      fnDash: "未查到可靠公开资料时，表格写“官方未公开”；这不代表对方一定做不到。",
-      fnMem: MEMORY.conditionZh,
-      fnMethod: "内存口径：表格以私有内存为主；工作集仅作参考。RECFrame 为 2026-12-22 本机 Get-Process 实测，trim_memory=false；WCap 为本机同机 Process API 外部采样（非官方），两次测试本机产物均为 0 B、设置界面未能打开，成功录制稳态未验证，仅供参考。官方未公布运行内存时写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制私有内存、工作集或安装包体积。",
-      fnSizeMethod: "安装包字节数于 2026-12-22 复核：GitHub Releases 使用 release 资产元数据；WCap 使用 wiki 托管 exe 的 HTTP HEAD Content-Length；未公布字节数时不填第三方估算。",
+      fnDash: "“—”表示未查到公开数据。",
       visitPv: "访问量",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
-      specSingleFile: "单文件，解压即用", specMemoryRelease: "录完释放编码器与纹理池", specPresets: "预设支持 8K / 360 FPS",
+      specSingleFile: "按热键开始 / 结束", specMemoryRelease: "录完释放编码器与纹理池", specPresets: "预设支持 8K / 360 FPS",
       specRedFrame: "四边红框，不进成片", specCodec: "硬编优先，软编兜底", specGpu: "核显 / 独显都能用",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
       statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Abacus 计数器。",
       sourcesTitle: "数据来源与校对",
-      dlBtn: "下载", dlExe: "下载 RECFrame.exe", sizeNote: '整个软件只有一个 RECFrame.exe，约 429 KB（439,296 字节，v0.5.11 发布资产）',
+      dlBtn: "下载", dlExe: "下载 RECFrame.exe",
       thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
       navFeat: "特性", navQuick: "快速入门", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答",
       kickQuick: "快速入门", quickTitle: "三步开始录制", quickLead: "下载即用，不需要安装，也不用注册账号。",
-      quick1T: "下载并运行", quick1D: '下载压缩包并解压，双击 <code>RECFrame.exe</code>。程序会常驻系统托盘。',
+      quick1T: "下载并运行", quick1D: '下载 <code>RECFrame.exe</code>，双击运行。程序会常驻系统托盘。',
       quick2T: "按热键录制", quick2D: '按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按 <kbd>Shift</kbd> + <kbd>PrtSc</kbd> 暂停或继续。',
       quick3T: "保存并发送", quick3D: '录制结束后保存视频，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。',
       guidePrev: "上一步", guideNext: "下一步",
@@ -696,12 +693,12 @@ const MEM_DETAIL = {
       kickFeat: "功能演示", kickCmp: "对比", kickDl: "下载", kickLog: "更新", hLog: "最近更新", kickRoad: "路线图", hRoad: "接下来做什么",
       kickFaq: "问答", hFaq: "你可能想问",
       repo: "GitHub 仓库", dlCount: "已下载", times: "次",
-      rustBadge: "Rust 原生单文件", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生单文件",
-      rustDesc: "整个软件只有一个 RECFrame.exe，约 429 KB；双击运行，不需要安装器和额外运行库。",
-      rustPoint1: "单文件约 429 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器与纹理池",
+      rustBadge: "Rust 原生", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生",
+      rustDesc: "用 Rust 编写，直接调用 Windows 原生接口，不需要安装器和额外运行库。",
+      rustPoint1: "Apache-2.0 开源", rustPoint2: "停录后释放编码器与纹理池",
       footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
-      dlLead: 'Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。',
-      dlMeta: "免费，无广告，无需账号 · exe 约 429 KB · Apache-2.0",
+      dlLead: 'Windows 10 / 11 x64。macOS 与 Linux 正在开发中。',
+      dlMeta: "免费，无广告，无需账号 · Apache-2.0",
     },
     en: {
       brandSub: "Screen recorder",
@@ -713,22 +710,19 @@ const MEM_DETAIL = {
       tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabSize: "Size & Rust", tabKeys: "Hotkeys",
       cmpTitle: "Side by side",
       fnDate: "Data checked 2026-12-22.",
-      fnDash: "When reliable public data was not found, the table says “not published officially”; this does not mean the capability is impossible.",
-      fnMem: MEMORY.conditionEn,
-      fnMethod: "Memory method: the table uses private memory as the primary metric; working set is reference only. RECFrame was measured locally on 2026-12-22 with Get-Process and trim_memory=false; WCap is local same-machine Process API sampling (unofficial). In both WCap runs the local artifact was 0 B and the Settings UI could not be opened, so steady-state memory after successful recording was not verified; it is reference only. When runtime memory is not published, it says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording private memory, working set, or installer size.",
-      fnSizeMethod: "Installer bytes were checked on 2026-12-22: GitHub Releases use release-asset metadata; WCap uses HTTP HEAD Content-Length for the wiki-hosted exe; third-party estimates are not used when bytes are unpublished.",
+      fnDash: "“—” means no public data was found.",
       visitPv: "Views",
       macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
-      specSingleFile: "Single file, run after extraction", specMemoryRelease: "Encoder and texture pool released after stop", specPresets: "Presets up to 8K / 360 FPS",
+      specSingleFile: "Hotkey start / stop", specMemoryRelease: "Encoder and texture pool released after stop", specPresets: "Presets up to 8K / 360 FPS",
       specRedFrame: "Four-edge frame, out of the final video", specCodec: "Hardware encoder first, software fallback", specGpu: "Works with integrated or discrete GPU",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
       statsSrc: "Downloads come from the public GitHub Releases API; page views are counted by Abacus.",
       sourcesTitle: "Data sources and proofreading",
-      dlBtn: "Download", dlExe: "Download RECFrame.exe", sizeNote: 'The whole app is one RECFrame.exe, about 429 KB (439,296 bytes, v0.5.11 release asset)',
+      dlBtn: "Download", dlExe: "Download RECFrame.exe",
       thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
       navFeat: "Features", navQuick: "Quick start", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ",
       kickQuick: "Quick start", quickTitle: "Start recording in three steps", quickLead: "Download and run. No installer, no account.",
-      quick1T: "Download and run", quick1D: 'Download the ZIP and extract it, then double-click <code>RECFrame.exe</code>. It stays in the system tray.',
+      quick1T: "Download and run", quick1D: 'Download <code>RECFrame.exe</code> and double-click to run. It stays in the system tray.',
       quick2T: "Press the hotkey", quick2D: 'Press <kbd>PrtSc</kbd> to start recording; a red frame and timer appear. Press again to stop, or <kbd>Shift</kbd> + <kbd>PrtSc</kbd> to pause and resume.',
       quick3T: "Save and send", quick3D: 'The video is saved when recording ends and the video file is copied to the clipboard. Press <kbd>Ctrl</kbd> + <kbd>V</kbd> in a chat window to send it.',
       guidePrev: "Previous", guideNext: "Next",
@@ -738,12 +732,12 @@ const MEM_DETAIL = {
       kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
       kickFaq: "FAQ", hFaq: "Questions you may have",
       repo: "GitHub repository", dlCount: "Downloads", times: "",
-      rustBadge: "Rust", ossBadge: "Apache-2.0", rustTitle: "Native Rust, single file",
-      rustDesc: "The whole app is one RECFrame.exe, about 429 KB. Double-click to run, with no installer and no extra runtime.",
-      rustPoint1: "About 429 KB in one file, Apache-2.0", rustPoint2: "Encoder and texture pool released after stop",
+      rustBadge: "Rust", ossBadge: "Apache-2.0", rustTitle: "Native Rust",
+      rustDesc: "Written in Rust and calls native Windows APIs directly. No installer and no extra runtime.",
+      rustPoint1: "Apache-2.0 open source", rustPoint2: "Encoder and texture pool released after stop",
       footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
-      dlLead: 'Windows 10 / 11 x64. Download and double-click <code>RECFrame.exe</code> to run. macOS and Linux are in development.',
-      dlMeta: "Free, no ads, no account · ~429 KB exe · Apache-2.0",
+      dlLead: 'Windows 10 / 11 x64. macOS and Linux are in development.',
+      dlMeta: "Free, no ads, no account · Apache-2.0",
     },
   };
 
@@ -1052,84 +1046,84 @@ const MEM_DETAIL = {
   };
   const CMP_ROWS = [
     {
-      dim: "安装包大小（exe）",
+      dim: "安装包体积",
       cells: {
-        rec: { note: "单文件 exe 439,296 字节（约 429 KiB）；zip 255,821 字节（约 250 KiB）；v0.5.11", noteEn: "Single exe: 439,296 bytes (~429 KiB); ZIP 255,821 bytes (~250 KiB); v0.5.11" },
-        wing: { note: "Windows 内置系统组件，无独立安装包", noteEn: "Built into Windows; no separate installer" },
-        wcap: { note: "x64 exe 67,072 字节（65.5 KiB）；arm64 68,096 字节", noteEn: "x64 exe 67,072 bytes (65.5 KiB); arm64 68,096 bytes" },
-        obs: { note: "v33.0.3 x64 安装器 193,809,816 字节；另有便携 zip", noteEn: "v33.0.3 x64 installer 193,809,816 bytes; portable zip also available" },
-        nvidia: { note: "官方未公布安装包字节；官方要求磁盘 600 MB", noteEn: "Installer bytes are not published officially; official disk requirement is 600 MB" },
+        rec: { note: "约 429 KB", noteEn: "About 429 KB" },
+        wing: { note: "系统自带", noteEn: "Built into Windows" },
+        wcap: { note: "约 65 KB", noteEn: "About 65 KB" },
+        obs: { note: "约 185 MB", noteEn: "About 185 MB" },
+        nvidia: { note: "—", noteEn: "—" },
       },
     },
     {
       dim: "运行内存",
       cells: {
         rec: {
-          note: `私有内存：空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB；工作集（参考）：${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB；停录 30 秒设置窗仍开私有 ${MEMORY.stopped.settingsOpenPrivate} MB；2026-12-22 本机实测，trim_memory=false；关闭设置窗后私有仍高 5,709,824 B、句柄多 213（151 个一次性 EtwRegistration），残留未解决`,
-          noteEn: `Private memory: idle ${MEMORY.idle.private}; peak ${MEMORY.peak.private}; after stop ${MEMORY.stopped.private} MB; working set (reference): ${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB; 30 s after stop with Settings open private ${MEMORY.stopped.settingsOpenPrivate} MB; local test 2026-12-22, trim_memory=false; with Settings closed private is still 5,709,824 B high and handles are 213 higher (151 one-time EtwRegistration), retention unresolved`
+          note: `空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB`,
+          noteEn: `Idle ${MEMORY.idle.private} / peak ${MEMORY.peak.private} / after stop ${MEMORY.stopped.private} MB`,
         },
-        wing: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
-        wcap: { note: "本机实测（非官方）：空闲 3.54 / 17.11；录制中峰值 87.52 / 77.21；停录 30 s 13.36 / 48.55 MiB（私有 / 工作集）", noteEn: "Local test (unofficial): idle 3.54 / 17.11; recording peak 87.52 / 77.21; 30 s after stop 13.36 / 48.55 MiB (private / working set)" },
-        obs: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
-        nvidia: { note: "官方未公开运行占用；2 GB 是系统内存需求，不是录制工作集", noteEn: "Runtime usage is not published officially; 2 GB is a system memory requirement, not the recording working set" },
+        wing: { note: "—", noteEn: "—" },
+        wcap: { note: "—", noteEn: "—" },
+        obs: { note: "—", noteEn: "—" },
+        nvidia: { note: "—", noteEn: "—" },
       },
     },
     {
       dim: "架构",
       cells: {
-        rec: { note: "Rust；WGC + D3D11 + Media Foundation + WASAPI，硬编优先", noteEn: "Rust; WGC + D3D11 + Media Foundation + WASAPI, hardware encoding first" },
-        wing: { note: "闭源 Windows 系统组件；实现语言官方未公开", noteEn: "Closed Windows system component; implementation language is not published officially" },
-        wcap: { note: "C；Win32 + WGC + Media Foundation + WASAPI，D3D11/HLSL", noteEn: "C; Win32 + WGC + Media Foundation + WASAPI, D3D11/HLSL" },
-        obs: { note: "C / C++；libobs、UI、插件分层", noteEn: "C / C++; libobs, UI and plugins are layered" },
-        nvidia: { note: "NVIDIA 闭源专有；GPU 硬件加速录制，实现语言官方未公开", noteEn: "Closed NVIDIA proprietary; GPU hardware-accelerated recording; implementation language is not published officially" },
+        rec: { note: "Rust · 原生 Windows 接口", noteEn: "Rust · native Windows APIs" },
+        wing: { note: "闭源系统组件", noteEn: "Closed system component" },
+        wcap: { note: "C · Win32 + Media Foundation", noteEn: "C · Win32 + Media Foundation" },
+        obs: { note: "C / C++ · 插件架构", noteEn: "C / C++ · plugin architecture" },
+        nvidia: { note: "闭源 · GPU 加速", noteEn: "Closed · GPU accelerated" },
       },
     },
     {
       dim: "开录提示",
       cells: {
-        rec: { note: "四边红框 + 计时，默认不进成片；提示音可关", noteEn: "Four-edge frame + timer, out of the final video by default; cue can be disabled" },
-        wing: { note: "Win+G 控件条；官方页未列常驻指示边框", noteEn: "Win+G control bar; the official page does not list a persistent indicator border" },
-        wcap: { note: "录制指示边框，设置中可关闭", noteEn: "Recording indicator border can be disabled in settings" },
-        obs: { note: "主界面录制按钮切换；托盘红点/计时为论坛说明", noteEn: "The main interface switches the record button; tray dot/timer are forum-reported details" },
-        nvidia: { note: "Alt+Z 浮窗查看 Record 状态；常驻指示样式官方未公开", noteEn: "Check Record status in the Alt+Z overlay; persistent indicator style is not published officially" },
+        rec: { note: "四边红框 + 计时，不写入成片", noteEn: "Four-edge frame + timer, not in the video" },
+        wing: { note: "Win + G 控制条", noteEn: "Win + G bar" },
+        wcap: { note: "录制指示边框", noteEn: "Recording indicator border" },
+        obs: { note: "主界面录制按钮", noteEn: "Record button in the main window" },
+        nvidia: { note: "Alt + Z 浮窗", noteEn: "Alt + Z overlay" },
       },
     },
     {
       dim: "画质细节",
       cells: {
-        rec: { note: "H.264 / HEVC；智能画质或固定码率；8K 为预设上限，未实测", noteEn: "H.264 / HEVC; smart quality or fixed bitrate; 8K is a preset upper limit and was not measured" },
-        wing: { note: "MP4 输出；编码器与码率官方未列", noteEn: "MP4 output; encoder and bitrate options are not listed officially" },
-        wcap: { note: "H.264 / HEVC / AV1，HEVC/AV1 可 10-bit；AAC / FLAC", noteEn: "H.264 / HEVC / AV1, HEVC/AV1 can use 10-bit; AAC / FLAC audio" },
-        obs: { note: "编码器与码率手动配置；x264 / Quick Sync / NVENC / AMD", noteEn: "Encoder and bitrate are configured manually; x264 / Quick Sync / NVENC / AMD" },
-        nvidia: { note: "最高 8K HDR30 / 4K HDR120；RTX 40 系可录 AV1", noteEn: "Up to 8K HDR30 / 4K HDR120; RTX 40-series can record AV1" },
+        rec: { note: "H.264 / HEVC · 最高 8K 预设", noteEn: "H.264 / HEVC · up to 8K preset" },
+        wing: { note: "MP4", noteEn: "MP4" },
+        wcap: { note: "H.264 / HEVC / AV1", noteEn: "H.264 / HEVC / AV1" },
+        obs: { note: "x264 / Quick Sync / NVENC / AMD", noteEn: "x264 / Quick Sync / NVENC / AMD" },
+        nvidia: { note: "最高 8K HDR30 / 4K HDR120", noteEn: "Up to 8K HDR30 / 4K HDR120" },
       },
     },
     {
       dim: "保存后",
       cells: {
-        rec: { note: "MP4 命名 QY_年月日_时分秒；可复制视频/通知，均可关", noteEn: "MP4 named QY_date_time; video copy and notification can be disabled" },
-        wing: { note: "MP4 存 视频\\Captures；文件名含应用名与时间", noteEn: "MP4 goes to Videos\\Captures; the file name includes app name and time" },
-        wcap: { note: "MP4 到可选输出目录（默认 Videos）；录完可开文件夹", noteEn: "MP4 to a configurable output folder (default Videos); folder can open after stop" },
-        obs: { note: "录制路径与文件名格式可配；官方 Overview 未列自动开文件夹", noteEn: "Recording path and file-name format are configurable; auto-open folder is not listed in the official Overview" },
-        nvidia: { note: "保存位置可在浮窗设置改；App 图库管理", noteEn: "Save location is configurable in overlay settings; the App Gallery manages recordings" },
+        rec: { note: "MP4 · 可复制视频文件", noteEn: "MP4 · copies the video file" },
+        wing: { note: "存到 视频\\Captures", noteEn: "Saves to Videos\\Captures" },
+        wcap: { note: "可选输出目录", noteEn: "Configurable output folder" },
+        obs: { note: "路径与文件名可配", noteEn: "Configurable path and file name" },
+        nvidia: { note: "保存位置可配 · 图库管理", noteEn: "Configurable save folder · Gallery" },
       },
     },
     {
       dim: "协议",
       cells: {
-        rec: { note: "Apache-2.0；名称与图标为商标（NOTICE）", noteEn: "Apache-2.0; name and icon are trademarks (NOTICE)" },
-        wing: { note: "闭源；随 Windows 许可条款，未见单独开源许可证", noteEn: "Closed; governed by Windows license terms; no separate open-source license was found" },
-        wcap: { note: "Unlicense（公有领域贡献）", noteEn: "Unlicense (public-domain dedication)" },
+        rec: { note: "Apache-2.0", noteEn: "Apache-2.0" },
+        wing: { note: "随 Windows 许可", noteEn: "Windows license" },
+        wcap: { note: "Unlicense", noteEn: "Unlicense" },
         obs: { note: "GPL-2.0", noteEn: "GPL-2.0" },
-        nvidia: { note: "闭源专有免费软件；未见公开源码", noteEn: "Free closed proprietary software; public source was not found" },
+        nvidia: { note: "闭源免费", noteEn: "Closed, free" },
       },
     },
   ];
   const CMP_SOURCES = {
     rec: [
-      { labelZh: "Releases 资产（v0.5.11 exe 字节数与下载量）", labelEn: "Releases asset (v0.5.11 exe bytes and downloads)", url: "https://api.github.com/repos/sysyqy/recframe/releases/latest" },
-      { labelZh: "README.zh-CN.md（功能、保存命名、协议与测量条件）", labelEn: "README.zh-CN.md (features, save name, license and measurement conditions)", url: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
-      { labelZh: "LICENSE（Apache-2.0）", labelEn: "LICENSE (Apache-2.0)", url: "https://github.com/sysyqy/recframe/blob/main/LICENSE" },
+      { labelZh: "Releases 资产", labelEn: "Releases assets", url: "https://api.github.com/repos/sysyqy/recframe/releases/latest" },
+      { labelZh: "README", labelEn: "README", url: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
+      { labelZh: "LICENSE", labelEn: "LICENSE", url: "https://github.com/sysyqy/recframe/blob/main/LICENSE" },
     ],
     wing: [
       { labelZh: "Microsoft Support：Xbox Game Bar 录制", labelEn: "Microsoft Support: Xbox Game Bar recording", url: "https://support.microsoft.com/zh-CN/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar" },
@@ -1137,14 +1131,14 @@ const MEM_DETAIL = {
       { labelZh: "Microsoft Services Agreement：随 Windows 附带软件的许可条款", labelEn: "Microsoft Services Agreement: license terms for software included with Windows", url: "https://www.microsoft.com/en-us/servicesagreement/upcoming" },
     ],
     wcap: [
-      { labelZh: "wcap-x64.exe（67,072 B；WCap 内存为本机同机 Process API 外部采样、非官方；两次测试产物 0 B、设置界面未打开，成功录制稳态未验证，仅供参考；句柄空闲 297、停录 30 s 600）", labelEn: "wcap-x64.exe (67,072 B; WCap memory is local same-machine Process API sampling, unofficial; both runs produced a 0 B artifact and Settings UI could not be opened, successful recording steady state was not verified, reference only; handles 297 idle, 600 at 30 s after stop)", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe" },
-      { labelZh: "wcap-arm64.exe（HTTP Content-Length 68,096 字节）", labelEn: "wcap-arm64.exe (HTTP Content-Length 68,096 bytes)", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-arm64.exe" },
-      { labelZh: "GitHub 仓库（C 语言、Unlicense 元数据）", labelEn: "GitHub repository (C language, Unlicense metadata)", url: "https://api.github.com/repos/mmozeiko/wcap" },
-      { labelZh: "README.md（采集、编码、指示边框、内存定性说明）", labelEn: "README.md (capture, encoder, indicator border, qualitative memory note)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/README.md" },
-      { labelZh: "LICENSE（Unlicense 原文）", labelEn: "LICENSE (Unlicense text)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/LICENSE" },
-      { labelZh: "wcap_config.h（输出目录、打开文件夹、指示边框配置）", labelEn: "wcap_config.h (output folder, open-folder and indicator-border settings)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap_config.h" },
-      { labelZh: "wcap.c（文件名与停录后打开文件夹逻辑）", labelEn: "wcap.c (file name and post-stop folder behavior)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap.c" },
-      { labelZh: "CHANGELOG.md（编码器、10-bit 与边框记录）", labelEn: "CHANGELOG.md (encoder, 10-bit and border history)", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/CHANGELOG.md" },
+      { labelZh: "wcap-x64.exe", labelEn: "wcap-x64.exe", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe" },
+      { labelZh: "wcap-arm64.exe", labelEn: "wcap-arm64.exe", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-arm64.exe" },
+      { labelZh: "GitHub 仓库", labelEn: "GitHub repository", url: "https://api.github.com/repos/mmozeiko/wcap" },
+      { labelZh: "README", labelEn: "README", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/README.md" },
+      { labelZh: "LICENSE", labelEn: "LICENSE", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/LICENSE" },
+      { labelZh: "wcap_config.h", labelEn: "wcap_config.h", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap_config.h" },
+      { labelZh: "wcap.c", labelEn: "wcap.c", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap.c" },
+      { labelZh: "CHANGELOG", labelEn: "CHANGELOG", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/CHANGELOG.md" },
     ],
     obs: [
       { labelZh: "Releases 资产（v33.0.3 Windows 安装包字节数）", labelEn: "Releases asset (v33.0.3 Windows installer bytes)", url: "https://api.github.com/repos/obsproject/obs-studio/releases/latest" },
@@ -1261,9 +1255,7 @@ const MEM_DETAIL = {
 
   // ---------- 版本与下载链接：集中用 APP_VERSION ----------
   function applyVersion() {
-    $$(".js-download").forEach((a) => { a.href = ZIP_URL; });
-    const exe = $("#download-exe");
-    if (exe) exe.href = EXE_URL;
+    $$(".js-download").forEach((a) => { a.href = EXE_URL; });
     const v = $("#release-version");
     if (v) v.textContent = "v" + APP_VERSION;
     $$(".release-chip .num").forEach((el) => { el.textContent = "v" + APP_VERSION; });

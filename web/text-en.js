@@ -1,6 +1,7 @@
 window.RECFRAME_TEXT_EN = {
   "Windows 录制": "Windows Recording",
   "安装包大小": "Package size",
+  "安装包体积": "Package size",
   "安装包大小（exe）": "Installer size (exe)",
   "架构": "Architecture",
   "运行内存": "Runtime memory",
