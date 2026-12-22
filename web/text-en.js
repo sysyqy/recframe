@@ -1,4 +1,11 @@
 window.RECFRAME_TEXT_EN = {
+  "v0.5.12": "v0.5.12",
+  "修复设置页弹窗卡死、快捷键显示与页面排版": "Fix stuck Settings dialogs, hotkey layout and page spacing",
+  "修复“检查更新”“清理缓存”等弹窗挂在隐藏托盘窗上不可见、并导致后续按钮全部无响应的问题。": "Fixed Update check and Cache clean dialogs attaching to the hidden tray window, which made them invisible and left every later button unresponsive.",
+  "快捷键与计时页把组合键完整显示在同一个按键框内，不再把 Ctrl / Alt / Shift / Win 单独摆在旁边。": "The hotkey page now shows the full key combination inside one key box instead of placing Ctrl / Alt / Shift / Win beside it.",
+  "画面页录制目标缩略图保留圆角边框与内边距，补充预览状态文字，切换目标时不再误清空画面。": "The capture-target thumbnail keeps its rounded border and padding, adds a preview status line, and switching targets no longer clears the preview by mistake.",
+  "重排声音与取景页，去掉空行，拉开卡片与下拉框的边距；常规页保存目录行右侧对齐。": "Rearranged the Sound & Frame page: removed empty rows, added spacing around cards and dropdowns, and aligned the save-folder row on General with the right edge.",
+  "手动检查更新发现普通新版本时弹出“稍后 / 立即更新”选择框。": "A manual update check that finds a normal release now shows a Later / Update now dialog.",
   "Windows 录制": "Windows Recording",
   "安装包大小": "Package size",
   "安装包体积": "Package size",

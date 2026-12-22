@@ -10,13 +10,14 @@ use windows::Win32::Graphics::Gdi::{
     DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
-    LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow, SetWindowPos,
-    ShowWindow, TranslateMessage, MSG, SW_SHOW, WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD,
-    WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, SWP_NOZORDER,
+    GetSystemMetrics, HWND_TOP, HWND_TOPMOST, IsWindowVisible, LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow,
+    SetWindowPos, ShowWindow, TranslateMessage, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
+    WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD, WS_EX_TOOLWINDOW, WS_POPUP,
+    WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
 };
 
 use crate::ui::{self, DibCanvas};
@@ -107,7 +108,15 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
         if MODAL.lock().map(|g| g.is_some()).unwrap_or(false) {
             return 0;
         }
-        let dpi = GetDpiForWindow(parent).max(96) as i32;
+        // 设置窗可见时把模态框做成它的子窗口；托盘隐藏消息窗（父窗不可见、客户区为 0）时
+        // 必须退回独立弹窗，否则模态框会挂在隐形窗上，用户看不见还卡住后续所有弹窗。
+        let mut parent_bounds = RECT::default();
+        let _ = GetClientRect(parent, &mut parent_bounds);
+        let child_of_visible = !parent.0.is_null()
+            && IsWindowVisible(parent).as_bool()
+            && parent_bounds.right > 0
+            && parent_bounds.bottom > 0;
+        let dpi = if child_of_visible { GetDpiForWindow(parent) } else { GetDpiForSystem() }.max(96) as i32;
         let fonts = ModalFonts {
             title: ui::make_font_face(dpi, 18.0, 600, ui::FONT_SERIF),
             body: ui::make_font_face(dpi, 13.0, 400, ui::FONT_SERIF),
@@ -130,15 +139,15 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
 
         let title_wide = wide(title);
         let hwnd = match CreateWindowExW(
-            WINDOW_EX_STYLE(0),
+            if child_of_visible { WINDOW_EX_STYLE(0) } else { WS_EX_TOOLWINDOW },
             PCWSTR(class.as_ptr()),
             PCWSTR(title_wide.as_ptr()),
-            WS_CHILD,
+            if child_of_visible { WS_CHILD } else { WS_POPUP },
             0,
             0,
             0,
             0,
-            Some(parent),
+            if child_of_visible { Some(parent) } else { None },
             None,
             Some(HINSTANCE(module.0)),
             None,
@@ -151,18 +160,25 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             }
         };
 
-        // 子窗口按父窗客户区定位，避免顶层 WS_POPUP 在 DWM 首帧产生白面。
-        let mut bounds = RECT::default();
-        let _ = GetClientRect(parent, &mut bounds);
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            0,
-            0,
-            bounds.right - bounds.left,
-            bounds.bottom - bounds.top,
-            SWP_NOZORDER,
-        );
+        if child_of_visible {
+            // 子窗口按父窗客户区定位，避免顶层 WS_POPUP 在 DWM 首帧产生白面。
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                parent_bounds.right - parent_bounds.left,
+                parent_bounds.bottom - parent_bounds.top,
+                SWP_NOZORDER,
+            );
+        } else {
+            let s = (dpi as f32 / 96.0).max(1.0);
+            let w = (440.0 * s).round() as i32;
+            let h = (220.0 * s).round() as i32;
+            let x = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2).max(0);
+            let y = ((GetSystemMetrics(SM_CYSCREEN) - h) / 2).max(0);
+            let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER);
+        }
         if let Ok(mut guard) = MODAL.lock() {
             if let Some(state) = guard.as_mut() {
                 state.hwnd = hwnd.0 as isize;
@@ -170,6 +186,12 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
         }
         let _ = SetCursor(Some(cursor));
         let _ = ShowWindow(hwnd, SW_SHOW);
+        // 新建子窗口默认可能落在原生 EDIT 等兄弟窗口下方，显式置顶，避免弹窗被输入框穿过去。
+        if child_of_visible {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        } else {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
 
@@ -184,10 +206,10 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
 
         let choice = MODAL.lock().ok().and_then(|guard| guard.as_ref().and_then(|state| state.choice)).unwrap_or(cancel);
         let _ = DestroyWindow(hwnd);
-        if !parent.0.is_null() {
+        if child_of_visible {
             let _ = SetForegroundWindow(parent);
-            let _ = SetCursor(Some(LoadCursorW(None, windows::Win32::UI::WindowsAndMessaging::IDC_ARROW).unwrap_or_default()));
         }
+        let _ = SetCursor(Some(LoadCursorW(None, windows::Win32::UI::WindowsAndMessaging::IDC_ARROW).unwrap_or_default()));
         let _ = MODAL.lock().ok().and_then(|mut guard| guard.take());
         choice
     }

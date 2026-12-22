@@ -1,7 +1,7 @@
 (() => {
   const root = document.documentElement;
   // 版本号集中在这里一处；HTML 里的下载链接是未加载 JS 前的兜底，同一版本。
-  const APP_VERSION = "0.5.11";
+  const APP_VERSION = "0.5.12";
   const REPO = "sysyqy/recframe";
   const ZIP_NAME = `RECFrame-v${APP_VERSION}-windows-x64.zip`;
   const EXE_NAME = `RECFrame-v${APP_VERSION}.exe`;

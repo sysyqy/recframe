@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "recframe"
-version = "0.5.11"
+version = "0.5.12"
 dependencies = [
  "recframe-core",
  "recframe-platform-windows",

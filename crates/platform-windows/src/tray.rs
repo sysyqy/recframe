@@ -298,9 +298,10 @@ pub fn run(settings: Settings) -> Result<()> {
         for error in &hotkey_errors {
             log::error(error.clone());
             notify(hwnd, "快捷键未注册", error);
+            let combo = error.split(" 注册失败").next().unwrap_or(error.as_str());
             settings_ui::show_startup_hotkey_error(format!(
-                "快捷键未注册：{}，请到设置重设或关闭占用程序。",
-                error
+                "快捷键未注册：{} 被占用，请重设或关闭占用程序。",
+                combo
             ));
         }
         if !settings_opened && hotkey_errors.is_empty() {
@@ -547,12 +548,17 @@ fn sound_style_now() -> SoundStyle {
 // 更新检查与强制更新
 // ---------------------------------------------------------------------------
 
+/// 设置页按钮据此显示“检查中…”。
+pub fn update_check_in_progress() -> bool {
+    UPDATE_CHECKING.load(Ordering::Acquire)
+}
+
 fn spawn_update_check(hwnd: HWND) {
     if UPDATE_CHECKING.swap(true, Ordering::Acquire) {
         return;
     }
     let target = Threaded(hwnd);
-    let _ = thread::Builder::new().name("recframe-update-check".to_string()).spawn(move || {
+    let spawned = thread::Builder::new().name("recframe-update-check".to_string()).spawn(move || {
         let target = target;
         let outcome = updater::check();
         match &outcome {
@@ -568,6 +574,12 @@ fn spawn_update_check(hwnd: HWND) {
         }
         let _ = unsafe { PostMessageW(Some(target.0), WM_UPDATE_CHECK, WPARAM(0), LPARAM(0)) };
     });
+    if let Err(err) = spawned {
+        UPDATE_CHECKING.store(false, Ordering::Release);
+        UPDATE_MANUAL.store(false, Ordering::Relaxed);
+        log::error(format!("启动检查更新线程失败：{err}"));
+        settings_ui::refresh_update_button();
+    }
 }
 
 /// 设置页“检查更新”按钮调用：立刻后台查一次，结果按原有流程提示或安装。
@@ -582,14 +594,20 @@ pub fn manual_update_check() {
     }
 }
 
+/// 设置窗开着时把模态框挂在设置窗上；否则 modal.rs 会退回独立弹窗，避免挂到隐藏托盘窗后看不见。
+fn dialog_parent(hwnd: HWND) -> HWND {
+    settings_ui::window().unwrap_or(hwnd)
+}
+
 fn modal_info(hwnd: HWND, title: &str, body: &str) {
     let actions = [ModalAction::new("知道了", ModalRole::Primary)];
-    let _ = modal::show(hwnd, title, body, &actions, 0, 0);
+    let _ = modal::show(dialog_parent(hwnd), title, body, &actions, 0, 0);
 }
 
 fn handle_update_result(hwnd: HWND) {
     let Some(outcome) = UPDATE_RESULT.lock().ok().and_then(|mut slot| slot.take()) else { return };
     UPDATE_CHECKING.store(false, Ordering::Release);
+    settings_ui::refresh_update_button();
     let manual = UPDATE_MANUAL.swap(false, Ordering::Relaxed);
     match outcome {
         Ok(None) => {
@@ -628,6 +646,16 @@ fn handle_update_result(hwnd: HWND) {
                 if state == RecordingState::Idle {
                     if auto_update {
                         start_update_install(hwnd, manifest);
+                    } else if manual {
+                        let body = format!("{}\n\n是否现在下载并安装？", manifest.notes);
+                        let actions = [
+                            ModalAction::new("稍后", ModalRole::Secondary),
+                            ModalAction::new("立即更新", ModalRole::Primary),
+                        ];
+                        let choice = modal::show(dialog_parent(hwnd), &format!("发现新版本 v{}", manifest.version), &body, &actions, 1, 0);
+                        if choice == 1 {
+                            start_update_install(hwnd, manifest);
+                        }
                     } else {
                         notify(
                             hwnd,
@@ -651,7 +679,7 @@ fn show_force_update_dialog(hwnd: HWND, manifest: &updater::Manifest) {
         ModalAction::new("稍后", ModalRole::Secondary),
         ModalAction::new("立即更新", ModalRole::Primary),
     ];
-    let choice = modal::show(hwnd, "需要更新", &text, &actions, 2, 1);
+    let choice = modal::show(dialog_parent(hwnd), "需要更新", &text, &actions, 2, 1);
     if choice == 2 {
         start_update_install(hwnd, manifest.clone());
     } else if choice == 0 {
