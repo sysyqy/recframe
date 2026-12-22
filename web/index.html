@@ -34,7 +34,7 @@
       document.documentElement.setAttribute("data-theme", t);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=0.5.12.1">
+  <link rel="stylesheet" href="styles.css?v=0.5.12.2">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -160,16 +160,6 @@
           <div class="demo-toolbar" role="group" aria-label="取景演示控制">
             <button type="button" class="tool-pill is-primary" id="demo-rec-btn" aria-pressed="false">开始演示</button>
             <button type="button" class="tool-pill" id="demo-pause-btn">暂停</button>
-            <button type="button" class="tool-pill" id="demo-scene-btn">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-              <span data-i18n="demoScene">换个画面</span>
-            </button>
-            <div class="style-select-wrap">
-              <div class="style-picker" data-style-picker>
-                <button type="button" class="style-picker-btn" aria-haspopup="listbox" aria-expanded="false"><span class="style-picker-value">柔和</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-                <div class="style-picker-menu" role="listbox" hidden></div>
-              </div>
-            </div>
           </div>
 
           <div class="capture-window" id="demo-window">
@@ -239,12 +229,12 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
     </section>
     <section class="spec-strip" aria-label="核心规格">
       <div class="wrap spec-row">
-        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 8v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="m3 8 9 5 9-5-9-5-9 5Z"/></svg><span data-i18n="specSingleFile">按热键开始 / 结束</span></span>
-        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15v-4m5 4V9m5 6v-3"/></svg><span data-i18n="specMemoryRelease">录完释放编码器与纹理池</span></span>
-        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg><span data-i18n="specPresets">预设支持 8K / 360 FPS</span></span>
-        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg><span data-i18n="specRedFrame">四边红框，不进成片</span></span>
-        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z"/></svg><span data-i18n="specCodec">硬编优先，软编兜底</span></span>
-        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="specGpu">核显 / 独显都能用</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3"/><rect x="7" y="7" width="10" height="10" rx="1.4"/></svg><span data-i18n="specMemIdle">空闲内存 4,236 KB</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span data-i18n="specMemFree">自动释放闲置内存</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span data-i18n="specBg">后台占用小</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg><span data-i18n="specPresets">最高 8K / 360 FPS 预设</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z"/></svg><span data-i18n="specCodec">H.264 / HEVC 硬编优先</span></span>
+        <span class="spec-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m8 9-4 3 4 3m8-6 4 3-4 3m-2.5-9-3 12"/></svg><span data-i18n="specArch">Rust 原生架构</span></span>
       </div>
     </section>
 
@@ -421,7 +411,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
           <h2 data-i18n="cmpTitle">放在一起看</h2>
         </header>
 
-        <div class="table-wrap" tabindex="0" aria-label="录屏工具对比，可左右滑动">
+        <div class="table-wrap" aria-label="录屏工具对比，可左右滑动">
           <table class="cmp-table" id="cmp-table"></table>
         </div>
       </div>
@@ -806,6 +796,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
         <summary data-i18n="sourcesTitle">数据来源与校对</summary>
         <div class="source-notes-body">
           <p class="source-condition" data-i18n="fnDash"></p>
+          <p class="source-condition" data-i18n="fnMemory"></p>
           <p class="source-date" data-i18n="fnDate"></p>
           <div class="cmp-source-list" id="cmp-source-list"></div>
         </div>
@@ -818,7 +809,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       <p data-i18n="rustDesc">用 Rust 编写，直接调用 Windows 原生接口，不需要安装器和额外运行库。</p>
       <ul class="info-points">
         <li data-i18n="rustPoint1">Apache-2.0 开源</li>
-        <li data-i18n="rustPoint2">停录后释放编码器并回收内存</li>
+        <li data-i18n="rustPoint2">停录后释放编码器与纹理池</li>
       </ul>
       <div class="dl-dialog-actions">
         <button type="submit" class="btn" value="cancel" data-i18n="closeLabel">关闭</button>
@@ -841,7 +832,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       </div>
     </form>
   </dialog>
-  <script src="text-en.js?v=0.5.12.1"></script>
-  <script src="app.js?v=0.5.12.1" defer></script>
+  <script src="text-en.js?v=0.5.12.2"></script>
+  <script src="app.js?v=0.5.12.2" defer></script>
 </body>
 </html>

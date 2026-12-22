@@ -38,6 +38,9 @@ const MEM_DETAIL = {
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
 
+  // 鼠标点顶部导航不要留下焦点框；键盘 Tab 仍保留可见焦点。
+  $$(".nav-links a").forEach((a) => a.addEventListener("mousedown", (e) => e.preventDefault()));
+
   // ---------- 提示音：与 crates/platform-windows/src/sound.rs 同一张合成矩阵 ----------
   // 分音表：(频率倍数, 音量, 衰减倍率)
   const PARTIALS = {
@@ -207,7 +210,6 @@ const MEM_DETAIL = {
   const win = $("#demo-window");
   const recBtn = $("#demo-rec-btn");
   const pauseBtn = $("#demo-pause-btn");
-  const sceneBtn = $("#demo-scene-btn");
   const winTitle = $("#demo-win-title");
   const tallyLabel = $("#tally-label");
   const tallyTime = $("#tally-time");
@@ -309,7 +311,7 @@ const MEM_DETAIL = {
   }
   setInterval(() => {
     if (demoState === "recording") demoSecs += 1;
-    paintHero();
+    showHeroScene(sceneIdx + 1);
   }, 1000);
   if (recBtn) recBtn.addEventListener("click", () => {
     const starting = demoState === "idle";
@@ -330,7 +332,6 @@ const MEM_DETAIL = {
     paintHero();
     if (cue) playCue(cue);
   });
-  if (sceneBtn) sceneBtn.addEventListener("click", () => showHeroScene(sceneIdx + 1));
   showHeroScene(0);
 
   // ---------- 快速入门：三步引导 ----------
@@ -475,22 +476,22 @@ const MEM_DETAIL = {
   const FEATURES = {
     frame: {
       title: "四边红框，<br>开录一眼就知道",
-      desc: "录制时屏幕四边亮起红框，右上角显示计时，暂停变成琥珀色，结束时向中间收拢。红框和时间码默认只给你看，不写进成片。",
+      desc: "录制时屏幕四边亮起红框，右上角显示计时，暂停变成琥珀色，结束时向中间收拢。红框和计时只用于提示，不写进成片。",
       actions: [],
     },
     quality: {
-      title: "默认组合已经够用，<br>想改也能细调",
-      desc: "默认 H.264、智能画质。也能换 HEVC、720p 到 8K 预设、30 到 360 FPS 或固定码率；上限跟显示器刷新率和编码器能力走。",
+      title: "画质和编码，<br>选项都摆在明面上",
+      desc: "H.264 / HEVC，720p 到 8K 预设，30 到 360 FPS，智能画质或固定码率；上限跟显示器刷新率和编码器能力走。",
       actions: [],
     },
     memory: {
-      title: "私有内存为主口径，<br>停录后未全部归还",
-      desc: "主口径取私有内存（PrivateUsage）；工作集只作参考。停录后修剪工作集会让工作集短暂更低，这不代表私有内存已经释放。",
+      title: "内存占用小，<br>停录后会回落",
+      desc: "未启动时约 4.34 MB（4,236 KB），1080p60 录制最高约 81.52 MB，停录后降到约 10 MB；空闲内存会自动优化释放。",
       actions: [],
     },
     size: {
-      title: "体积小，<br>启动快",
-      desc: "用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。",
+      title: "Rust 架构，<br>直接调用 Windows 原生接口",
+      desc: "用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不需要额外运行库。",
       actions: [{ label: "看看怎么做到的", act: "rustInfo" }],
     },
     ui: {
@@ -521,14 +522,7 @@ const MEM_DETAIL = {
         <span class="f-opts">
           <button type="button" class="opt-chip is-on" data-opt="border">红框</button>
           <button type="button" class="opt-chip is-on" data-opt="bar">时间码</button>
-          <button type="button" class="opt-chip" data-opt="burn">录入成片</button>
         </span>
-      </div>
-      <div class="f-sound-row">
-        <div class="style-picker is-up" data-style-picker>
-          <button type="button" class="style-picker-btn" aria-haspopup="listbox" aria-expanded="false"><span class="style-picker-value">柔和</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-          <div class="style-picker-menu" role="listbox" hidden></div>
-        </div>
       </div>`,
 
     quality: `
@@ -547,35 +541,46 @@ const MEM_DETAIL = {
         </div></div>
       </div>
       <div class="q-summary">
-        <span>当前组合</span>
+        <span>当前设置</span>
         <strong id="q-summary-text">原生分辨率 · 60 FPS · H.264 · 智能画质</strong>
       </div>`,
 
     memory: `
       <div class="m-card">
-        <div class="m-head"><span>内存占用</span><em id="m-phase">空闲</em></div>
-        <div class="m-reading"><strong id="m-value"></strong><span>MB</span><small id="m-kind">私有内存 · 空闲启动</small></div>
+        <div class="m-head"><span>内存占用</span><em id="m-phase">未录制</em></div>
+        <div class="m-reading"><strong id="m-value"></strong><span>MB</span></div>
         <div class="m-steps">
-          <div class="m-step is-on" data-step="idle"><span>空闲启动</span><strong data-m-value><i>MB</i></strong></div>
-          <div class="m-step" data-step="rec"><span>录制峰值</span><strong data-m-value><i>MB</i></strong></div>
+          <div class="m-step is-on" data-step="idle"><span>未录制</span><strong data-m-value><i>MB</i></strong></div>
+          <div class="m-step" data-step="rec"><span>录制最高</span><strong data-m-value><i>MB</i></strong></div>
           <div class="m-step" data-step="stop"><span>停录后</span><strong data-m-value><i>MB</i></strong></div>
         </div>
-        <p class="m-detail" id="m-detail"></p>
         <div class="m-controls">
           <button type="button" class="tool-pill is-primary" id="m-toggle" aria-pressed="false">开始演示</button>
+          <span class="m-note">1080p60 H.264 实测</span>
         </div>
       </div>`,
 
     ui: `
       <div class="k-card">
-        <div class="k-line"><span>开始 / 结束</span><div class="k-keys" id="k-start"><kbd>F9</kbd></div></div>
-        <div class="k-line"><span>暂停 / 继续</span><div class="k-keys"><kbd>Shift</kbd><i>+</i><kbd>F9</kbd></div></div>
-        <div class="k-row"><span>停止键</span><div class="seg" data-seg="hold">
-          <button type="button" class="on" data-v="0">按一下</button><button type="button" data-v="500">0.5 秒</button><button type="button" data-v="1000">1 秒</button><button type="button" data-v="1500">1.5 秒</button>
-        </div></div>
+        <div class="k-top">
+          <div class="k-line">
+            <div class="k-label"><span>开始 / 结束</span><small>按一下开始或结束</small></div>
+            <div class="k-keys" id="k-start"><kbd>F9</kbd></div>
+          </div>
+          <div class="k-line">
+            <div class="k-label"><span>暂停 / 继续</span><small>录制中随时暂停</small></div>
+            <div class="k-keys" id="k-pause"><kbd>Shift</kbd><i>+</i><kbd>F9</kbd></div>
+          </div>
+        </div>
+        <div class="k-block">
+          <div class="k-block-head"><span>停止键防误触</span><small>避免游戏中误触结束录制</small></div>
+          <div class="seg k-seg" data-seg="hold">
+            <button type="button" class="on" data-v="0">按一下</button><button type="button" data-v="500">0.5 秒</button><button type="button" data-v="1000">1 秒</button><button type="button" data-v="1500">1.5 秒</button>
+          </div>
+        </div>
         <div class="k-test">
-          <button type="button" class="hold-btn" id="hold-btn"><i id="hold-fill"></i><span id="hold-label">按住试一下</span></button>
-          <p id="hold-note"></p>
+          <button type="button" class="hold-btn" id="hold-btn"><i id="hold-fill"></i><span class="hold-dot" aria-hidden="true"></span><span id="hold-label">按住试一下</span></button>
+          <p id="hold-note">选好时长后按住下方按钮试一下。</p>
         </div>
       </div>`,
 
@@ -583,37 +588,36 @@ const MEM_DETAIL = {
       <div class="s-card">
         <div class="s-file">
           <span class="s-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 15l-2 2 2 2M15 15l2 2-2 2M13 13l-2 6"/></svg></span>
-          <div class="s-meta"><strong>RECFrame.exe</strong><span>Windows 10 / 11 x64</span></div>
-          <em>431 KB</em>
+          <div class="s-meta"><strong>Rust 架构</strong><span>RECFrame.exe · Windows 10 / 11 x64 · 单文件 431 KB</span></div>
         </div>
         <div class="s-facts">
           <div><span>开发语言</span><b>Rust</b></div>
           <div><span>界面与采集</span><b>Windows 原生接口</b></div>
           <div><span>安装与运行库</span><b>不需要</b></div>
         </div>
-        <div class="s-foot">Rust 编写 · 原生 Windows 接口 · Apache-2.0</div>
+        <div class="s-foot">无浏览器内核 · 无额外运行库 · Apache-2.0</div>
       </div>`,
   };
 
   const FEATURES_EN = {
     frame: {
       title: "A red frame tells you<br>it is recording",
-      desc: "When recording starts, the screen edges turn red and a timer sits top-right. Pause turns amber; ending collapses the frame inward. The frame and timer stay out of the final video by default.",
+      desc: "When recording starts, the screen edges turn red and a timer sits top-right. Pause turns amber; ending collapses the frame inward. The frame and timer are display-only and stay out of the video.",
       actions: [],
     },
     quality: {
-      title: "Sensible defaults,<br>still yours to tune",
-      desc: "H.264 and smart quality by default. Switch to HEVC, 720p to 8K presets, 30 to 360 FPS, or a fixed bitrate; the limit follows your display and encoder.",
+      title: "Quality and codecs,<br>all in plain sight",
+      desc: "H.264 / HEVC, 720p to 8K presets, 30 to 360 FPS, smart quality or fixed bitrate; limits follow your display refresh rate and encoder.",
       actions: [],
     },
     memory: {
-      title: "Private memory is the primary metric;<br>private memory is still returning",
-      desc: "PrivateUsage is the primary memory metric; working set is reference only. After stop, trimming the working set can briefly lower it; that does not mean private memory has been released.",
+      title: "Low memory use,<br>drops after recording stops",
+      desc: "About 4.34 MB (4,236 KB) when idle, up to about 81.52 MB while recording 1080p60, and about 10 MB after stopping; idle memory is released automatically.",
       actions: [],
     },
     size: {
-      title: "Small footprint,<br>fast start",
-      desc: "Written in Rust and calls native Windows APIs directly, with no embedded browser or runtime.",
+      title: "Rust architecture,<br>native Windows APIs",
+      desc: "Written in Rust and calls native Windows APIs directly, with no embedded browser and no extra runtime.",
       actions: [{ label: "See how it is built", act: "rustInfo" }],
     },
     ui: {
@@ -625,21 +629,25 @@ const MEM_DETAIL = {
 
   // 英文模式下，演示控件里写死的中文短语按文本节点替换成英文。
   const MOCK_EN = {
-    "开始": "Start", "暂停": "Pause", "继续": "Resume", "结束": "Stop", "红框": "Frame", "时间码": "Timer", "录入成片": "Burn in",
+    "开始": "Start", "暂停": "Pause", "继续": "Resume", "结束": "Stop", "红框": "Frame", "时间码": "Timer",
     "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生分辨率": "Native resolution", "跟随屏幕": "Display refresh",
     "720p": "720p", "1080p": "1080p", "1440p": "1440p", "4K": "4K", "8K": "8K", "30": "30", "120": "120", "240": "240", "360": "360",
     "保持当前占用": "Holding current usage", "已暂停": "Paused", "停在托盘，不占着内存": "Parked in the tray",
-    "智能画质": "Smart", "固定码率": "Fixed", "当前组合": "Current setup",
+    "智能画质": "Smart", "固定码率": "Fixed", "当前设置": "Current settings",
     "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
     "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
-    "内存占用": "Memory", "内存状态": "Memory state", "空闲": "Idle", "空闲启动": "Idle", "录制中": "Recording", "停录后": "After stop",
-    "私有内存 · 空闲启动": "Private memory · idle", "录制峰值": "Peak",
-    "私有内存 · 录制峰值": "Private memory · peak", "私有内存 · 停录后": "Private memory · after stop",
+    "内存占用": "Memory usage", "未录制": "Not recording", "录制中": "Recording", "停录后": "After stop", "录制最高": "Peak",
+    "1080p60 H.264 实测": "Measured at 1080p60 H.264",
     "开始演示": "Start demo", "结束演示": "Stop demo",
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
     "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
-    "Rust 编写 · 原生 Windows 接口 · Apache-2.0": "Written in Rust · Native Windows APIs · Apache-2.0",
-    "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume", "停止键": "Stop key",
+    "Rust 架构": "Rust architecture",
+    "RECFrame.exe · Windows 10 / 11 x64 · 单文件 431 KB": "RECFrame.exe · Windows 10 / 11 x64 · single file, 431 KB",
+    "无浏览器内核 · 无额外运行库 · Apache-2.0": "No browser engine · no extra runtime · Apache-2.0",
+    "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume",
+    "按一下开始或结束": "Press once to start or stop", "录制中随时暂停": "Pause or resume anytime",
+    "停止键防误触": "Hold-to-stop guard", "避免游戏中误触结束录制": "Avoid accidental stops while gaming",
+    "选好时长后按住下方按钮试一下。": "Pick a duration, then hold the button below.",
     "按一下": "Tap", "0.5 秒": "0.5s", "1 秒": "1s", "1.5 秒": "1.5s", "按住试一下": "Hold to test",
     "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
     "进度走满，触发停止并播放结束提示音。再按一次可以重试。": "Threshold reached, stop fires and plays the stop cue. Press again to retry.",
@@ -664,18 +672,19 @@ const MEM_DETAIL = {
     zh: {
       brandSub: "录屏软件",
       heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">轻·快·好·省</span>',
-      heroLead: "简单的录屏软件，打开就能录，录完直接保存。",
+      heroLead: "简单的录屏软件",
       downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoResume: "继续", demoScene: "换个画面",
       styleLabel: "提示音风格",
       featTitle: "功能演示",
-      tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabSize: "小体积与 Rust", tabKeys: "热键与防误触",
+      tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabSize: "Rust 架构", tabKeys: "热键与防误触",
       cmpTitle: "放在一起看",
       fnDate: "数据核对日期 2026-12-22。",
       fnDash: "“—”表示未查到公开数据。",
+      fnMemory: "运行内存：RECFrame 与 WCap 为 2026-12-22 同一台 Windows 11 x64 机器、1080p60 H.264、Get-Process 私有内存（PrivateUsage）实测；Windows、OBS、NVIDIA 为第三方公开测试或后台读数（OBS 为 2 路 1080p60 采集、任务管理器显示值），口径不同，仅作参考。NVIDIA 未公开录制峰值。",
       visitPv: "访问量",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
-      specSingleFile: "按热键开始 / 结束", specMemoryRelease: "录完释放编码器与纹理池", specPresets: "预设支持 8K / 360 FPS",
-      specRedFrame: "四边红框，不进成片", specCodec: "硬编优先，软编兜底", specGpu: "核显 / 独显都能用",
+      specMemIdle: "空闲内存 4,236 KB", specMemFree: "自动释放闲置内存", specBg: "后台占用小",
+      specPresets: "最高 8K / 360 FPS 预设", specCodec: "H.264 / HEVC 硬编优先", specArch: "Rust 原生架构",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
       statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Abacus 计数器。",
       sourcesTitle: "数据来源与校对",
@@ -703,18 +712,19 @@ const MEM_DETAIL = {
     en: {
       brandSub: "Screen recorder",
       heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">Light · Fast</span><br><span class="h1-soft">Good · Lean</span>',
-      heroLead: "A simple recorder: open it, record, and save the video.",
+      heroLead: "A simple screen recorder.",
       downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoResume: "Resume", demoScene: "Switch scene",
       styleLabel: "Cue style",
       featTitle: "Live demo",
-      tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabSize: "Size & Rust", tabKeys: "Hotkeys",
+      tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabSize: "Rust architecture", tabKeys: "Hotkeys",
       cmpTitle: "Side by side",
       fnDate: "Data checked 2026-12-22.",
       fnDash: "“—” means no public data was found.",
+      fnMemory: "Runtime memory: RECFrame and WCap were measured locally on the same Windows 11 x64 machine on 2026-12-22 at 1080p60 H.264 using Get-Process private memory (PrivateUsage). Windows, OBS and NVIDIA numbers come from third-party tests or background readings (OBS is 2x 1080p60 capture sources, Task Manager value); definitions differ, compare with care. NVIDIA does not publish a recording peak.",
       visitPv: "Views",
       macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
-      specSingleFile: "Hotkey start / stop", specMemoryRelease: "Encoder and texture pool released after stop", specPresets: "Presets up to 8K / 360 FPS",
-      specRedFrame: "Four-edge frame, out of the final video", specCodec: "Hardware encoder first, software fallback", specGpu: "Works with integrated or discrete GPU",
+      specMemIdle: "4,236 KB idle memory", specMemFree: "Releases idle memory automatically", specBg: "Small background footprint",
+      specPresets: "Up to 8K / 360 FPS presets", specCodec: "H.264 / HEVC, hardware first", specArch: "Native Rust architecture",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
       statsSrc: "Downloads come from the public GitHub Releases API; page views are counted by Abacus.",
       sourcesTitle: "Data sources and proofreading",
@@ -831,12 +841,10 @@ const MEM_DETAIL = {
         paint();
       });
       const updateOpts = () => {
-        const burn = $('[data-opt="burn"]', stage).classList.contains("is-on");
         const hasBorder = $('[data-opt="border"]', stage).classList.contains("is-on");
         const hasBar = $('[data-opt="bar"]', stage).classList.contains("is-on");
         screen.classList.toggle("no-border", !hasBorder);
         screen.classList.toggle("no-bar", !hasBar);
-        screen.classList.toggle("is-burn", burn);
       };
       $$(".opt-chip", stage).forEach((chip) => chip.addEventListener("click", () => {
         chip.classList.toggle("is-on");
@@ -869,38 +877,19 @@ const MEM_DETAIL = {
     if (tab === "memory") {
       const phaseEl = $("#m-phase", stage);
       const valueEl = $("#m-value", stage);
-      const kindEl = $("#m-kind", stage);
-      const detailEl = $("#m-detail", stage);
       const toggleBtn = $("#m-toggle", stage);
       const steps = $$(".m-step", stage);
       let state = "idle";
       const COPY = {
-        idle: {
-          phase: ["空闲", "Idle"], value: MEMORY.idle.private,
-          kind: ["私有内存 · 空闲启动", "Private memory · idle"],
-          detail: [MEM_DETAIL.idle.zh, MEM_DETAIL.idle.en],
-          step: "idle",
-        },
-        recording: {
-          phase: ["录制中", "Recording"], value: MEMORY.peak.private,
-          kind: ["私有内存 · 录制峰值", "Private memory · peak"],
-          detail: [MEM_DETAIL.peak.zh, MEM_DETAIL.peak.en],
-          step: "rec",
-        },
-        stopped: {
-          phase: ["停录后", "After stop"], value: MEMORY.stopped.private,
-          kind: ["私有内存 · 停录后", "Private memory · after stop"],
-          detail: [MEM_DETAIL.stopped.zh, MEM_DETAIL.stopped.en],
-          step: "stop",
-        },
+        idle: { phase: ["未录制", "Not recording"], value: MEMORY.idle.private, step: "idle" },
+        recording: { phase: ["录制中", "Recording"], value: MEMORY.peak.private, step: "rec" },
+        stopped: { phase: ["停录后", "After stop"], value: MEMORY.stopped.private, step: "stop" },
       };
       const paint = () => {
         const c = COPY[state];
         const live = state === "recording";
         phaseEl.textContent = L(c.phase[0], c.phase[1]);
         valueEl.textContent = c.value;
-        kindEl.textContent = L(c.kind[0], c.kind[1]);
-        detailEl.textContent = L(c.detail[0], c.detail[1]);
         const memByStep = { idle: MEMORY.idle, rec: MEMORY.peak, stop: MEMORY.stopped };
         steps.forEach((el) => {
           const m = memByStep[el.dataset.step];
@@ -926,9 +915,9 @@ const MEM_DETAIL = {
       const pauseCombos = [["Shift", "F9"], ["Shift", "PrtSc"], ["Ctrl", "F9"], ["Alt", "P"]];
       let comboTab = 0;
       const startKeys = $("#k-start", stage);
+      const pauseKeys = $("#k-pause", stage);
       const paintCombo = () => {
         startKeys.innerHTML = combos[comboTab].map((k) => `<kbd>${k}</kbd>`).join('<i>+</i>');
-        const pauseKeys = $(".k-keys", $(".k-line:nth-child(2)", stage));
         pauseKeys.innerHTML = pauseCombos[comboTab].map((k) => `<kbd>${k}</kbd>`).join('<i>+</i>');
       };
       mockHooks.hotkeyCycle = () => { comboTab = (comboTab + 1) % combos.length; paintCombo(); };
@@ -1046,26 +1035,26 @@ const MEM_DETAIL = {
   };
   const CMP_ROWS = [
     {
-      dim: "安装包体积",
+      dim: "软件大小",
       cells: {
         rec: { note: "约 431 KB", noteEn: "About 431 KB" },
         wing: { note: "系统自带", noteEn: "Built into Windows" },
-        wcap: { note: "约 65 KB", noteEn: "About 65 KB" },
+        wcap: { note: "约 66 KB", noteEn: "About 66 KB" },
         obs: { note: "约 185 MB", noteEn: "About 185 MB" },
-        nvidia: { note: "—", noteEn: "—" },
+        nvidia: { note: "约 175 MB", noteEn: "About 175 MB" },
       },
     },
     {
       dim: "运行内存",
       cells: {
         rec: {
-          note: `空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB`,
-          noteEn: `Idle ${MEMORY.idle.private} / peak ${MEMORY.peak.private} / after stop ${MEMORY.stopped.private} MB`,
+          note: `空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} MB`,
+          noteEn: `Idle ${MEMORY.idle.private} / peak ${MEMORY.peak.private} MB`,
         },
-        wing: { note: "—", noteEn: "—" },
-        wcap: { note: "—", noteEn: "—" },
-        obs: { note: "—", noteEn: "—" },
-        nvidia: { note: "—", noteEn: "—" },
+        wing: { note: '空闲约 30–80 / <span class="nw">峰值 200–600 MB</span>', noteEn: 'Idle ~30–80 / <span class="nw">peak 200–600 MB</span>' },
+        wcap: { note: '空闲约 3.7 / <span class="nw">峰值约 162 MB</span>', noteEn: 'Idle ~3.7 / <span class="nw">peak ~162 MB</span>' },
+        obs: { note: '空闲约 49 / <span class="nw">峰值约 291 MB</span>', noteEn: 'Idle ~49 / <span class="nw">peak ~291 MB</span>' },
+        nvidia: { note: '<span class="nw">后台约 210 MB</span> / 峰值未公开', noteEn: '<span class="nw">Background ~210 MB</span> / peak not published' },
       },
     },
     {
@@ -1091,17 +1080,17 @@ const MEM_DETAIL = {
     {
       dim: "画质细节",
       cells: {
-        rec: { note: "H.264 / HEVC · 最高 8K 预设", noteEn: "H.264 / HEVC · up to 8K preset" },
-        wing: { note: "MP4", noteEn: "MP4" },
-        wcap: { note: "H.264 / HEVC / AV1", noteEn: "H.264 / HEVC / AV1" },
+        rec: { note: "H.264 / HEVC · 720p–8K · 30–360 FPS", noteEn: "H.264 / HEVC · 720p–8K · 30–360 FPS" },
+        wing: { note: "H.264 MP4 · 最高 1080p60", noteEn: "H.264 MP4 · up to 1080p60" },
+        wcap: { note: "H.264 / HEVC / AV1 · 可限分辨率 / 帧率", noteEn: "H.264 / HEVC / AV1 · resolution / FPS caps" },
         obs: { note: "x264 / Quick Sync / NVENC / AMD", noteEn: "x264 / Quick Sync / NVENC / AMD" },
-        nvidia: { note: "最高 8K HDR30 / 4K HDR120", noteEn: "Up to 8K HDR30 / 4K HDR120" },
+        nvidia: { note: "H.264 / HEVC / AV1 · 最高 8K", noteEn: "H.264 / HEVC / AV1 · up to 8K" },
       },
     },
     {
       dim: "保存后",
       cells: {
-        rec: { note: "MP4 · 可复制视频文件", noteEn: "MP4 · copies the video file" },
+        rec: { note: "可选输出目录<br>复制视频文件", noteEn: "Configurable output folder<br>copies video file" },
         wing: { note: "存到 视频\\Captures", noteEn: "Saves to Videos\\Captures" },
         wcap: { note: "可选输出目录", noteEn: "Configurable output folder" },
         obs: { note: "路径与文件名可配", noteEn: "Configurable path and file name" },
@@ -1129,6 +1118,8 @@ const MEM_DETAIL = {
       { labelZh: "Microsoft Support：Xbox Game Bar 录制", labelEn: "Microsoft Support: Xbox Game Bar recording", url: "https://support.microsoft.com/zh-CN/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar" },
       { labelZh: "Microsoft Store：Xbox Game Bar 为 Windows 系统组件", labelEn: "Microsoft Store: Xbox Game Bar is a Windows system component", url: "https://apps.microsoft.com/detail/9nzkpstsnw4p?hl=zh-CN&gl=SI" },
       { labelZh: "Microsoft Services Agreement：随 Windows 附带软件的许可条款", labelEn: "Microsoft Services Agreement: license terms for software included with Windows", url: "https://www.microsoft.com/en-us/servicesagreement/upcoming" },
+      { labelZh: "IQON：Game Bar 与 Game DVR 内存占用（30–80 MB / 200–600 MB）", labelEn: "IQON: Game Bar and Game DVR memory use (30–80 MB / 200–600 MB)", url: "https://iqondigital.com/learn/pc-optimization/game-bar-dvr" },
+      { labelZh: "techshali：Game Bar / OBS 录制内存对比（第三方测试）", labelEn: "techshali: Game Bar / OBS recording memory comparison (third-party test)", url: "https://techshali.com/best-screen-recording-software/" },
     ],
     wcap: [
       { labelZh: "wcap-x64.exe", labelEn: "wcap-x64.exe", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe" },
@@ -1147,12 +1138,16 @@ const MEM_DETAIL = {
       { labelZh: "OBS Studio Overview（录制路径、文件名格式、编码器）", labelEn: "OBS Studio Overview (recording path, file-name format, encoder)", url: "https://obsproject.com/wiki/OBS-Studio-Overview" },
       { labelZh: "OBS 开发指南（C/C++ 与 GPLv2）", labelEn: "OBS development guide (C/C++ and GPLv2)", url: "https://obsproject.com/wiki/Getting-Started-With-OBS-Studio-Development" },
       { labelZh: "OBS 官方论坛（托盘红点与计时为论坛二级说明）", labelEn: "OBS official forum (tray dot and timer are secondary forum notes)", url: "https://obsproject.com/forum/threads/111369/" },
+      { labelZh: "OBS 官方论坛：32.0.4 内存读数（空场景 48.9 MB、2 路 1080p60 源 290.7 MB）", labelEn: "OBS forum: 32.0.4 memory readings (empty scene 48.9 MB, two 1080p60 sources 290.7 MB)", url: "https://obsproject.com/forum/threads/obs-is-taking-up-most-of-my-computer-memory-lagging-on-startup-and-while-streaming.193077/" },
     ],
     nvidia: [
       { labelZh: "NVIDIA ShadowPlay 官方页（8K HDR30 / 4K HDR120、AV1）", labelEn: "NVIDIA ShadowPlay official page (8K HDR30 / 4K HDR120, AV1)", url: "https://www.nvidia.com/en-us/geforce/geforce-experience/shadowplay/" },
       { labelZh: "NVIDIA FAQ（600 MB 磁盘、2 GB 系统内存、驱动要求）", labelEn: "NVIDIA FAQ (600 MB disk, 2 GB system memory, driver requirement)", url: "https://www.nvidia.com/en-us/geforce/geforce-experience/faq/" },
       { labelZh: "NVIDIA App Release Highlights（240 FPS、保存目录可配置、Gallery）", labelEn: "NVIDIA App Release Highlights (240 FPS, configurable save folder, Gallery)", url: "https://www.nvidia.com/en-me/software/nvidia-app/release-highlights/" },
       { labelZh: "NVIDIA App 功能页（Alt+Z / Alt+F9、保存位置与 Gallery）", labelEn: "NVIDIA App features page (Alt+Z / Alt+F9, save location and Gallery)", url: "https://www.nvidia.cn/geforce/news/gfecnt/202411/nvidia-app-download-and-features/" },
+      { labelZh: "TechSpot：NVIDIA App 11.0.9 安装包 176 MB", labelEn: "TechSpot: NVIDIA App 11.0.9 installer 176 MB", url: "https://www.techspot.com/downloads/7608-nvidia-app.html" },
+      { labelZh: "Techdows：NVIDIA App 11.0.9.251 安装包 174.8 MB", labelEn: "Techdows: NVIDIA App 11.0.9.251 installer 174.8 MB", url: "https://techdows.com/download-nvidia-app-for-pc-windows-11-10-mac.html" },
+      { labelZh: "HardForum：NVIDIA App 后台内存实测（5 进程约 150 MB + nvcontainer 60 MB）", labelEn: "HardForum: NVIDIA App background memory (5 processes ~150 MB + nvcontainer 60 MB)", url: "https://hardforum.com/threads/nvidia-app-v1-0-review.2037871/" },
     ],
   };
   const tr = (zh) => (lang === "en" && TEXT_EN[zh]) ? TEXT_EN[zh] : zh;
