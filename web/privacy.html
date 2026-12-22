@@ -25,7 +25,7 @@
 
 <h2>Website</h2>
 <ul>
-<li>The website loads no external fonts or advertising scripts. It loads the Busuanzi visit-counter script (<code>busuanzi.ibruce.info</code>) to count site visits (UV / PV); that request exposes standard HTTP fields such as IP address and user-agent to Busuanzi's servers. No account or other personal information is collected by the website.</li>
+<li>The website loads no external fonts or advertising scripts. To count page views it requests the Abacus counter service (<code>abacus.jasoncameron.dev</code>); that request exposes standard HTTP fields such as IP address and user-agent to the counter service. The counter does not receive an account or any other personal information from the website.</li>
 <li>The page requests the public GitHub Releases API (<code>api.github.com</code>) to sum the public <code>download_count</code> of <code>.exe</code> and <code>.zip</code> release assets; GitHub receives the visitor's IP address and browser information as part of that request. Downloads are served directly by GitHub Releases.</li>
 <li>Theme and language choices are stored in the browser's <code>localStorage</code> and are not uploaded.</li>
 </ul>

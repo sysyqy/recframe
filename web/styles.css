@@ -3267,8 +3267,6 @@ body{font-variant-numeric:lining-nums tabular-nums}
 }
 
 /* ---------- v0.5.9.6 refinement ---------- */
-#busuanzi_container_site_uv,
-#busuanzi_container_site_pv { display: inline; }
 
 /* 顶部品牌：圆角方形，与安装包、快速入门图标统一，不放大小图标内部 */
 .brand { gap: 10px; font-size: 20px; }
@@ -3333,7 +3331,7 @@ html[lang="en"] .pitch h1 { font-size: clamp(34px, min(4.3vw, 6.9vh), 64px); lin
 .style-picker-opt.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 
 /* 功能演示：标题与正文拉开层级，去掉大片空隙和辅助小字 */
-#features { padding-top: clamp(36px, 3.2vw, 52px); padding-bottom: clamp(60px, 6vw, 92px); }
+#features { padding-top: clamp(60px, 6vw, 92px); padding-bottom: clamp(60px, 6vw, 92px); }
 #features .sec-head { margin-bottom: 28px; }
 #features .sec-head h2 { font-size: clamp(30px, 3vw, 44px); }
 .feature-tabs { margin-bottom: 22px; }
@@ -3533,7 +3531,7 @@ html[lang="en"] .brand-sub { font-size: 12px; padding-left: 8px; }
 /* ---------- Round 2 acceptance fixes ---------- */
 section[id] { scroll-margin-top: 22px; }
 .stat-item[hidden], .stat-sep[hidden], .dl-stat[hidden], .stats-sep[hidden] { display: none; }
-.hero-inner { min-height: clamp(400px, calc(100vh - 230px), 620px); }
+.hero-inner { min-height: clamp(520px, calc(100vh - 128px), 720px); }
 .capture-window.is-idle .tally-pill { visibility: hidden; opacity: 0; transform: translateY(-6px); }
 .sony-edge, .tally-pill { will-change: transform, opacity; }
 .cmp-cell-text { color: var(--text); font-weight: inherit; }
@@ -3563,13 +3561,9 @@ section[id] { scroll-margin-top: 22px; }
 @media (max-width: 860px) {
   #compare .cmp-table { min-width: 720px; }
 }
-@media (min-width: 1080px) and (min-height: 820px) {
-  .hero-inner { min-height: auto; padding-block: 24px; gap: 24px; }
-  .hero-demo { gap: 10px; }
-  .capture-window { aspect-ratio: 16 / 8.8; }
-  .win-chrome { height: 34px; }
-  .win-body { padding: 12px 16px; }
-  .platform-row { margin-top: 16px; gap: 12px; }
+/* 移动端首屏按内容高度排布，不套用桌面最小高度 */
+@media (max-width: 940px) {
+  .hero-inner { min-height: auto; }
 }
 
 
@@ -3582,41 +3576,7 @@ section[id] { scroll-margin-top: 22px; }
 html[lang="en"] .pitch h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.12; }
 
 
-/* Round 2: shave the desktop demo so the spec strip appears inside 900 px height. */
-@media (min-width: 1080px) and (min-height: 820px) {
-  .capture-window { aspect-ratio: 16 / 8.4; }
-  .win-body { padding: 10px 16px; }
-}
-
-/* Round 3: short-viewport hero and anchor spacing. */
-@media (max-height: 820px) {
-  .hero-inner { min-height: auto; padding-block: 12px; gap: 18px; }
-  .release-chip { height: 28px; margin-bottom: 12px; padding: 0 12px; font-size: 12.5px; }
-  .pitch h1 { font-size: clamp(30px, 5.4vh, 48px); line-height: 1.08; }
-  .pitch-lead { margin-top: 12px; line-height: 1.5; font-size: clamp(15px, 1.4vw, 17px); }
-  .pitch-actions { margin-top: 16px; gap: 10px; }
-  .btn { height: 40px; padding: 0 18px; }
-  .platform-row { margin-top: 14px; gap: 12px; font-size: 13px; }
-  .hero-demo { gap: 8px; }
-  .demo-toolbar { gap: 6px; }
-  .tool-pill { height: 32px; padding: 0 12px; font-size: 13px; }
-  .capture-window { aspect-ratio: 16 / 9.4; }
-  .win-chrome { height: 30px; padding: 0 12px; }
-  .win-body { padding: 10px 14px; }
-  .spec-row { min-height: 52px; padding-block: 10px; gap: 10px 18px; }
-  .spec-item { font-size: 13px; gap: 7px; }
-  .spec-item svg { width: 16px; height: 16px; }
-}
-
 section[id] { scroll-margin-top: 22px; }
-
-/* Round 3: short-viewport English hero spacing. */
-@media (max-height: 820px) and (min-width: 980px) {
-  html[lang="en"] .pitch h1 { font-size: clamp(28px, 4.4vh, 38px); line-height: 1.06; }
-  html[lang="en"] .pitch-lead { margin-top: 10px; font-size: 15px; line-height: 1.45; }
-  html[lang="en"] .platform-row { flex-wrap: nowrap; gap: 10px; margin-top: 12px; font-size: 12px; }
-  html[lang="en"] .platform-item { white-space: nowrap; gap: 5px; }
-}
 
 
 /* ---------- 首屏统计归位左栏，演示卡恢复右栏 ---------- */

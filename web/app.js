@@ -675,12 +675,12 @@ const MEM_DETAIL = {
       fnMem: MEMORY.conditionZh,
       fnMethod: "内存口径：表格以私有内存为主；工作集仅作参考。RECFrame 为 2026-12-22 本机 Get-Process 实测，trim_memory=false；WCap 为本机同机 Process API 外部采样（非官方），两次测试本机产物均为 0 B、设置界面未能打开，成功录制稳态未验证，仅供参考。官方未公布运行内存时写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制私有内存、工作集或安装包体积。",
       fnSizeMethod: "安装包字节数于 2026-12-22 复核：GitHub Releases 使用 release 资产元数据；WCap 使用 wiki 托管 exe 的 HTTP HEAD Content-Length；未公布字节数时不填第三方估算。",
-      visitUv: "访客", visitPv: "访问",
+      visitPv: "访问量",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
       specSingleFile: "单文件，解压即用", specMemoryRelease: "录完释放编码器与纹理池", specPresets: "预设支持 8K / 360 FPS",
       specRedFrame: "四边红框，不进成片", specCodec: "硬编优先，软编兜底", specGpu: "核显 / 独显都能用",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
-      statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Busuanzi 统计。",
+      statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Abacus 计数器。",
       sourcesTitle: "数据来源与校对",
       dlBtn: "下载", dlExe: "下载 RECFrame.exe", sizeNote: '整个软件只有一个 RECFrame.exe，约 429 KB（439,296 字节，v0.5.11 发布资产）',
       thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
@@ -717,12 +717,12 @@ const MEM_DETAIL = {
       fnMem: MEMORY.conditionEn,
       fnMethod: "Memory method: the table uses private memory as the primary metric; working set is reference only. RECFrame was measured locally on 2026-12-22 with Get-Process and trim_memory=false; WCap is local same-machine Process API sampling (unofficial). In both WCap runs the local artifact was 0 B and the Settings UI could not be opened, so steady-state memory after successful recording was not verified; it is reference only. When runtime memory is not published, it says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording private memory, working set, or installer size.",
       fnSizeMethod: "Installer bytes were checked on 2026-12-22: GitHub Releases use release-asset metadata; WCap uses HTTP HEAD Content-Length for the wiki-hosted exe; third-party estimates are not used when bytes are unpublished.",
-      visitUv: "Visitors", visitPv: "Views",
+      visitPv: "Views",
       macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
       specSingleFile: "Single file, run after extraction", specMemoryRelease: "Encoder and texture pool released after stop", specPresets: "Presets up to 8K / 360 FPS",
       specRedFrame: "Four-edge frame, out of the final video", specCodec: "Hardware encoder first, software fallback", specGpu: "Works with integrated or discrete GPU",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
-      statsSrc: "Downloads come from the public GitHub Releases API; visits are counted by Busuanzi.",
+      statsSrc: "Downloads come from the public GitHub Releases API; page views are counted by Abacus.",
       sourcesTitle: "Data sources and proofreading",
       dlBtn: "Download", dlExe: "Download RECFrame.exe", sizeNote: 'The whole app is one RECFrame.exe, about 429 KB (439,296 bytes, v0.5.11 release asset)',
       thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
@@ -1269,88 +1269,71 @@ const MEM_DETAIL = {
     $$(".release-chip .num").forEach((el) => { el.textContent = "v" + APP_VERSION; });
   }
 
-  // ---------- 下载数与访问数：始终保留统计槽位；GitHub 用 10 分钟缓存，Busuanzi 失败用上次成功值或 “—” ----------
-  const siteStats = { dl: "", uv: "", pv: "" };
-  const BUSUANZI_KEY = "recframe-busuanzi-counts";
+  // ---------- 下载数与访问量：始终保留统计槽位；GitHub 用 10 分钟缓存；访问量由 Abacus 计数器累加，失败用上次成功值或 “—” ----------
+  const siteStats = { dl: "", pv: "" };
+  const VISIT_KEY = "recframe-visit-count";
+  const VISIT_API = "https://abacus.jasoncameron.dev/hit/recframe-site/site_pv";
 
   function setStatText(id, value) {
     const el = $(id);
     if (el) el.textContent = value || "—";
   }
 
-  function readBusuanziCache() {
+  function readVisitCache() {
     try {
-      const raw = localStorage.getItem(BUSUANZI_KEY);
-      if (!raw) return null;
-      const j = JSON.parse(raw);
-      const uv = /^\d+$/.test(String(j.uv || "")) ? String(j.uv) : "";
-      const pv = /^\d+$/.test(String(j.pv || "")) ? String(j.pv) : "";
-      return (uv || pv) ? { uv, pv } : null;
+      const raw = localStorage.getItem(VISIT_KEY);
+      const digits = String(raw || "").replace(/,/g, "");
+      if (!/^\d+$/.test(digits)) return null;
+      const n = Number(digits);
+      return n > 0 ? n.toLocaleString() : null;
     } catch (e) { return null; }
   }
 
-  function writeBusuanziCache() {
-    if (!siteStats.uv && !siteStats.pv) return;
+  function writeVisitCache() {
+    if (!siteStats.pv) return;
     try {
-      localStorage.setItem(BUSUANZI_KEY, JSON.stringify({
-        uv: siteStats.uv || "", pv: siteStats.pv || "", ts: Date.now(),
-      }));
+      localStorage.setItem(VISIT_KEY, String(siteStats.pv).replace(/,/g, ""));
     } catch (e) {}
   }
 
   function refreshSiteStats() {
-    // 三个槽位始终显示；外部统计不可用时保留上次值或显示 “—”，不再整项消失。
+    // 两个槽位始终显示；外部统计不可用时保留上次值或显示 “—”，不再整项消失。
     const pairs = [
       ["stat-download", "download-stat-dl"],
-      ["stat-uv", "download-stat-uv"],
       ["stat-pv", "download-stat-pv"],
     ];
     pairs.forEach(([heroId, dlId]) => {
       [heroId, dlId].forEach((id) => { const el = $("#" + id); if (el) el.hidden = false; });
     });
-    ["stat-sep-1", "download-sep-1", "stat-sep-2", "download-sep-2"].forEach((id) => {
+    ["stat-sep-1", "download-sep-1"].forEach((id) => {
       const el = $("#" + id); if (el) el.hidden = false;
     });
     setStatText("#dl-count", siteStats.dl);
     setStatText("#download-dl-count", siteStats.dl);
-    setStatText("#download-uv", siteStats.uv);
+    setStatText("#pv-count", siteStats.pv);
     setStatText("#download-pv", siteStats.pv);
-    // 首屏两项由 Busuanzi 元素承载；缓存兜底时只在值变化时写入，避免 MutationObserver 自触发循环。
-    const setIfChanged = (el, value) => { if (el && value && el.textContent !== value) el.textContent = value; };
-    setIfChanged($("#busuanzi_value_site_uv"), siteStats.uv);
-    setIfChanged($("#busuanzi_value_site_pv"), siteStats.pv);
   }
 
-  function readBusuanziStats() {
-    const uv = $("#busuanzi_value_site_uv");
-    const pv = $("#busuanzi_value_site_pv");
-    const num = (el) => {
-      if (!el) return "";
-      const n = parseInt((el.textContent || "").replace(/[^0-9]/g, ""), 10);
-      return Number.isFinite(n) && n > 0 ? String(n) : "";
-    };
-    const nextUv = num(uv), nextPv = num(pv);
-    let changed = false;
-    if (nextUv && nextUv !== siteStats.uv) { siteStats.uv = nextUv; changed = true; }
-    if (nextPv && nextPv !== siteStats.pv) { siteStats.pv = nextPv; changed = true; }
-    if (changed) { writeBusuanziCache(); refreshSiteStats(); }
-  }
-
-  function observeBusuanzi() {
-    const cached = readBusuanziCache();
+  function loadVisitCount() {
+    const cached = readVisitCache();
     if (cached) {
-      siteStats.uv = cached.uv;
-      siteStats.pv = cached.pv;
+      siteStats.pv = cached;
     }
     refreshSiteStats();
-    ["#busuanzi_value_site_uv", "#busuanzi_value_site_pv"].forEach((sel) => {
-      const el = $(sel);
-      if (!el) return;
-      const obs = new MutationObserver(() => readBusuanziStats());
-      obs.observe(el, { childList: true, characterData: true, subtree: true });
-    });
-    readBusuanziStats();
+    fetch(VISIT_API, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j) => {
+        const n = Number(j && j.value);
+        if (!Number.isFinite(n) || n <= 0) throw new Error("bad visit response");
+        siteStats.pv = n.toLocaleString();
+        writeVisitCache();
+        refreshSiteStats();
+      })
+      .catch(() => {
+        if (cached) { siteStats.pv = cached; refreshSiteStats(); }
+      });
   }
+
   function loadDownloadCount() {
     const KEY = "recframe-dl-count";
     const TTL = 10 * 60 * 1000;
@@ -1386,7 +1369,7 @@ const MEM_DETAIL = {
         if (cached && cached.value) { siteStats.dl = cached.value; refreshSiteStats(); }
         writeCache(cached && cached.value ? cached.value : null, true);
       });
-    observeBusuanzi();
+    loadVisitCount();
   }
 
   const rustBadge = $("#rust-badge");

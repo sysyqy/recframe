@@ -34,7 +34,7 @@
       document.documentElement.setAttribute("data-theme", t);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=0.5.11.3">
+  <link rel="stylesheet" href="styles.css?v=0.5.11.4">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -152,9 +152,7 @@
           <p class="site-stats" id="site-stats" aria-label="下载与访问统计">
             <span class="stat-item" id="stat-download" hidden><span data-i18n="dlCount">已下载</span> <strong id="dl-count">—</strong><span data-i18n="times">次</span></span>
             <span class="stat-sep" id="stat-sep-1" hidden aria-hidden="true">·</span>
-            <span class="stat-item" id="stat-uv" hidden><span id="busuanzi_container_site_uv"><span data-i18n="visitUv">访客</span> <span id="busuanzi_value_site_uv">—</span></span></span>
-            <span class="stat-sep" id="stat-sep-2" hidden aria-hidden="true">·</span>
-            <span class="stat-item" id="stat-pv" hidden><span data-i18n="visitPv">访问</span> <span id="busuanzi_value_site_pv">—</span></span>
+            <span class="stat-item" id="stat-pv" hidden><span data-i18n="visitPv">访问量</span> <strong id="pv-count">—</strong></span>
           </p>
         </div>
 
@@ -439,11 +437,9 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
             <p class="download-stats" id="download-stats" aria-label="下载与访问统计">
               <span class="dl-stat" id="download-stat-dl" hidden><span data-i18n="dlCount">已下载</span> <strong id="download-dl-count">—</strong><span data-i18n="times">次</span></span>
               <span class="stats-sep" id="download-sep-1" hidden aria-hidden="true">·</span>
-              <span class="dl-stat" id="download-stat-uv" hidden><span data-i18n="visitUv">访客</span> <span id="download-uv">—</span></span>
-              <span class="stats-sep" id="download-sep-2" hidden aria-hidden="true">·</span>
-              <span class="dl-stat" id="download-stat-pv" hidden><span data-i18n="visitPv">访问</span> <span id="download-pv">—</span></span>
+              <span class="dl-stat" id="download-stat-pv" hidden><span data-i18n="visitPv">访问量</span> <strong id="download-pv">—</strong></span>
             </p>
-            <p class="stats-src" data-i18n="statsSrc">下载次数来自 GitHub Releases 累计 download_count；访问量来自不蒜子。</p>
+            <p class="stats-src" data-i18n="statsSrc">下载次数来自 GitHub Releases 公开接口；访问量来自 Abacus 计数器。</p>
             <div class="soon-row" aria-label="其他平台">
               <span class="soon-pill" data-i18n="macosSoon">macOS · 开发中</span>
               <span class="soon-pill" data-i18n="linuxSoon">Linux · 开发中</span>
@@ -742,7 +738,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
                 <span>程序会不会偷偷上传我的录像或隐私数据？</span>
                 <svg class="faq-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </summary>
-              <div class="faq-body">不会。录像只写到本机你选的目录，日志也只存在本机。软件唯一联网是启动时和每 6 小时读取 GitHub 的 update.json 检查更新，只有你确认安装才下载新版本并校验 SHA-256。软件里没有统计 SDK，也没有账号。官网页面会加载 Busuanzi 访问统计脚本，并请求 GitHub 公开接口读取下载次数；这部分只在网页运行，不进软件。完整说明见 <a href="./privacy.html">隐私说明</a>；签名政策见 <a href="./code-signing.html">Code signing policy</a>。</div>
+              <div class="faq-body">不会。录像只写到本机你选的目录，日志也只存在本机。软件唯一联网是启动时和每 6 小时读取 GitHub 的 update.json 检查更新，只有你确认安装才下载新版本并校验 SHA-256。软件里没有统计 SDK，也没有账号。官网页面会请求 GitHub 公开接口读取下载次数，并用 Abacus 计数器记录页面访问量；这部分只在网页运行，不进软件。完整说明见 <a href="./privacy.html">隐私说明</a>；签名政策见 <a href="./code-signing.html">Code signing policy</a>。</div>
             </details>
 
             <details class="faq-item">
@@ -838,8 +834,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       </div>
     </form>
   </dialog>
-  <script defer src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
-  <script src="text-en.js?v=0.5.11.3"></script>
-  <script src="app.js?v=0.5.11.3" defer></script>
+  <script src="text-en.js?v=0.5.11.4"></script>
+  <script src="app.js?v=0.5.11.4" defer></script>
 </body>
 </html>
