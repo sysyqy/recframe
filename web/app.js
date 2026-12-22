@@ -310,9 +310,12 @@ const MEM_DETAIL = {
     paintHero();
   }
   setInterval(() => {
-    if (demoState === "recording") demoSecs += 1;
-    showHeroScene(sceneIdx + 1);
+    if (demoState === "recording") {
+      demoSecs += 1;
+      paintHero();
+    }
   }, 1000);
+  setInterval(() => showHeroScene(sceneIdx + 1), 5000);
   if (recBtn) recBtn.addEventListener("click", () => {
     const starting = demoState === "idle";
     demoState = starting ? "recording" : "idle";
@@ -476,7 +479,7 @@ const MEM_DETAIL = {
   const FEATURES = {
     frame: {
       title: "四边红框，<br>开录一眼就知道",
-      desc: "录制时屏幕四边亮起红框，右上角显示计时，暂停变成琥珀色，结束时向中间收拢。红框和计时只用于提示，不写进成片。",
+      desc: "录制时屏幕四边亮起红框，右上角显示计时，暂停变成琥珀色，结束时向中间收拢。红框和计时不计入成片，不写入成片。",
       actions: [],
     },
     quality: {
@@ -486,7 +489,7 @@ const MEM_DETAIL = {
     },
     memory: {
       title: "内存占用小，<br>停录后会回落",
-      desc: "未启动时约 4.34 MB，1080p60 录制最高约 81.52 MB，停录后降到约 10 MB；空闲内存会自动优化释放。",
+      desc: "未启动时约 4.34\u00A0MB，1080p60 录制最高约 81.52\u00A0MB，停录后降到约 10.05\u00A0MB；空闲内存会自动优化释放。",
       actions: [],
     },
     size: {
@@ -588,7 +591,7 @@ const MEM_DETAIL = {
       <div class="s-card">
         <div class="s-file">
           <span class="s-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 15l-2 2 2 2M15 15l2 2-2 2M13 13l-2 6"/></svg></span>
-          <div class="s-meta"><strong>Rust 架构</strong><span>RECFrame.exe · Windows 10 / 11 x64 · 单文件 431 KB</span></div>
+          <div class="s-meta"><strong>Rust 架构</strong><span>RECFrame.exe · Windows 10 / 11 x64 · 433 KB</span></div>
         </div>
         <div class="s-facts">
           <div><span>开发语言</span><b>Rust</b></div>
@@ -602,7 +605,7 @@ const MEM_DETAIL = {
   const FEATURES_EN = {
     frame: {
       title: "A red frame tells you<br>it is recording",
-      desc: "When recording starts, the screen edges turn red and a timer sits top-right. Pause turns amber; ending collapses the frame inward. The frame and timer are display-only and stay out of the video.",
+      desc: "When recording starts, the screen edges turn red and a timer sits top-right. Pause turns amber; ending collapses the frame inward. The frame and timer are not included in or written to the video.",
       actions: [],
     },
     quality: {
@@ -612,7 +615,7 @@ const MEM_DETAIL = {
     },
     memory: {
       title: "Low memory use,<br>drops after recording stops",
-      desc: "About 4.34 MB when idle, up to about 81.52 MB while recording 1080p60, and about 10 MB after stopping; idle memory is released automatically.",
+      desc: "About 4.34\u00A0MB when idle, up to about 81.52\u00A0MB while recording 1080p60, and about 10.05\u00A0MB after stopping; idle memory is released automatically.",
       actions: [],
     },
     size: {
@@ -642,7 +645,7 @@ const MEM_DETAIL = {
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
     "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
     "Rust 架构": "Rust architecture",
-    "RECFrame.exe · Windows 10 / 11 x64 · 单文件 431 KB": "RECFrame.exe · Windows 10 / 11 x64 · single file, 431 KB",
+    "RECFrame.exe · Windows 10 / 11 x64 · 433 KB": "RECFrame.exe · Windows 10 / 11 x64 · 433 KB",
     "无浏览器内核 · 无额外运行库 · Apache-2.0": "No browser engine · no extra runtime · Apache-2.0",
     "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume",
     "按一下开始或结束": "Press once to start or stop", "录制中随时暂停": "Pause or resume anytime",
@@ -683,7 +686,7 @@ const MEM_DETAIL = {
       fnMemory: "运行内存：RECFrame 与 WCap 为 2026-12-22 同一台 Windows 11 x64 机器、1080p60 H.264、Get-Process 私有内存（PrivateUsage）实测；Windows、OBS、NVIDIA 为第三方公开测试或后台读数（OBS 为 2 路 1080p60 采集、任务管理器显示值），口径不同，仅作参考。NVIDIA 未公开录制峰值。",
       visitPv: "访问量",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
-      specMemIdle: "空闲内存 4.34 MB", specMemFree: "自动释放闲置内存", specBg: "后台占用小",
+      specMemIdle: "空闲内存 4.34 MB", specMemFree: "自动释放闲置内存", specSize: "安装包大小 433 KB",
       specPresets: "最高 8K / 360 FPS 预设", specCodec: "H.264 / HEVC 硬编优先", specArch: "Rust 原生架构",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
       statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Abacus 计数器。",
@@ -697,7 +700,7 @@ const MEM_DETAIL = {
       quick3T: "保存并发送", quick3D: '录制结束后保存视频，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。',
       guidePrev: "上一步", guideNext: "下一步",
       guideS1ToastT: "已启动", guideS1ToastD: '按 <kbd>PrtSc</kbd> 开始或结束录制', guideS1Tray: "系统托盘",
-      sceneCode: "代码录屏", gCodeComment: "// 红框和计时只提示，不进成片",
+      sceneCode: "代码录屏", gCodeComment: "// 红框和计时不计入成片，不写入成片",
       guideS3Saved: "视频已保存", guideS3File: "录制结束自动保存", guideS3Copy: "视频文件已复制", guideS3Paste: '聊天窗口 <kbd>Ctrl</kbd> + <kbd>V</kbd> 发送',
       kickFeat: "功能演示", kickCmp: "对比", kickDl: "下载", kickLog: "更新", hLog: "最近更新", kickRoad: "路线图", hRoad: "接下来做什么",
       kickFaq: "问答", hFaq: "你可能想问",
@@ -723,7 +726,7 @@ const MEM_DETAIL = {
       fnMemory: "Runtime memory: RECFrame and WCap were measured locally on the same Windows 11 x64 machine on 2026-12-22 at 1080p60 H.264 using Get-Process private memory (PrivateUsage). Windows, OBS and NVIDIA numbers come from third-party tests or background readings (OBS is 2x 1080p60 capture sources, Task Manager value); definitions differ, compare with care. NVIDIA does not publish a recording peak.",
       visitPv: "Views",
       macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
-      specMemIdle: "4.34 MB idle memory", specMemFree: "Releases idle memory automatically", specBg: "Small background footprint",
+      specMemIdle: "4.34 MB idle memory", specMemFree: "Releases idle memory automatically", specSize: "433 KB package",
       specPresets: "Up to 8K / 360 FPS presets", specCodec: "H.264 / HEVC, hardware first", specArch: "Native Rust architecture",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
       statsSrc: "Downloads come from the public GitHub Releases API; page views are counted by Abacus.",
@@ -737,7 +740,7 @@ const MEM_DETAIL = {
       quick3T: "Save and send", quick3D: 'The video is saved when recording ends and the video file is copied to the clipboard. Press <kbd>Ctrl</kbd> + <kbd>V</kbd> in a chat window to send it.',
       guidePrev: "Previous", guideNext: "Next",
       guideS1ToastT: "Started", guideS1ToastD: 'Press <kbd>PrtSc</kbd> to start or stop', guideS1Tray: "System tray",
-      sceneCode: "Code capture", gCodeComment: "// Frame and timer are display-only",
+      sceneCode: "Code capture", gCodeComment: "// Frame and timer stay out of the video",
       guideS3Saved: "Video saved", guideS3File: "Saved when recording stops", guideS3Copy: "Video file copied", guideS3Paste: '<kbd>Ctrl</kbd> + <kbd>V</kbd> in chat to send',
       kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
       kickFaq: "FAQ", hFaq: "Questions you may have",
@@ -1037,7 +1040,7 @@ const MEM_DETAIL = {
     {
       dim: "软件大小",
       cells: {
-        rec: { note: "约 431 KB", noteEn: "About 431 KB" },
+        rec: { note: "约 433 KB", noteEn: "About 433 KB" },
         wing: { note: "系统自带", noteEn: "Built into Windows" },
         wcap: { note: "约 66 KB", noteEn: "About 66 KB" },
         obs: { note: "约 185 MB", noteEn: "About 185 MB" },
@@ -1070,7 +1073,7 @@ const MEM_DETAIL = {
     {
       dim: "开录提示",
       cells: {
-        rec: { note: "四边红框 + 计时，不写入成片", noteEn: "Four-edge frame + timer, not in the video" },
+        rec: { note: "四边红框 + 计时<br>不计入成片，不写入成片", noteEn: "Four-edge frame + timer<br>not included in or written to the video" },
         wing: { note: "Win + G 控制条", noteEn: "Win + G bar" },
         wcap: { note: "录制指示边框", noteEn: "Recording indicator border" },
         obs: { note: "主界面录制按钮", noteEn: "Record button in the main window" },

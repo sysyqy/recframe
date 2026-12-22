@@ -3779,3 +3779,75 @@ html { scroll-padding-top: calc(var(--header-h, 74px) - 1px); }
 section[id] { scroll-margin-top: 0; }
 .nav-links a:focus:not(:focus-visible) { outline: none; }
 .nav-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+
+/* ============================================================
+   Round 4：规格条桌面单行不折行；对比表列宽稳定，避免单字换行
+   ============================================================ */
+@media (min-width: 1080px) {
+  .spec-row {
+    display: grid;
+    grid-template-columns: repeat(6, max-content);
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px 14px;
+    min-height: 74px;
+    padding-block: 15px;
+  }
+  .spec-item {
+    flex: none;
+    min-width: 0;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    font-size: clamp(13px, 1.02vw, 14.6px);
+    gap: 8px;
+  }
+  .spec-item svg { width: 18px; height: 18px; }
+}
+@media (min-width: 761px) and (max-width: 1079px) {
+  .spec-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    justify-content: stretch;
+    gap: 12px 18px;
+    min-height: 0;
+    padding-block: 14px;
+  }
+  .spec-item {
+    flex: none;
+    min-width: 0;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    font-size: 14px;
+    gap: 8px;
+  }
+  .spec-item svg { width: 18px; height: 18px; }
+}
+#compare .cmp-table tbody td:first-child { width: 108px; }
+#compare .cmp-table th.hl,
+#compare .cmp-table td.hl { width: 224px; min-width: 0; }
+#compare .cmp-table td.hl { line-height: 1.55; }
+@media (min-width: 861px) and (max-width: 1340px) {
+  #compare .cmp-table th,
+  #compare .cmp-table td { padding: 11px 11px; font-size: 12.5px; line-height: 1.5; }
+  #compare .cmp-table thead th { padding: 12px 11px 10px; font-size: 13px; }
+  #compare .cmp-table thead th.hl { padding-top: 36px; font-size: 15.5px; }
+  #compare .cmp-table tbody td:first-child { width: 104px; }
+  #compare .cmp-table th.hl,
+  #compare .cmp-table td.hl { width: 218px; }
+}
+
+/* Round 4b：1100/1024 桌面对比表不再产生横向溢出；窄屏比表格保持可读列宽；手机内存数字不再溢出 */
+@media (min-width: 861px) and (max-width: 1340px) {
+  #compare .cmp-table { min-width: 0; }
+}
+@media (max-width: 860px) {
+  #compare .cmp-table { min-width: 920px; }
+}
+@media (max-width: 480px) {
+  .mk-stats strong { font-size: clamp(24px, 7vw, 28px); }
+}
+
+@media (max-width: 480px) {
+  .feature-card .m-step { padding: 9px 8px; }
+  .feature-card .m-step strong { font-size: 14px; letter-spacing: -0.02em; }
+}
