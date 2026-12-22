@@ -584,7 +584,7 @@ const MEM_DETAIL = {
         <div class="s-file">
           <span class="s-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 15l-2 2 2 2M15 15l2 2-2 2M13 13l-2 6"/></svg></span>
           <div class="s-meta"><strong>RECFrame.exe</strong><span>Windows 10 / 11 x64</span></div>
-          <em>429 KB</em>
+          <em>431 KB</em>
         </div>
         <div class="s-facts">
           <div><span>开发语言</span><b>Rust</b></div>
@@ -1048,7 +1048,7 @@ const MEM_DETAIL = {
     {
       dim: "安装包体积",
       cells: {
-        rec: { note: "约 429 KB", noteEn: "About 429 KB" },
+        rec: { note: "约 431 KB", noteEn: "About 431 KB" },
         wing: { note: "系统自带", noteEn: "Built into Windows" },
         wcap: { note: "约 65 KB", noteEn: "About 65 KB" },
         obs: { note: "约 185 MB", noteEn: "About 185 MB" },
