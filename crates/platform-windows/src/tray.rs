@@ -1,7 +1,9 @@
 //! 托盘常驻：隐藏窗口、托盘图标和菜单、全局热键、倒计时、录制状态机，以及与设置窗口、覆盖层的联动。
 
 use std::path::Path;
-use std::ffi::c_void;
+use std::ffi::{c_void, OsStr};
+use std::hash::{Hash, Hasher};
+use std::collections::hash_map::DefaultHasher;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -231,7 +233,9 @@ pub fn run(settings: Settings) -> Result<()> {
 
         check_pending_recovery(hwnd, &settings);
 
-        if let Err(err) = autostart::reconcile(settings.autostart) {
+        if isolated_test_env() {
+            log::info("隔离测试：跳过同步开机启动项")
+        } else if let Err(err) = autostart::reconcile(settings.autostart) {
             log::error(format!("同步开机启动项失败：{err}"));
         }
 
@@ -330,14 +334,48 @@ pub fn run(settings: Settings) -> Result<()> {
     Ok(())
 }
 
+fn isolated_test_env() -> bool {
+    std::env::var_os("RECFRAME_SETTINGS_DIR").is_some()
+}
+
+fn instance_mutex_name(settings_dir: Option<&OsStr>) -> String {
+    match settings_dir {
+        Some(dir) => {
+            let mut hasher = DefaultHasher::new();
+            dir.hash(&mut hasher);
+            format!("Local\\RECFrameTrayTest_{:016x}", hasher.finish())
+        }
+        None => String::from("Local\\RECFrameTray"),
+    }
+}
+
 fn single_instance() -> Result<Option<HANDLE>> {
-    let name = wide("Local\\RECFrameTray");
-    let handle = unsafe { CreateMutexW(None, true, PCWSTR(name.as_ptr())) }.map_err(fail("创建单实例互斥量"))?;
+    let name = instance_mutex_name(std::env::var_os("RECFRAME_SETTINGS_DIR").as_deref());
+    let wide_name = wide(&name);
+    let handle = unsafe { CreateMutexW(None, true, PCWSTR(wide_name.as_ptr())) }.map_err(fail("创建单实例互斥量"))?;
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         unsafe { CloseHandle(handle) }.map_err(fail("关闭互斥量"))?;
         return Ok(None);
     }
     Ok(Some(handle))
+}
+
+#[cfg(test)]
+mod mutex_tests {
+    use super::*;
+
+    #[test]
+    fn mutex_name_uses_default_or_isolated_hash() {
+        assert_eq!(instance_mutex_name(None), "Local\\RECFrameTray");
+        let a = instance_mutex_name(Some(OsStr::new("C:\\Temp\\recframe-a")));
+        let b = instance_mutex_name(Some(OsStr::new("C:\\Temp\\recframe-b")));
+        assert!(a.starts_with("Local\\RECFrameTrayTest_"));
+        assert_ne!(a, b);
+        assert_eq!(
+            instance_mutex_name(Some(OsStr::new("C:\\Temp\\recframe-a"))),
+            a
+        );
+    }
 }
 
 unsafe fn tray_data(hwnd: HWND, icon: HICON, flags: NOTIFY_ICON_DATA_FLAGS) -> NOTIFYICONDATAW {
@@ -760,9 +798,11 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         }
         return Err(errors.join("\n"));
     }
-    if let Err(err) = autostart::reconcile(new_settings.autostart) {
-        log::error(format!("同步开机启动项失败：{err}"));
-        return Err(format!("开机启动项设置失败：{err}"));
+    if !isolated_test_env() {
+        if let Err(err) = autostart::reconcile(new_settings.autostart) {
+            log::error(format!("开机启动项设置失败：{err}"));
+            return Err(format!("开机启动项设置失败：{err}"));
+        }
     }
     if let Err(err) = new_settings.save() {
         log::error(format!("保存设置失败：{err}"));

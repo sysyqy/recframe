@@ -3093,9 +3093,6 @@ mod tests {
             custom_bitrate: draft.custom_bitrate.to_string(),
             countdown: draft.countdown_secs.to_string(),
         };
-        let canvas_w = (WIN_W as f32 * scale).round() as i32;
-        let canvas_h = (WIN_H as f32 * scale).round() as i32;
-        let mut canvas = DibCanvas::new(canvas_w, canvas_h)?;
         let view = View {
             page,
             hover: None,
@@ -3111,13 +3108,281 @@ mod tests {
             preview: Some(&fields),
             target_thumb: None,
         };
-        paint_settings_ui(&mut canvas, &draft, &res, scale, &view);
+        paint_preview(&res, scale, &draft, &view)
+    }
+
+    fn paint_preview(res: &Resources, scale: f32, draft: &DraftState, view: &View<'_>) -> Option<Surface> {
+        let canvas_w = (WIN_W as f32 * scale).round() as i32;
+        let canvas_h = (WIN_H as f32 * scale).round() as i32;
+        let mut canvas = DibCanvas::new(canvas_w, canvas_h)?;
+        paint_settings_ui(&mut canvas, draft, res, scale, view);
         canvas.read_back_pixels();
         Some(Surface {
             width: canvas.surface.width,
             height: canvas.surface.height,
             pixels: canvas.surface.pixels.clone(),
         })
+    }
+
+    fn pixel_channels(p: u32) -> (u8, u8, u8) {
+        (((p >> 16) & 0xff) as u8, ((p >> 8) & 0xff) as u8, (p & 0xff) as u8)
+    }
+
+    fn near_white_ratio(surface: &Surface) -> f64 {
+        let mut white = 0u64;
+        for p in &surface.pixels {
+            let (r, g, b) = pixel_channels(*p);
+            if r >= 245 && g >= 243 && b >= 232 {
+                white += 1;
+            }
+        }
+        white as f64 / surface.pixels.len().max(1) as f64
+    }
+
+    fn mean_abs_diff(previous: Option<&Surface>, current: &Surface) -> f64 {
+        let Some(previous) = previous else { return 0.0 };
+        if previous.width != current.width || previous.height != current.height || previous.pixels.len() != current.pixels.len() {
+            return 0.0;
+        }
+        let mut sum = 0u64;
+        for (a, b) in previous.pixels.iter().zip(current.pixels.iter()) {
+            let (ar, ag, ab) = pixel_channels(*a);
+            let (br, bg, bb) = pixel_channels(*b);
+            sum += ((ar as i32 - br as i32).unsigned_abs()
+                + (ag as i32 - bg as i32).unsigned_abs()
+                + (ab as i32 - bb as i32).unsigned_abs()) as u64;
+        }
+        sum as f64 / (current.pixels.len() as f64 * 3.0)
+    }
+
+    fn glyph_ink_rows(scale: f32) -> (i32, i32, i32, i32) {
+        let res = Resources::new((96.0 * scale).round() as i32);
+        let canvas_w = (WIN_W as f32 * scale).round() as i32;
+        let canvas_h = (WIN_H as f32 * scale).round() as i32;
+        let Some(mut canvas) = DibCanvas::new(canvas_w, canvas_h) else { return (-1, -1, -1, -1) };
+        canvas.surface.fill(ui::INPUT);
+        canvas.flush_pixels();
+
+        let field = page0_dir_field();
+        let edit = edit_inner(field);
+        let scale_i = |v: i32| (v as f32 * scale).round() as i32;
+        let rect = RECT {
+            left: scale_i(edit.x),
+            top: scale_i(edit.y),
+            right: scale_i(edit.right()),
+            bottom: scale_i(edit.bottom()),
+        };
+        canvas.draw_text(
+            res.font_body,
+            "Ag y p g 目录 123456",
+            rect,
+            ui::INK,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+        canvas.read_back_pixels();
+
+        let mut ink_top: Option<i32> = None;
+        let mut ink_bottom: Option<i32> = None;
+        for y in rect.top..rect.bottom {
+            let mut dark = false;
+            for x in rect.left..rect.right {
+                let idx = (y * canvas_w + x) as usize;
+                if idx >= canvas.surface.pixels.len() { continue; }
+                let (r, g, b) = pixel_channels(canvas.surface.pixels[idx]);
+                if (r as u16 + g as u16 + b as u16) < 450 {
+                    dark = true;
+                    break;
+                }
+            }
+            if dark {
+                ink_top = ink_top.or(Some(y));
+                ink_bottom = Some(y);
+            }
+        }
+        match (ink_top, ink_bottom) {
+            (Some(top), Some(bottom)) => {
+                let top_gap = top - rect.top;
+                let bottom_gap = rect.bottom - bottom;
+                let asymmetry = (top_gap - bottom_gap).abs();
+                (top_gap, bottom_gap, asymmetry, rect.bottom - rect.top)
+            }
+            _ => (-1, -1, -1, rect.bottom - rect.top),
+        }
+    }
+
+    fn write_offline_ui_metrics(out: &std::path::Path) {
+        let settings = Settings::default();
+        let mut lines = vec![
+            String::from("RECFrame round5 offline UI metrics"),
+            String::from("method=in-memory GDI/DIB only; no visible window, focus change, keyboard/mouse injection, or real monitor sample."),
+        ];
+        let mut previous: Option<Surface> = None;
+
+        for scale in [1.0f32, 1.25, 1.5] {
+            let res = Resources::new((96.0 * scale).round() as i32);
+            for page in 0..4 {
+                let draft = DraftState::from_settings(&settings, 0);
+                let mic_names = vec!["系统默认麦克风".to_string()];
+                let fields = PreviewFields {
+                    dir: settings.output_dir.to_string_lossy().to_string(),
+                    custom_w: draft.custom_w.to_string(),
+                    custom_h: draft.custom_h.to_string(),
+                    custom_bitrate: draft.custom_bitrate.to_string(),
+                    countdown: draft.countdown_secs.to_string(),
+                };
+                let view = View {
+                    page,
+                    hover: None,
+                    pressed: None,
+                    open_dropdown: None,
+                    dropdown_highlight: 0,
+                    capture_slot: None,
+                    focus_edit: None,
+                    dirty: false,
+                    save_anim: 1.0,
+                    egg_anim: 0.0,
+                    mic_names: &mic_names,
+                    preview: Some(&fields),
+                    target_thumb: None,
+                };
+                let Some(surface) = paint_preview(&res, scale, &draft, &view) else { continue };
+                let diff = mean_abs_diff(previous.as_ref(), &surface);
+                let white = near_white_ratio(&surface);
+                lines.push(format!(
+                    "id=idle_page={page} scale={scale:.2} px={}x{} near_white={:.6} mean_abs_diff={:.6} anomaly={}",
+                    surface.width,
+                    surface.height,
+                    white,
+                    diff,
+                    diff > 30.0 || white > 0.95
+                ));
+                previous = Some(surface);
+            }
+        }
+
+        {
+            let scale = 1.0f32;
+            let res = Resources::new((96.0 * scale).round() as i32);
+            let mut draft = DraftState::from_settings(&settings, 0);
+            let mic_names = vec!["系统默认麦克风".to_string()];
+            let mut fields = PreviewFields {
+                dir: settings.output_dir.to_string_lossy().to_string(),
+                custom_w: draft.custom_w.to_string(),
+                custom_h: draft.custom_h.to_string(),
+                custom_bitrate: draft.custom_bitrate.to_string(),
+                countdown: draft.countdown_secs.to_string(),
+            };
+            let thumb = crate::targets::Thumb {
+                w: 192,
+                h: 108,
+                pixels: vec![ui::pack_opaque(ui::ACCENT); 192 * 108],
+            };
+            let cases: Vec<(String, ViewStatePatch)> = vec![
+                (String::from("hover_toggle_autostart"), ViewStatePatch { hover: Some(Action::Toggle(ID_AUTOSTART)), pressed: None, open: None, focus: None, dirty: false, save_anim: 1.0, thumb: false }),
+                (String::from("pressed_toggle_autostart"), ViewStatePatch { hover: None, pressed: Some(Action::Toggle(ID_AUTOSTART)), open: None, focus: None, dirty: false, save_anim: 1.0, thumb: false }),
+                (String::from("dropdown_open_target"), ViewStatePatch { hover: None, pressed: None, open: Some(ID_TARGET_MOUSE), focus: None, dirty: true, save_anim: 1.0, thumb: false }),
+                (String::from("focus_directory_edit"), ViewStatePatch { hover: None, pressed: None, open: None, focus: Some(ID_DIR_EDIT), dirty: true, save_anim: 1.0, thumb: false }),
+                (String::from("toggle_autostart_off"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: false }),
+                (String::from("toggle_autostart_on"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: false }),
+                (String::from("target_thumb_refresh"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: true }),
+            ];
+            for (label, patch) in cases {
+                let page = if label.contains("target") || label.contains("thumb") { 2 } else { 0 };
+                draft.autostart = !label.contains("off");
+                fields.dir = if label.contains("focus") { String::from("D:\\Record\\测试目录 2026") } else { settings.output_dir.to_string_lossy().to_string() };
+                let view = View {
+                    page,
+                    hover: patch.hover,
+                    pressed: patch.pressed,
+                    open_dropdown: patch.open,
+                    dropdown_highlight: 1,
+                    capture_slot: None,
+                    focus_edit: patch.focus,
+                    dirty: patch.dirty,
+                    save_anim: patch.save_anim,
+                    egg_anim: 0.0,
+                    mic_names: &mic_names,
+                    preview: Some(&fields),
+                    target_thumb: patch.thumb.then_some(&thumb),
+                };
+                let Some(surface) = paint_preview(&res, scale, &draft, &view) else { continue };
+                let diff = mean_abs_diff(previous.as_ref(), &surface);
+                let white = near_white_ratio(&surface);
+                lines.push(format!(
+                    "id={label} scale={scale:.2} px={}x{} near_white={:.6} mean_abs_diff={:.6} anomaly={}",
+                    surface.width, surface.height, white, diff,
+                    diff > 30.0 || white > 0.95
+                ));
+                previous = Some(surface);
+            }
+        }
+
+        for fps in [30u32, 60] {
+            let scale = 1.0f32;
+            let res = Resources::new((96.0 * scale).round() as i32);
+            let draft = DraftState::from_settings(&settings, 0);
+            let mic_names = vec!["系统默认麦克风".to_string()];
+            let fields = PreviewFields {
+                dir: settings.output_dir.to_string_lossy().to_string(),
+                custom_w: draft.custom_w.to_string(),
+                custom_h: draft.custom_h.to_string(),
+                custom_bitrate: draft.custom_bitrate.to_string(),
+                countdown: draft.countdown_secs.to_string(),
+            };
+            let mut max_diff = 0.0f64;
+            let mut max_white = 0.0f64;
+            for i in 0..fps {
+                let save_anim = i as f32 / (fps as f32 - 1.0);
+                let view = View {
+                    page: 0,
+                    hover: None,
+                    pressed: None,
+                    open_dropdown: None,
+                    dropdown_highlight: 0,
+                    capture_slot: None,
+                    focus_edit: None,
+                    dirty: true,
+                    save_anim,
+                    egg_anim: 0.0,
+                    mic_names: &mic_names,
+                    preview: Some(&fields),
+                    target_thumb: None,
+                };
+                let Some(surface) = paint_preview(&res, scale, &draft, &view) else { continue };
+                let diff = mean_abs_diff(previous.as_ref(), &surface);
+                let white = near_white_ratio(&surface);
+                max_diff = max_diff.max(diff);
+                max_white = max_white.max(white);
+                previous = Some(surface);
+            }
+            lines.push(format!(
+                "id=save_fadein timeline_fps={fps} frames={fps} max_mean_abs_diff={max_diff:.6} max_near_white={max_white:.6} anomaly={}",
+                max_diff > 30.0 || max_white > 0.95
+            ));
+        }
+
+        for scale in [1.0f32, 1.5] {
+            let (top_gap, bottom_gap, asymmetry, field_h) = glyph_ink_rows(scale);
+            lines.push(format!(
+                "id=glyph_ink_baseline scale={scale:.2} field_px={field_h} top_gap_px={top_gap} bottom_gap_px={bottom_gap} asymmetry_px={asymmetry} over_2px={}",
+                asymmetry > 2
+            ));
+        }
+
+        lines.push(String::from("offline_pixel_covered=four pages, hover, pressed, dropdown open, focus/edit, toggle off/on, target thumbnail, save fade-in 30/60 sample frames."));
+        lines.push(String::from("not_pixel_rendered_offline=minimized window, update modal, tray icon/menu, layered red border and timecode. Minimize path clears backbuffer and kills thumbnail timer in WM_SIZE; overlay geometry/animation is covered by overlay unit tests; modal remains a separate child-window path."));
+        lines.push(String::from("boundary=these DIB snapshots are not real monitor capture, real DWM composition timing, or physical keyboard/pointer events; fps labels are offline sample counts only."));
+        let _ = std::fs::write(out.join("offline_ui_metrics_round5.txt"), lines.join("\r\n"));
+    }
+
+    struct ViewStatePatch {
+        hover: Option<Action>,
+        pressed: Option<Action>,
+        open: Option<i32>,
+        focus: Option<i32>,
+        dirty: bool,
+        save_anim: f32,
+        thumb: bool,
     }
 
     #[test]
@@ -3368,6 +3633,7 @@ mod tests {
             .unwrap_or(1.0)
             .clamp(1.0, 2.0);
         let scale_tag = format!("{:.2}", scale).replace('.', "_");
+        write_offline_ui_metrics(&out);
         let settings = Settings::default();
         for page in 0..4 {
             if let Some(surface) = render_preview_scaled(page, &settings, scale) {
