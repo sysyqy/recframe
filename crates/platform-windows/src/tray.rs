@@ -209,6 +209,14 @@ pub fn run(settings: Settings) -> Result<()> {
         )
         .map_err(fail("创建隐藏窗口"))?;
 
+        if std::env::var_os("RECFRAME_SETTINGS_DIR").is_some() {
+            let _ = std::fs::create_dir_all(Settings::settings_dir());
+            let _ = std::fs::write(
+                Settings::settings_dir().join("tray_hwnd.txt"),
+                format!("{}", hwnd.0 as isize),
+            );
+        }
+
         let icon_size = GetSystemMetrics(SM_CXSMICON).max(16);
         let icons = ui::TrayIcons::new(icon_size);
         let idle_icon = icons.idle;
