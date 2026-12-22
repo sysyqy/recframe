@@ -1,7 +1,7 @@
 cargo-features = ["panic-immediate-abort"]
 [package]
 name = "recframe"
-version = "0.5.12"
+version.workspace = true
 edition = "2021"
 publish = false
 license = "Apache-2.0"
@@ -9,6 +9,9 @@ description = "RECFrame 录屏：按一下热键开始和结束的轻量屏幕�
 
 [workspace]
 members = ["crates/core", "crates/platform-windows"]
+
+[workspace.package]
+version = "0.5.12"
 
 [[bin]]
 name = "RECFrame"
