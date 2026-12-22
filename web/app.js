@@ -1,7 +1,7 @@
 (() => {
   const root = document.documentElement;
   // 版本号集中在这里一处；HTML 里的下载链接是未加载 JS 前的兜底，同一版本。
-  const APP_VERSION = "0.5.9";
+  const APP_VERSION = "0.5.11";
   const REPO = "sysyqy/recframe";
   const ZIP_NAME = `RECFrame-v${APP_VERSION}-windows-x64.zip`;
   const EXE_NAME = `RECFrame-v${APP_VERSION}.exe`;
@@ -10,11 +10,11 @@
 
   // 内存实测数字集中在这一处；客户端拿到最终实测后只改这段。
   const MEMORY = {
-  idle: { private: "4.36", ws: "19.71", settingsPrivate: "10.49", settingsWs: "31.28" },
-  peak: { private: "72.50", ws: "91.41", profile: "录制峰值 · 1080p60 · 智能画质", codecZh: "H.264 硬编", codecEn: "H.264 hardware encoder" },
-  stopped: { private: "9.74", ws: "6.43", settingsOpenPrivate: "15.16", settingsOpenWs: "57.31" },
-  conditionZh: "RECFrame 内存主口径为私有内存（PrivateUsage / PrivateMemorySize64），2026-12-21 07:32 本机 Get-Process 实测，trim_memory=false：Windows 11 x64、Ryzen 9 5900HX / RTX 3060 Laptop、1920×1080@240Hz、125% 缩放、1080p60 H.264；4K / 8K 未实测。工作集（WorkingSet64）仅作参考；修剪会短暂降低工作集，不代表私有内存释放。停录 30 秒且设置窗关闭时私有 9.74 MB，未回落到空闲 4.36 MB；设置窗仍开时私有 15.16 MB。",
-  conditionEn: "RECFrame memory uses private memory (PrivateUsage / PrivateMemorySize64) as the primary metric, measured locally at 07:32 on 2026-12-21 with Get-Process and trim_memory=false: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling, 1080p60 H.264; 4K / 8K were not measured. Working set (WorkingSet64) is reference only; trimming can briefly lower it without releasing private memory. Thirty seconds after stop with Settings closed, private memory was 9.74 MB and had not returned to the idle 4.36 MB; with Settings still open it was 15.16 MB."
+  idle: { private: "4.34", ws: "19.76", settingsPrivate: "10.49", settingsWs: "31.29" },
+  peak: { private: "81.52", ws: "104.20", profile: "录制峰值 · 1080p60 · 智能画质", codecZh: "H.264 硬编", codecEn: "H.264 hardware encoder" },
+  stopped: { private: "10.05", ws: "6.38", settingsOpenPrivate: "17.51", settingsOpenWs: "57.32" },
+  conditionZh: "RECFrame 内存主口径为私有内存（PrivateUsage / PrivateMemorySize64），2026-12-22 本机 Get-Process 实测，trim_memory=false：Windows 11 x64、Ryzen 9 5900HX / RTX 3060 Laptop、1920×1080@240Hz、125% 缩放、1080p60 H.264；4K / 8K 未实测。工作集（WorkingSet64）仅作参考；修剪会短暂降低工作集，不代表私有内存释放。停录 30 秒且设置窗关闭时私有 10.05 MB，未回落到空闲 4.34 MB；设置窗仍开时私有 17.51 MB。三次连续录制句柄 625→600→605，未随录制次数线性增长；关闭设置窗后私有内存仍高 5,709,824 B、句柄多 213 个（其中 151 个为一次性 EtwRegistration），该残留未解决，如实记录。",
+  conditionEn: "RECFrame memory uses private memory (PrivateUsage / PrivateMemorySize64) as the primary metric, measured locally on 2026-12-22 with Get-Process and trim_memory=false: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling, 1080p60 H.264; 4K / 8K were not measured. Working set (WorkingSet64) is reference only; trimming can briefly lower it without releasing private memory. Thirty seconds after stop with Settings closed, private memory was 10.05 MB and had not returned to the idle 4.34 MB; with Settings still open it was 17.51 MB. Handles after three consecutive recordings were 625 → 600 → 605 and did not grow linearly. With Settings closed, private memory is still 5,709,824 B above baseline and handles are 213 higher (151 are one-time EtwRegistration handles); this retention is unresolved and reported as measured."
 };
 const MEM_DETAIL = {
   idle: {
@@ -490,7 +490,7 @@ const MEM_DETAIL = {
     },
     size: {
       title: "整个软件，<br>只有一个 exe",
-      desc: "整个软件只有一个 RECFrame.exe，约 492 KB；用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。",
+      desc: "整个软件只有一个 RECFrame.exe，约 429 KB；用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不带运行库。",
       actions: [{ label: "看看怎么做到的", act: "rustInfo" }],
     },
     ui: {
@@ -584,14 +584,14 @@ const MEM_DETAIL = {
         <div class="s-file">
           <span class="s-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 15l-2 2 2 2M15 15l2 2-2 2M13 13l-2 6"/></svg></span>
           <div class="s-meta"><strong>RECFrame.exe</strong><span>Windows 10 / 11 x64</span></div>
-          <em>492 KB</em>
+          <em>429 KB</em>
         </div>
         <div class="s-facts">
           <div><span>开发语言</span><b>Rust</b></div>
           <div><span>界面与采集</span><b>Windows 原生接口</b></div>
           <div><span>安装与运行库</span><b>不需要</b></div>
         </div>
-        <div class="s-foot">整个软件只有一个 RECFrame.exe，503,296 字节 · Apache-2.0</div>
+        <div class="s-foot">整个软件只有一个 RECFrame.exe，439,296 字节 · Apache-2.0</div>
       </div>`,
   };
 
@@ -613,7 +613,7 @@ const MEM_DETAIL = {
     },
     size: {
       title: "The whole app,<br>in one tiny exe",
-      desc: "The whole app is one RECFrame.exe, about 492 KB. It is written in Rust and calls native Windows APIs directly, with no embedded browser or runtime.",
+      desc: "The whole app is one RECFrame.exe, about 429 KB. It is written in Rust and calls native Windows APIs directly, with no embedded browser or runtime.",
       actions: [{ label: "See how it is built", act: "rustInfo" }],
     },
     ui: {
@@ -638,7 +638,7 @@ const MEM_DETAIL = {
     "开始演示": "Start demo", "结束演示": "Stop demo",
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
     "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
-    "整个软件只有一个 RECFrame.exe，503,296 字节 · Apache-2.0": "The whole app is one RECFrame.exe, 503,296 bytes · Apache-2.0",
+    "整个软件只有一个 RECFrame.exe，439,296 字节 · Apache-2.0": "The whole app is one RECFrame.exe, 439,296 bytes · Apache-2.0",
     "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume", "停止键": "Stop key",
     "按一下": "Tap", "0.5 秒": "0.5s", "1 秒": "1s", "1.5 秒": "1.5s", "按住试一下": "Hold to test",
     "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
@@ -670,11 +670,11 @@ const MEM_DETAIL = {
       featTitle: "功能演示",
       tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabSize: "小体积与 Rust", tabKeys: "热键与防误触",
       cmpTitle: "放在一起看",
-      fnDate: "数据核对日期 2026-12-21。",
+      fnDate: "数据核对日期 2026-12-22。",
       fnDash: "未查到可靠公开资料时，表格写“官方未公开”；这不代表对方一定做不到。",
       fnMem: MEMORY.conditionZh,
-      fnMethod: "内存口径：表格以私有内存为主；工作集仅作参考。RECFrame 为 2026-12-21 07:32 本机 Get-Process 实测，trim_memory=false；WCap 为本机同机 Process API 外部采样（非官方），两次测试本机产物均为 0 B、设置界面未能打开，成功录制稳态未验证，仅供参考。官方未公布运行内存时写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制私有内存、工作集或安装包体积。",
-      fnSizeMethod: "安装包字节数于 2026-12-21 复核：GitHub Releases 使用 release 资产元数据；WCap 使用 wiki 托管 exe 的 HTTP HEAD Content-Length；未公布字节数时不填第三方估算。",
+      fnMethod: "内存口径：表格以私有内存为主；工作集仅作参考。RECFrame 为 2026-12-22 本机 Get-Process 实测，trim_memory=false；WCap 为本机同机 Process API 外部采样（非官方），两次测试本机产物均为 0 B、设置界面未能打开，成功录制稳态未验证，仅供参考。官方未公布运行内存时写“官方未公开”；第三方区间、系统内存需求和磁盘需求不写成录制私有内存、工作集或安装包体积。",
+      fnSizeMethod: "安装包字节数于 2026-12-22 复核：GitHub Releases 使用 release 资产元数据；WCap 使用 wiki 托管 exe 的 HTTP HEAD Content-Length；未公布字节数时不填第三方估算。",
       visitUv: "访客", visitPv: "访问",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
       specSingleFile: "单文件，解压即用", specMemoryRelease: "录完释放编码器与纹理池", specPresets: "预设支持 8K / 360 FPS",
@@ -682,7 +682,7 @@ const MEM_DETAIL = {
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
       statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Busuanzi 统计。",
       sourcesTitle: "数据来源与校对",
-      dlBtn: "下载", dlExe: "下载 RECFrame.exe", sizeNote: '整个软件只有一个 RECFrame.exe，约 492 KB（503,296 字节，v0.5.9 发布资产）',
+      dlBtn: "下载", dlExe: "下载 RECFrame.exe", sizeNote: '整个软件只有一个 RECFrame.exe，约 429 KB（439,296 字节，v0.5.11 发布资产）',
       thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
       navFeat: "特性", navQuick: "快速入门", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答",
       kickQuick: "快速入门", quickTitle: "三步开始录制", quickLead: "下载即用，不需要安装，也不用注册账号。",
@@ -697,11 +697,11 @@ const MEM_DETAIL = {
       kickFaq: "问答", hFaq: "你可能想问",
       repo: "GitHub 仓库", dlCount: "已下载", times: "次",
       rustBadge: "Rust 原生单文件", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生单文件",
-      rustDesc: "整个软件只有一个 RECFrame.exe，约 492 KB；双击运行，不需要安装器和额外运行库。",
-      rustPoint1: "单文件约 492 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器与纹理池",
+      rustDesc: "整个软件只有一个 RECFrame.exe，约 429 KB；双击运行，不需要安装器和额外运行库。",
+      rustPoint1: "单文件约 429 KB，Apache-2.0 开源", rustPoint2: "停录后释放编码器与纹理池",
       footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
       dlLead: 'Windows 10 / 11 x64，下载后双击 <code>RECFrame.exe</code> 即可使用。macOS 与 Linux 正在开发中。',
-      dlMeta: "免费，无广告，无需账号 · exe 约 492 KB · Apache-2.0",
+      dlMeta: "免费，无广告，无需账号 · exe 约 429 KB · Apache-2.0",
     },
     en: {
       brandSub: "Screen recorder",
@@ -712,11 +712,11 @@ const MEM_DETAIL = {
       featTitle: "Live demo",
       tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabSize: "Size & Rust", tabKeys: "Hotkeys",
       cmpTitle: "Side by side",
-      fnDate: "Data checked 2026-12-21.",
+      fnDate: "Data checked 2026-12-22.",
       fnDash: "When reliable public data was not found, the table says “not published officially”; this does not mean the capability is impossible.",
       fnMem: MEMORY.conditionEn,
-      fnMethod: "Memory method: the table uses private memory as the primary metric; working set is reference only. RECFrame was measured locally at 07:32 on 2026-12-21 with Get-Process and trim_memory=false; WCap is local same-machine Process API sampling (unofficial). In both WCap runs the local artifact was 0 B and the Settings UI could not be opened, so steady-state memory after successful recording was not verified; it is reference only. When runtime memory is not published, it says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording private memory, working set, or installer size.",
-      fnSizeMethod: "Installer bytes were checked on 2026-12-21: GitHub Releases use release-asset metadata; WCap uses HTTP HEAD Content-Length for the wiki-hosted exe; third-party estimates are not used when bytes are unpublished.",
+      fnMethod: "Memory method: the table uses private memory as the primary metric; working set is reference only. RECFrame was measured locally on 2026-12-22 with Get-Process and trim_memory=false; WCap is local same-machine Process API sampling (unofficial). In both WCap runs the local artifact was 0 B and the Settings UI could not be opened, so steady-state memory after successful recording was not verified; it is reference only. When runtime memory is not published, it says “not published officially”; third-party ranges, system RAM and disk requirements are not written as recording private memory, working set, or installer size.",
+      fnSizeMethod: "Installer bytes were checked on 2026-12-22: GitHub Releases use release-asset metadata; WCap uses HTTP HEAD Content-Length for the wiki-hosted exe; third-party estimates are not used when bytes are unpublished.",
       visitUv: "Visitors", visitPv: "Views",
       macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
       specSingleFile: "Single file, run after extraction", specMemoryRelease: "Encoder and texture pool released after stop", specPresets: "Presets up to 8K / 360 FPS",
@@ -724,7 +724,7 @@ const MEM_DETAIL = {
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
       statsSrc: "Downloads come from the public GitHub Releases API; visits are counted by Busuanzi.",
       sourcesTitle: "Data sources and proofreading",
-      dlBtn: "Download", dlExe: "Download RECFrame.exe", sizeNote: 'The whole app is one RECFrame.exe, about 492 KB (503,296 bytes, v0.5.9 release asset)',
+      dlBtn: "Download", dlExe: "Download RECFrame.exe", sizeNote: 'The whole app is one RECFrame.exe, about 429 KB (439,296 bytes, v0.5.11 release asset)',
       thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
       navFeat: "Features", navQuick: "Quick start", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ",
       kickQuick: "Quick start", quickTitle: "Start recording in three steps", quickLead: "Download and run. No installer, no account.",
@@ -739,11 +739,11 @@ const MEM_DETAIL = {
       kickFaq: "FAQ", hFaq: "Questions you may have",
       repo: "GitHub repository", dlCount: "Downloads", times: "",
       rustBadge: "Rust", ossBadge: "Apache-2.0", rustTitle: "Native Rust, single file",
-      rustDesc: "The whole app is one RECFrame.exe, about 492 KB. Double-click to run, with no installer and no extra runtime.",
-      rustPoint1: "About 492 KB in one file, Apache-2.0", rustPoint2: "Encoder and texture pool released after stop",
+      rustDesc: "The whole app is one RECFrame.exe, about 429 KB. Double-click to run, with no installer and no extra runtime.",
+      rustPoint1: "About 429 KB in one file, Apache-2.0", rustPoint2: "Encoder and texture pool released after stop",
       footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
       dlLead: 'Windows 10 / 11 x64. Download and double-click <code>RECFrame.exe</code> to run. macOS and Linux are in development.',
-      dlMeta: "Free, no ads, no account · ~492 KB exe · Apache-2.0",
+      dlMeta: "Free, no ads, no account · ~429 KB exe · Apache-2.0",
     },
   };
 
@@ -1054,7 +1054,7 @@ const MEM_DETAIL = {
     {
       dim: "安装包大小（exe）",
       cells: {
-        rec: { note: "单文件 exe 503,296 字节（约 492 KiB）；v0.5.9", noteEn: "Single exe: 503,296 bytes (~492 KiB); v0.5.9" },
+        rec: { note: "单文件 exe 439,296 字节（约 429 KiB）；zip 255,821 字节（约 250 KiB）；v0.5.11", noteEn: "Single exe: 439,296 bytes (~429 KiB); ZIP 255,821 bytes (~250 KiB); v0.5.11" },
         wing: { note: "Windows 内置系统组件，无独立安装包", noteEn: "Built into Windows; no separate installer" },
         wcap: { note: "x64 exe 67,072 字节（65.5 KiB）；arm64 68,096 字节", noteEn: "x64 exe 67,072 bytes (65.5 KiB); arm64 68,096 bytes" },
         obs: { note: "v33.0.3 x64 安装器 193,809,816 字节；另有便携 zip", noteEn: "v33.0.3 x64 installer 193,809,816 bytes; portable zip also available" },
@@ -1065,8 +1065,8 @@ const MEM_DETAIL = {
       dim: "运行内存",
       cells: {
         rec: {
-          note: `私有内存：空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB；工作集（参考）：${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB；停录 30 秒设置窗仍开私有 ${MEMORY.stopped.settingsOpenPrivate} MB；2026-12-21 07:32 本机实测，trim_memory=false`,
-          noteEn: `Private memory: idle ${MEMORY.idle.private}; peak ${MEMORY.peak.private}; after stop ${MEMORY.stopped.private} MB; working set (reference): ${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB; 30 s after stop with Settings open private ${MEMORY.stopped.settingsOpenPrivate} MB; local test 07:32 on 2026-12-21, trim_memory=false`
+          note: `私有内存：空闲 ${MEMORY.idle.private} / 峰值 ${MEMORY.peak.private} / 停录后 ${MEMORY.stopped.private} MB；工作集（参考）：${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB；停录 30 秒设置窗仍开私有 ${MEMORY.stopped.settingsOpenPrivate} MB；2026-12-22 本机实测，trim_memory=false；关闭设置窗后私有仍高 5,709,824 B、句柄多 213（151 个一次性 EtwRegistration），残留未解决`,
+          noteEn: `Private memory: idle ${MEMORY.idle.private}; peak ${MEMORY.peak.private}; after stop ${MEMORY.stopped.private} MB; working set (reference): ${MEMORY.idle.ws} / ${MEMORY.peak.ws} / ${MEMORY.stopped.ws} MB; 30 s after stop with Settings open private ${MEMORY.stopped.settingsOpenPrivate} MB; local test 2026-12-22, trim_memory=false; with Settings closed private is still 5,709,824 B high and handles are 213 higher (151 one-time EtwRegistration), retention unresolved`
         },
         wing: { note: "官方未公开运行内存；第三方区间未采用", noteEn: "Runtime memory is not published officially; third-party ranges were not used" },
         wcap: { note: "本机实测（非官方）：空闲 3.54 / 17.11；录制中峰值 87.52 / 77.21；停录 30 s 13.36 / 48.55 MiB（私有 / 工作集）", noteEn: "Local test (unofficial): idle 3.54 / 17.11; recording peak 87.52 / 77.21; 30 s after stop 13.36 / 48.55 MiB (private / working set)" },
@@ -1127,7 +1127,7 @@ const MEM_DETAIL = {
   ];
   const CMP_SOURCES = {
     rec: [
-      { labelZh: "Releases 资产（v0.5.9 exe 字节数与下载量）", labelEn: "Releases asset (v0.5.9 exe bytes and downloads)", url: "https://api.github.com/repos/sysyqy/recframe/releases/latest" },
+      { labelZh: "Releases 资产（v0.5.11 exe 字节数与下载量）", labelEn: "Releases asset (v0.5.11 exe bytes and downloads)", url: "https://api.github.com/repos/sysyqy/recframe/releases/latest" },
       { labelZh: "README.zh-CN.md（功能、保存命名、协议与测量条件）", labelEn: "README.zh-CN.md (features, save name, license and measurement conditions)", url: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
       { labelZh: "LICENSE（Apache-2.0）", labelEn: "LICENSE (Apache-2.0)", url: "https://github.com/sysyqy/recframe/blob/main/LICENSE" },
     ],
