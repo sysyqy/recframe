@@ -34,7 +34,7 @@
       document.documentElement.setAttribute("data-theme", t);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=0.5.11.2">
+  <link rel="stylesheet" href="styles.css?v=0.5.11.3">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -148,7 +148,7 @@
               <span class="meta-arrow" aria-hidden="true">↗</span>
             </a>
           </div>
-        </div>
+
           <p class="site-stats" id="site-stats" aria-label="下载与访问统计">
             <span class="stat-item" id="stat-download" hidden><span data-i18n="dlCount">已下载</span> <strong id="dl-count">—</strong><span data-i18n="times">次</span></span>
             <span class="stat-sep" id="stat-sep-1" hidden aria-hidden="true">·</span>
@@ -156,6 +156,7 @@
             <span class="stat-sep" id="stat-sep-2" hidden aria-hidden="true">·</span>
             <span class="stat-item" id="stat-pv" hidden><span data-i18n="visitPv">访问</span> <span id="busuanzi_value_site_pv">—</span></span>
           </p>
+        </div>
 
         <div class="hero-demo">
           <div class="demo-toolbar" role="group" aria-label="取景演示控制">
@@ -249,7 +250,6 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
       </div>
     </section>
 
-
     <section class="band" id="features">
       <div class="wrap">
         <header class="sec-head sec-head-center">
@@ -292,20 +292,7 @@ hotkey.start_stop(<span class="str">"热键"</span>);</pre>
       </div>
     </section>
 
-    <section class="band band-paper" id="compare">
-      <div class="wrap">
-        <header class="sec-head sec-head-center">
-          <p class="sec-kicker" data-i18n="kickCmp">对比</p>
-          <h2 data-i18n="cmpTitle">放在一起看</h2>
-        </header>
-
-        <div class="table-wrap" tabindex="0" aria-label="录屏工具对比，可左右滑动">
-          <table class="cmp-table" id="cmp-table"></table>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="quickstart">
+    <section class="band band-paper" id="quickstart">
       <div class="wrap">
         <header class="sec-head sec-head-center">
           <p class="sec-kicker" data-i18n="kickQuick">快速入门</p>
@@ -425,6 +412,19 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="compare">
+      <div class="wrap">
+        <header class="sec-head sec-head-center">
+          <p class="sec-kicker" data-i18n="kickCmp">对比</p>
+          <h2 data-i18n="cmpTitle">放在一起看</h2>
+        </header>
+
+        <div class="table-wrap" tabindex="0" aria-label="录屏工具对比，可左右滑动">
+          <table class="cmp-table" id="cmp-table"></table>
         </div>
       </div>
     </section>
@@ -809,7 +809,6 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
       </details>
     </footer>
 
-
   <dialog class="info-dialog" id="rust-dialog">
     <form method="dialog">
       <h3 data-i18n="rustTitle">Rust 原生单文件</h3>
@@ -840,7 +839,7 @@ hotkey.start_stop(<span class="str">"PrtSc"</span>);</pre>
     </form>
   </dialog>
   <script defer src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
-  <script src="text-en.js?v=0.5.11.2"></script>
-  <script src="app.js?v=0.5.11.2" defer></script>
+  <script src="text-en.js?v=0.5.11.3"></script>
+  <script src="app.js?v=0.5.11.3" defer></script>
 </body>
 </html>

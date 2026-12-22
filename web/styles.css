@@ -3617,3 +3617,37 @@ section[id] { scroll-margin-top: 22px; }
   html[lang="en"] .platform-row { flex-wrap: nowrap; gap: 10px; margin-top: 12px; font-size: 12px; }
   html[lang="en"] .platform-item { white-space: nowrap; gap: 5px; }
 }
+
+
+/* ---------- 首屏统计归位左栏，演示卡恢复右栏 ---------- */
+.site-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 16px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.site-stats .stat-item { white-space: nowrap; }
+.site-stats strong { color: var(--text); font-weight: 600; }
+.site-stats .stat-sep { display: inline-block; width: 1px; height: 12px; background: var(--line-strong); opacity: .55; }
+
+/* 防止网格子项的最小内容宽度把单列首屏撑出视口 */
+.hero-inner > * { min-width: 0; }
+
+/* 手机端英文页头：语言按钮不折行，隐藏过长副标题避免挤压 */
+.lang-btn { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 420px) {
+  html[lang="en"] .brand-sub { display: none; }
+}
+
+/* 手机端快速入门：纵向步骤图按内容自适应高度，不再锁死高度裁切 */
+@media (max-width: 480px) {
+  .guide-stage { min-height: 0; }
+  .guide-stage.stage-locked { height: auto !important; }
+  .guide-stage.stage-locked .guide-pane { position: static; height: auto; display: none !important; }
+  .guide-stage.stage-locked .guide-pane.is-active { display: flex !important; }
+}
