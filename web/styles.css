@@ -3531,7 +3531,7 @@ html[lang="en"] .brand-sub { font-size: 12px; padding-left: 8px; }
 
 
 /* ---------- Round 2 acceptance fixes ---------- */
-section[id] { scroll-margin-top: calc(var(--header-h, 72px) + 14px); }
+section[id] { scroll-margin-top: 22px; }
 .stat-item[hidden], .stat-sep[hidden], .dl-stat[hidden], .stats-sep[hidden] { display: none; }
 .hero-inner { min-height: clamp(400px, calc(100vh - 230px), 620px); }
 .capture-window.is-idle .tally-pill { visibility: hidden; opacity: 0; transform: translateY(-6px); }
@@ -3608,7 +3608,7 @@ html[lang="en"] .pitch h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.
   .spec-item svg { width: 16px; height: 16px; }
 }
 
-section[id] { scroll-margin-top: calc(var(--header-h, 74px) + 22px); }
+section[id] { scroll-margin-top: 22px; }
 
 /* Round 3: short-viewport English hero spacing. */
 @media (max-height: 820px) and (min-width: 980px) {
