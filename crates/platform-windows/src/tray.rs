@@ -28,8 +28,9 @@ use windows::Win32::UI::Shell::{
     NIM_MODIFY, NOTIFY_ICON_DATA_FLAGS, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, KillTimer, PostMessageW, PostQuitMessage,
+    AllowSetForegroundWindow, AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+    DestroyWindow, DispatchMessageW, FindWindowExW, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId,
+    IsWindow, KillTimer, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowsHookExW, TrackPopupMenu, TranslateMessage,
     UnhookWindowsHookEx, HHOOK, HICON, HWND_MESSAGE, KBDLLHOOKSTRUCT, MF_GRAYED,
     MF_SEPARATOR, MF_STRING, MSG, SM_CXSMICON, TPM_RIGHTBUTTON, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
@@ -58,6 +59,8 @@ const WM_RECORDER_STOPPED: u32 = WM_APP + 3;
 const WM_UPDATE_CHECK: u32 = WM_APP + 4;
 /// 自动更新线程结束后通知主窗口，wparam=1 表示已替换程序即将退出。
 const WM_UPDATE_APPLY: u32 = WM_APP + 5;
+/// 第二次启动时通知已存在的实例把设置窗口调到前台。
+const WM_SHOW_SETTINGS: u32 = WM_APP + 6;
 const HOTKEY_START: i32 = 1;
 const HOTKEY_PAUSE: i32 = 2;
 const TIMER_IDLE_DIAG: usize = 1;
@@ -175,7 +178,7 @@ static APP: Mutex<Option<App>> = Mutex::new(None);
 /// 托盘常驻，直到用户退出。
 pub fn run(settings: Settings) -> Result<()> {
     let Some(_instance) = single_instance()? else {
-        log::info("已经有一个 RECFrame 在运行，这次启动退出");
+        notify_existing_instance();
         return Ok(());
     };
 
@@ -333,6 +336,43 @@ pub fn run(settings: Settings) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 第二次双击程序时，不静默退出，而是通知已存在的托盘实例打开并激活设置窗口。
+fn notify_existing_instance() {
+    let Some(hwnd) = existing_tray_window() else {
+        log::info("已经有一个 RECFrame 在运行，但没找到已有托盘窗口，这次启动退出");
+        return;
+    };
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != 0 {
+            let _ = AllowSetForegroundWindow(pid);
+        }
+        match PostMessageW(Some(hwnd), WM_SHOW_SETTINGS, WPARAM(0), LPARAM(0)) {
+            Ok(()) => log::info(format!("已经有一个 RECFrame 在运行，已通知它显示设置窗口（PID {pid}）")),
+            Err(err) => log::error(format!("通知已有 RECFrame 打开设置失败：{err}")),
+        }
+    }
+}
+
+fn existing_tray_window() -> Option<HWND> {
+    if let Some(dir) = std::env::var_os("RECFRAME_SETTINGS_DIR") {
+        let path = std::path::PathBuf::from(dir).join("tray_hwnd.txt");
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if let Ok(raw) = text.trim().parse::<isize>() {
+                let hwnd = HWND(raw as *mut c_void);
+                if unsafe { IsWindow(Some(hwnd)).as_bool() } {
+                    return Some(hwnd);
+                }
+            }
+        }
+    }
+    unsafe {
+        let class = wide(CLASS_NAME);
+        FindWindowExW(Some(HWND_MESSAGE), None, PCWSTR(class.as_ptr()), PCWSTR::null()).ok()
+    }
 }
 
 fn isolated_test_env() -> bool {
@@ -902,6 +942,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 }
                 _ => {}
             }
+            LRESULT(0)
+        }
+        WM_SHOW_SETTINGS => {
+            open_settings(hwnd);
             LRESULT(0)
         }
         WM_TRAY => {

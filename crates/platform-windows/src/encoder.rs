@@ -158,7 +158,7 @@ impl Encoder {
                         VideoCodec::H264 => if config.high_profile { "H.264 High" } else { "H.264 Main" },
                     };
                     let rate_label = if request.quality_vbr {
-                        "智能画质 VBR (Q80)".to_string()
+                        format!("智能画质 VBR（目标 {:.1} Mbps）", request.bitrate_bps as f64 / 1_000_000.0)
                     } else {
                         format!("固定码率 {:.1} Mbps", request.bitrate_bps as f64 / 1_000_000.0)
                     };
@@ -302,7 +302,7 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
         writer
             .SetInputMediaType(video_stream, &video_input, None::<&IMFAttributes>)
             .map_err(fail("设置画面输入类型"))?;
-        configure_encoder(&writer, video_stream, config.codec, keyframe_spacing, request.quality_vbr, bitrate);
+        configure_encoder(&writer, video_stream, config.codec, keyframe_spacing, bitrate);
         log_pipeline(&writer, video_stream, "画面");
 
         let audio_stream = match config.audio {
@@ -433,13 +433,12 @@ unsafe fn set_bool_prop(api: &ICodecAPI, key: &GUID, val: bool) {
     let _ = api.SetValue(key, &value);
 }
 
-/// 枚举转换链并给支持 ICodecAPI 的视频编码器配置智能画质 VBR / 固定码率、CABAC 与关键帧间隔。
+/// 枚举转换链并给支持 ICodecAPI 的视频编码器配置 VBR 码率、CABAC 与关键帧间隔。
 unsafe fn configure_encoder(
     writer: &IMFSinkWriter,
     stream: u32,
     codec: VideoCodec,
     keyframe_frames: u32,
-    quality_vbr: bool,
     bitrate_bps: u32,
 ) {
     let Ok(ex) = writer.cast::<IMFSinkWriterEx>() else {
@@ -461,21 +460,14 @@ unsafe fn configure_encoder(
         if codec == VideoCodec::H264 {
             set_bool_prop(&api, &CODECAPI_AVEncH264CABACEnable, true);
         }
-        if quality_vbr {
-            set_u32_prop(
-                &api,
-                &CODECAPI_AVEncCommonRateControlMode,
-                eAVEncCommonRateControlMode_Quality.0 as u32,
-            );
-            set_u32_prop(&api, &CODECAPI_AVEncCommonQuality, 80);
-        } else {
-            set_u32_prop(
-                &api,
-                &CODECAPI_AVEncCommonRateControlMode,
-                eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32,
-            );
-            set_u32_prop(&api, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps);
-            set_u32_prop(&api, &CODECAPI_AVEncCommonMaxBitRate, bitrate_bps.saturating_mul(3) / 2);
-        }
+        // 智能画质与固定码率都把目标码率真正下发给编码器。
+        // 之前智能画质走 Quality 模式，Q80 会把 1080p60 推到 47 Mbps 以上，70 秒就 416 MB。
+        set_u32_prop(
+            &api,
+            &CODECAPI_AVEncCommonRateControlMode,
+            eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32,
+        );
+        set_u32_prop(&api, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps);
+        set_u32_prop(&api, &CODECAPI_AVEncCommonMaxBitRate, bitrate_bps.saturating_mul(3) / 2);
     }
 }

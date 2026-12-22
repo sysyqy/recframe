@@ -438,7 +438,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     let _ = fs::create_dir_all(&cache_dir);
     let _ = fs::write(cache_dir.join("current.recording"), request.path.to_string_lossy().as_bytes());
 
-    let bitrate_bps = settings.bitrate.target_bps(width, height, fps);
+    let bitrate_bps = settings.bitrate.target_bps_for(settings.codec, width, height, fps);
     let quality_vbr = settings.bitrate.is_quality_vbr();
     let mut source = SampleSource::new(&device, item.frame_width, item.frame_height, item.source_rect, width, height, fps)?;
     let (mut sender, mut receiver) = mpsc::channel::<Msg>();
@@ -584,7 +584,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         }
     };
     let rate_desc = if quality_vbr {
-        "智能画质".to_string()
+        format!("智能画质（目标 {:.1} Mbps）", bitrate_bps as f64 / 1_000_000.0)
     } else {
         format!("{:.1} Mbps", bitrate_bps as f64 / 1_000_000.0)
     };

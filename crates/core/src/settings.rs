@@ -179,10 +179,19 @@ pub const BITRATE_CHOICES: &[u32] = &[8, 16, 32, 50];
 
 impl BitrateMode {
     pub fn target_bps(self, width: u32, height: u32, fps: u32) -> u32 {
+        self.target_bps_for(VideoCodec::H264, width, height, fps)
+    }
+
+    /// 按编码器计算目标码率：智能画质下 H.265 使用约 57% 的码率即可达到接近画质。
+    pub fn target_bps_for(self, codec: VideoCodec, width: u32, height: u32, fps: u32) -> u32 {
         match self {
             Self::Auto => {
                 let pixels_per_second = width as u64 * height as u64 * fps.max(1) as u64;
-                let bits = pixels_per_second * 7 / 100;
+                let per_mille = match codec {
+                    VideoCodec::H264 => 70,
+                    VideoCodec::Hevc => 40,
+                };
+                let bits = pixels_per_second * per_mille / 1000;
                 bits.clamp(2_000_000, 25_000_000) as u32
             }
             Self::FixedMbps(mbps) => mbps.clamp(1, 200) * 1_000_000,
@@ -947,6 +956,7 @@ mod tests {
         assert_eq!(BitrateMode::FixedMbps(500).target_bps(1920, 1080, 60), 200_000_000);
         assert_eq!(BitrateMode::FixedMbps(0).target_bps(1920, 1080, 60), 1_000_000);
         assert_eq!(BitrateMode::Auto.target_bps(1920, 1080, 60), 8_709_120);
+        assert_eq!(BitrateMode::Auto.target_bps_for(VideoCodec::Hevc, 1920, 1080, 60), 4_976_640);
     }
 
     #[test]

@@ -46,6 +46,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_POPUP, WS_TABSTOP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE,
+};
 
 use crate::audio;
 use crate::modal::{self, ModalAction, ModalRole};
@@ -453,6 +458,9 @@ struct UiState {
     save_anim: f32,
     egg_anim: f32,
     brand_armed: bool,
+    source_w: u32,
+    source_h: u32,
+    source_hz: u32,
 }
 
 unsafe impl Send for UiState {}
@@ -485,13 +493,31 @@ pub fn show_startup_hotkey_error(message: String) {
 }
 
 pub fn focus() {
-    if let Ok(guard) = UI.lock() {
-        if let Some(state) = guard.as_ref() {
-            unsafe {
-                let _ = ShowWindow(state.hwnd, SW_SHOW);
-                let _ = SetForegroundWindow(state.hwnd);
-            }
-        }
+    let hwnd = UI.lock().ok().and_then(|guard| guard.as_ref().map(|state| state.hwnd));
+    if let Some(hwnd) = hwnd {
+        unsafe { activate_window(hwnd); }
+    }
+}
+
+/// 把设置窗口恢复到前台：处理最小化、跨线程前台锁，并以短暂置顶保证窗口不被其他窗口压住。
+pub(crate) unsafe fn activate_window(hwnd: HWND) {
+    if IsIconic(hwnd).as_bool() {
+        let _ = ShowWindow(hwnd, SW_RESTORE);
+    } else {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+    }
+    let fg = GetForegroundWindow();
+    let fg_thread = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
+    let cur_thread = GetCurrentThreadId();
+    let attached = fg_thread != 0 && fg_thread != cur_thread && AttachThreadInput(cur_thread, fg_thread, true).as_bool();
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+    let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+    let _ = BringWindowToTop(hwnd);
+    let _ = SetForegroundWindow(hwnd);
+    let _ = SetFocus(Some(hwnd));
+    if attached {
+        let _ = AttachThreadInput(cur_thread, fg_thread, false);
     }
 }
 
@@ -591,6 +617,25 @@ fn page1_hold_dropdown(w: i32) -> Frame {
 
 fn page2_row_y(i: i32) -> i32 {
     260 + i * 36
+}
+
+fn volume_hint_for(draft: &DraftState, source_w: u32, source_h: u32, source_hz: u32) -> String {
+    let (width, height) = recframe_core::settings::output_size(source_w, source_h, draft.resolution_mode());
+    let fps = draft.fps_mode().requested(source_hz);
+    let bps = draft
+        .bitrate_mode()
+        .target_bps_for(draft.codec, width, height, fps) as f64;
+    let audio = if draft.record_system_audio || draft.record_microphone {
+        1.44
+    } else {
+        0.0
+    };
+    let mb_per_min = bps * 60.0 / 8.0 / 1_000_000.0 + audio;
+    if mb_per_min >= 100.0 {
+        format!("约 {mb_per_min:.0} MB/分钟")
+    } else {
+        format!("约 {mb_per_min:.1} MB/分钟")
+    }
 }
 
 fn page2_fps_dropdown(w: i32) -> Frame {
@@ -868,6 +913,17 @@ pub fn open(owner: HWND, current: &Settings) {
         let mic_idx = mic_ids.iter().position(|id| *id == current.mic_device).unwrap_or(0);
         let draft = DraftState::from_settings(current, mic_idx);
         let target_thumb = target_thumb_for(current.target, current.last_target);
+        let monitor = crate::targets::mouse_monitor()
+            .or_else(|_| crate::targets::monitor_by_index(0))
+            .ok();
+        let (source_w, source_h, source_hz) = match monitor {
+            Some(m) => (
+                (m.rect.right - m.rect.left).max(2) as u32,
+                (m.rect.bottom - m.rect.top).max(2) as u32,
+                m.refresh_hz,
+            ),
+            None => (1920, 1080, 60),
+        };
 
         if let Ok(mut guard) = UI.lock() {
             *guard = Some(UiState {
@@ -894,6 +950,9 @@ pub fn open(owner: HWND, current: &Settings) {
                 save_anim: 0.0,
                 egg_anim: 0.0,
                 brand_armed: false,
+                source_w,
+                source_h,
+                source_hz,
             });
         }
         populate_edits(hwnd, current);
@@ -907,7 +966,7 @@ pub fn open(owner: HWND, current: &Settings) {
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetTimer(Some(hwnd), TIMER_TARGET_THUMB, THUMB_REFRESH_MS, None);
         let _ = UpdateWindow(hwnd);
-        let _ = SetForegroundWindow(hwnd);
+        activate_window(hwnd);
     }
 }
 
@@ -1425,6 +1484,9 @@ struct View<'a> {
     dirty: bool,
     save_anim: f32,
     egg_anim: f32,
+    source_w: u32,
+    source_h: u32,
+    source_hz: u32,
     mic_names: &'a [String],
     preview: Option<&'a PreviewFields>,
     target_thumb: Option<&'a crate::targets::Thumb>,
@@ -1794,6 +1856,14 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             }
             draw_label(canvas, res.font_body, "视频编码", Frame::new(CONTENT_X + PAD_R, page2_row_y(3), 200, 38), ui::INK, s);
             draw_label(canvas, res.font_body, "视频码率", Frame::new(CONTENT_X + PAD_R, page2_row_y(4), 200, 38), ui::INK, s);
+            draw_label(
+                canvas,
+                res.font_sub,
+                &volume_hint_for(draft, view.source_w, view.source_h, view.source_hz),
+                Frame::new(292, page2_row_y(4), 136, 38),
+                ui::INK_SUB,
+                s,
+            );
             if draft.bitrate_custom() {
                 draw_label(canvas, res.font_sub, "Mbps", Frame::new(484, page2_row_y(4) + 5, 44, 28), ui::INK_MUTED, s);
                 if let Some(p) = view.preview {
@@ -2002,14 +2072,6 @@ fn target_thumb_for(
     }
 }
 
-fn refresh_target_thumb(st: &mut UiState) {
-    let next = target_thumb_for(st.draft.target, st.current.last_target);
-    // 显示器/窗口抓取失败时保留上一帧；Last 没有历史目标才允许清空。
-    if next.is_some() || (st.draft.target == TargetMode::Last && st.current.last_target.is_none()) {
-        st.target_thumb = next;
-    }
-}
-
 unsafe fn refresh_dirty(hwnd: HWND) {
     let new_dirty = is_dirty(hwnd);
     if let Ok(mut g) = UI.lock() {
@@ -2024,8 +2086,8 @@ unsafe fn refresh_dirty(hwnd: HWND) {
     }
 }
 
-unsafe fn invalidate_anim(hwnd: HWND, st: &UiState) {
-    let save = save_rect(st.logical_h);
+unsafe fn invalidate_anim(hwnd: HWND, logical_h: i32) {
+    let save = save_rect(logical_h);
     let brand = brand_rect();
     let sr = RECT {
         left: save.x - 2,
@@ -2046,6 +2108,7 @@ unsafe fn invalidate_anim(hwnd: HWND, st: &UiState) {
 
 unsafe fn anim_step(hwnd: HWND) {
     let mut settled = true;
+    let mut redraw = None;
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
             let target = if st.dirty { 1.0 } else { 0.0 };
@@ -2063,9 +2126,13 @@ unsafe fn anim_step(hwnd: HWND) {
                 st.egg_anim = 0.0;
             }
             if !settled {
-                invalidate_anim(hwnd, st);
+                redraw = Some(st.logical_h);
             }
         }
+    }
+    // 必须先在锁外释放 UI，再 UpdateWindow：WM_PAINT 会再次获取 UI 锁，同线程重入会死锁。
+    if let Some(logical_h) = redraw {
+        invalidate_anim(hwnd, logical_h);
     }
     if settled {
         let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
@@ -2321,13 +2388,23 @@ unsafe fn clean_cache_now(hwnd: HWND) {
 }
 
 unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
+    collect_with_checks(hwnd, current, true)
+}
+
+unsafe fn collect_for_dirty(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
+    collect_with_checks(hwnd, current, false)
+}
+
+unsafe fn collect_with_checks(hwnd: HWND, current: &Settings, verify: bool) -> Result<Settings, String> {
     let output_dir_text = get_text(hwnd, ID_DIR_EDIT);
     if output_dir_text.is_empty() {
         return Err("保存目录不能为空。".to_string());
     }
     let output_dir = std::path::PathBuf::from(output_dir_text);
-    if let Err(err) = recorder::probe_writable(&output_dir) {
-        return Err(format!("保存目录不可写：{err}"));
+    if verify {
+        if let Err(err) = recorder::probe_writable(&output_dir) {
+            return Err(format!("保存目录不可写：{err}"));
+        }
     }
     let draft = UI
         .lock()
@@ -2343,13 +2420,15 @@ unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
     if start_stop.key == 0 || pause_resume.key == 0 {
         return Err("快捷键还没按下：请点击按钮后按一个键。".to_string());
     }
-    let conflict = UI
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|st| key_conflict_text(&st.draft, &st.current)));
-    if let Some(msg) = conflict {
-        if !msg.is_empty() {
-            return Err(format!("保存被拒绝：{msg}"));
+    if verify {
+        let conflict = UI
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|st| key_conflict_text(&st.draft, &st.current)));
+        if let Some(msg) = conflict {
+            if !msg.is_empty() {
+                return Err(format!("保存被拒绝：{msg}"));
+            }
         }
     }
 
@@ -2440,7 +2519,7 @@ unsafe fn is_dirty(hwnd: HWND) -> bool {
     let Some(current) = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.current.clone())) else {
         return false;
     };
-    match collect(hwnd, &current) {
+    match collect_for_dirty(hwnd, &current) {
         Ok(settings) => settings.serialize() != current.serialize(),
         Err(_) => true,
     }
@@ -2727,25 +2806,43 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             match wparam.0 {
                 TIMER_UI_ANIM => anim_step(hwnd),
                 TIMER_TARGET_THUMB => {
-                    let (page, scale, visible) = {
-                        let Ok(mut g) = UI.lock() else { return LRESULT(0) };
-                        let Some(st) = g.as_mut() else { return LRESULT(0) };
+                    let snap = {
+                        let Ok(g) = UI.lock() else { return LRESULT(0) };
+                        let Some(st) = g.as_ref() else { return LRESULT(0) };
                         if st.page == 2 {
-                            refresh_target_thumb(st);
+                            Some((st.draft.target, st.current.last_target, st.scale))
+                        } else {
+                            None
                         }
-                        (st.page, st.scale, st.page == 2 && !crate::modal::is_open())
                     };
-                    if visible {
-                        let thumb = page2_thumb_outer();
-                        let rc = RECT {
-                            left: (thumb.x as f32 * scale).round() as i32,
-                            top: (thumb.y as f32 * scale).round() as i32,
-                            right: (thumb.right() as f32 * scale).round() as i32,
-                            bottom: (thumb.bottom() as f32 * scale).round() as i32,
-                        };
-                        let _ = InvalidateRect(Some(hwnd), Some(&rc as *const RECT), false);
+                    // 缩略图抓屏放在 UI 锁外，避免 GDI 抓屏阻塞设置页消息循环。
+                    if let Some((target, last_target, scale)) = snap {
+                        let next = target_thumb_for(target, last_target);
+                        let keep = next.is_some()
+                            || (target == TargetMode::Last && last_target.is_none());
+                        if keep {
+                            if let Ok(mut g) = UI.lock() {
+                                if let Some(st) = g.as_mut() {
+                                    if st.page == 2
+                                        && st.draft.target == target
+                                        && st.current.last_target == last_target
+                                    {
+                                        st.target_thumb = next;
+                                    }
+                                }
+                            }
+                        }
+                        if !crate::modal::is_open() {
+                            let thumb = page2_thumb_outer();
+                            let rc = RECT {
+                                left: (thumb.x as f32 * scale).round() as i32,
+                                top: (thumb.y as f32 * scale).round() as i32,
+                                right: (thumb.right() as f32 * scale).round() as i32,
+                                bottom: (thumb.bottom() as f32 * scale).round() as i32,
+                            };
+                            let _ = InvalidateRect(Some(hwnd), Some(&rc as *const RECT), false);
+                        }
                     }
-                    let _ = page;
                 }
                 TIMER_BRAND_CLICK => {
                     let _ = KillTimer(Some(hwnd), TIMER_BRAND_CLICK);
@@ -2791,6 +2888,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                                 dirty: st.dirty,
                                 save_anim: st.save_anim,
                                 egg_anim: st.egg_anim,
+                                source_w: st.source_w,
+                                source_h: st.source_h,
+                                source_hz: st.source_hz,
                                 mic_names: &st.mic_names,
                                 preview: None,
                                 target_thumb: st.target_thumb.as_ref(),
@@ -3150,6 +3250,9 @@ mod tests {
             dirty: false,
             save_anim: 1.0,
             egg_anim: 0.0,
+            source_w: 1920,
+            source_h: 1080,
+            source_hz: 60,
             mic_names: &mic_names,
             preview: Some(&fields),
             target_thumb: None,
@@ -3287,6 +3390,9 @@ mod tests {
                     dirty: false,
                     save_anim: 1.0,
                     egg_anim: 0.0,
+                    source_w: 1920,
+                    source_h: 1080,
+                    source_hz: 60,
                     mic_names: &mic_names,
                     preview: Some(&fields),
                     target_thumb: None,
@@ -3347,6 +3453,9 @@ mod tests {
                     dirty: patch.dirty,
                     save_anim: patch.save_anim,
                     egg_anim: 0.0,
+                    source_w: 1920,
+                    source_h: 1080,
+                    source_hz: 60,
                     mic_names: &mic_names,
                     preview: Some(&fields),
                     target_thumb: patch.thumb.then_some(&thumb),
@@ -3390,6 +3499,9 @@ mod tests {
                     dirty: true,
                     save_anim,
                     egg_anim: 0.0,
+                    source_w: 1920,
+                    source_h: 1080,
+                    source_hz: 60,
                     mic_names: &mic_names,
                     preview: Some(&fields),
                     target_thumb: None,
@@ -3741,6 +3853,9 @@ mod tests {
                 dirty: true,
                 save_anim: 1.0,
                 egg_anim: 0.0,
+                source_w: 1920,
+                source_h: 1080,
+                source_hz: 60,
                 mic_names: &mic_names,
                 preview: None,
                 target_thumb: None,
@@ -3770,6 +3885,9 @@ mod tests {
                 target_thumb: None,
                 save_anim: 1.0,
                 egg_anim: 0.0,
+                source_w: 1920,
+                source_h: 1080,
+                source_hz: 60,
                 brand_armed: false,
             };
             draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, 1.0);
