@@ -891,7 +891,7 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
     };
     ensure_hold_hook(new_settings.hold_stop_ms != 0);
     log::info(format!(
-        "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，提示音={:?}，复制视频文件={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
+        "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，边框录入成片={}，时间码录入成片={}，提示音={:?}，复制视频文件={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
         new_settings.output_dir.display(),
         new_settings.fps.describe(),
         new_settings.resolution.describe(),
@@ -901,6 +901,8 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         new_settings.autostart,
         new_settings.show_border,
         new_settings.border_width,
+        new_settings.record_border,
+        new_settings.record_control_bar,
         new_settings.sound_style,
         new_settings.copy_path,
         new_settings.notify_saved,
@@ -1325,9 +1327,8 @@ fn overlay_spec(rect: windows::Win32::Foundation::RECT, mode: OverlayMode, setti
         mode,
         start_stop: settings.start_stop.describe(),
         pause_resume: settings.pause_resume.describe(),
-        // record_border / record_control_bar 开关已移除；旧默认值为不把边框和控制栏录进成片。
-        exclude_border: true,
-        exclude_bar: true,
+        exclude_border: !settings.record_border,
+        exclude_bar: !settings.record_control_bar,
         border_px: settings.border_width.px(),
     }
 }

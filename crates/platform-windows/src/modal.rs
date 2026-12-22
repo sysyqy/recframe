@@ -71,6 +71,8 @@ struct ModalState {
     default: usize,
     cancel: usize,
     fonts: ModalFonts,
+    /// 设置窗内弹窗的背景底图：与父窗客户区同尺寸的 BGRA 像素，绘制时压暗后铺在卡片下面。
+    backdrop: Option<Vec<u32>>,
 }
 
 static MODAL: Mutex<Option<ModalState>> = Mutex::new(None);
@@ -122,6 +124,14 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             body: ui::make_font_face(dpi, 13.0, 400, ui::FONT_SERIF),
             button: ui::make_font_face(dpi, 12.5, 500, ui::FONT_SERIF),
         };
+        let backdrop = if child_of_visible && crate::settings_ui::window() == Some(parent) {
+            crate::settings_ui::modal_backdrop(
+                parent_bounds.right - parent_bounds.left,
+                parent_bounds.bottom - parent_bounds.top,
+            )
+        } else {
+            None
+        };
         let state = ModalState {
             hwnd: 0,
             title: title.to_string(),
@@ -132,6 +142,7 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             default,
             cancel,
             fonts,
+            backdrop,
         };
         if MODAL.lock().ok().as_mut().and_then(|guard| guard.replace(state)).is_some() {
             log::warn("已有一个 RECFrame 模态框未关闭");
@@ -274,6 +285,15 @@ fn dim_color(src: (u8, u8, u8), alpha: f32) -> (u8, u8, u8) {
     )
 }
 
+fn dim_pixel(src: u32, alpha: f32) -> u32 {
+    let a = alpha.clamp(0.0, 1.0);
+    let inv = 1.0 - a;
+    let r = (((src >> 16) & 0xFF) as f32 * inv + 20.0 * a).round().clamp(0.0, 255.0) as u32;
+    let g = (((src >> 8) & 0xFF) as f32 * inv + 20.0 * a).round().clamp(0.0, 255.0) as u32;
+    let b = ((src & 0xFF) as f32 * inv + 19.0 * a).round().clamp(0.0, 255.0) as u32;
+    0xFF00_0000 | (r << 16) | (g << 8) | b
+}
+
 unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
     let mut ps = PAINTSTRUCT::default();
     let hdc = BeginPaint(hwnd, &mut ps);
@@ -288,17 +308,6 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
     let dpi = GetDpiForWindow(hwnd).max(96) as i32;
     let s = (dpi as f32 / 96.0).max(1.0);
 
-    // 形状先全部画到 CPU 像素缓冲并刷进 DIB，再在 DIB 上写文字，避免 flush 把文字盖掉。
-    canvas.surface.fill(dim_color(ui::CANVAS, 0.38));
-
-    let card_w = (440.0 * s).round() as i32;
-    let card_h = (220.0 * s).round() as i32;
-    let card_x = ((w - card_w) / 2).max(12);
-    let card_y = ((h - card_h) / 2).max(12);
-    let radius = 12.0 * s;
-    canvas.surface.fill_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, ui::CARD, 1.0);
-    canvas.surface.stroke_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, 1.0, ui::BORDER_STRONG, 1.0);
-
     let mut guard = match MODAL.lock() {
         Ok(guard) => guard,
         Err(_) => {
@@ -310,6 +319,30 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         let _ = EndPaint(hwnd, &mut ps);
         return LRESULT(0);
     };
+
+    // 形状先全部画到 CPU 像素缓冲并刷进 DIB，再在 DIB 上写文字，避免 flush 把文字盖掉。
+    // 设置窗内弹窗铺当前设置页的压暗快照，背景不会变成一整片空白；托盘的独立弹窗仍用纯色压暗。
+    let bg_ok = state
+        .backdrop
+        .as_ref()
+        .map(|bg| bg.len() == (w.max(1) as usize) * (h.max(1) as usize))
+        .unwrap_or(false);
+    if bg_ok {
+        let bg = state.backdrop.as_ref().unwrap();
+        for (dst, src) in canvas.surface.pixels.iter_mut().zip(bg.iter()) {
+            *dst = dim_pixel(*src, 0.38);
+        }
+    } else {
+        canvas.surface.fill(dim_color(ui::CANVAS, 0.38));
+    }
+
+    let card_w = (440.0 * s).round() as i32;
+    let card_h = (220.0 * s).round() as i32;
+    let card_x = ((w - card_w) / 2).max(12);
+    let card_y = ((h - card_h) / 2).max(12);
+    let radius = 12.0 * s;
+    canvas.surface.fill_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, ui::CARD, 1.0);
+    canvas.surface.stroke_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, 1.0, ui::BORDER_STRONG, 1.0);
 
     let pad = (24.0 * s).round() as i32;
     let button_h = (36.0 * s).round() as i32;

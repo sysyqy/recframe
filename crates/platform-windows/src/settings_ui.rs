@@ -165,6 +165,8 @@ const ID_SOUND_SYSTEM: i32 = 1401;
 const ID_MIC: i32 = 1402;
 const ID_MIC_DEVICE: i32 = 1403;
 const ID_SHOW_BORDER: i32 = 1501;
+const ID_RECORD_BORDER: i32 = 1502;
+const ID_RECORD_BAR: i32 = 1503;
 const ID_SOUND_EFFECTS: i32 = 1504;
 const ID_BORDER_WIDTH: i32 = 1506;
 const ID_SOUND_STYLE: i32 = 1507;
@@ -217,6 +219,8 @@ struct DraftState {
     record_system_audio: bool,
     record_microphone: bool,
     show_border: bool,
+    record_border: bool,
+    record_control_bar: bool,
     sound_effects: bool,
     trim_memory: bool,
     auto_clean_cache: bool,
@@ -278,6 +282,8 @@ impl DraftState {
             record_system_audio: s.record_system_audio,
             record_microphone: s.record_microphone,
             show_border: s.show_border,
+            record_border: s.record_border,
+            record_control_bar: s.record_control_bar,
             sound_effects: s.sound_effects,
             trim_memory: s.trim_memory,
             auto_clean_cache: s.auto_clean_cache,
@@ -484,6 +490,34 @@ pub fn window() -> Option<HWND> {
     UI.lock().ok().and_then(|guard| guard.as_ref().map(|state| state.hwnd))
 }
 
+/// 给设置窗内的模态弹窗生成一张当前页面的底图，弹窗在其上压暗后画卡片，避免背景变成一片空白。
+pub(crate) fn modal_backdrop(w: i32, h: i32) -> Option<Vec<u32>> {
+    let guard = UI.lock().ok()?;
+    let st = guard.as_ref()?;
+    let mut canvas = DibCanvas::new(w, h)?;
+    let view = View {
+        page: st.page,
+        hover: None,
+        pressed: None,
+        open_dropdown: None,
+        dropdown_highlight: 0,
+        capture_slot: None,
+        focus_edit: None,
+        dirty: st.dirty,
+        save_anim: st.save_anim,
+        egg_anim: 0.0,
+        source_w: st.source_w,
+        source_h: st.source_h,
+        source_hz: st.source_hz,
+        mic_names: &st.mic_names,
+        preview: None,
+        target_thumb: st.target_thumb.as_ref(),
+    };
+    paint_settings_ui(&mut canvas, &st.draft, &st.res, st.scale, &view);
+    canvas.read_back_pixels();
+    Some(canvas.surface.pixels.clone())
+}
+
 pub fn show_startup_hotkey_error(message: String) {
     let Ok(mut guard) = UI.lock() else { return };
     let Some(state) = guard.as_mut() else { return };
@@ -670,6 +704,15 @@ fn page3_border_dropdown() -> Frame {
     Frame::new(312, 262, 132, 28)
 }
 
+// 声音与取景页右侧四个开关等距排在一张 230 高的卡片内，和左侧预览卡上下对齐。
+fn page3_toggle_row(index: i32) -> i32 {
+    88 + index * 52
+}
+
+fn page3_toggle_h() -> i32 {
+    52
+}
+
 fn page3_sound_dropdown(w: i32) -> Frame {
     Frame::new(content_right(w) - PAD_R - 184, 328, 184, 28)
 }
@@ -679,9 +722,9 @@ fn page3_mic_dropdown(w: i32) -> Frame {
 }
 
 fn edit_inner(field: Frame) -> Frame {
-    // 原生 EDIT 不会像自绘标签那样按整框 DT_VCENTER 排版；把控件高度收窄并在字段框内垂直居中。
-    let edit_h = 24.min(field.h);
-    let edit_y = field.y + ((field.h - edit_h) / 2);
+    // 原生单行 EDIT 的文字贴控件顶部排，不是按整框垂直居中；把控件收矮并略往下挪，让文字基线和标签、按钮对齐。
+    let edit_h = 20.min(field.h);
+    let edit_y = field.y + ((field.h - edit_h) / 2).max(0) + 2;
     Frame::new(field.x + 6, edit_y, (field.w - 12).max(10), edit_h)
 }
 
@@ -710,6 +753,8 @@ fn toggle_checked(draft: &DraftState, id: i32) -> bool {
         ID_SOUND_SYSTEM => draft.record_system_audio,
         ID_MIC => draft.record_microphone,
         ID_SHOW_BORDER => draft.show_border,
+        ID_RECORD_BORDER => draft.record_border,
+        ID_RECORD_BAR => draft.record_control_bar,
         ID_SOUND_EFFECTS => draft.sound_effects,
         ID_COPY_PATH => draft.copy_path,
         ID_NOTIFY_SAVED => draft.notify_saved,
@@ -719,7 +764,17 @@ fn toggle_checked(draft: &DraftState, id: i32) -> bool {
     }
 }
 
+fn toggle_disabled(draft: &DraftState, id: i32) -> bool {
+    match id {
+        ID_RECORD_BORDER | ID_RECORD_BAR => !draft.show_border,
+        _ => false,
+    }
+}
+
 fn toggle_draft(draft: &mut DraftState, id: i32) -> bool {
+    if toggle_disabled(draft, id) {
+        return false;
+    }
     match id {
         ID_AUTOSTART => draft.autostart = !draft.autostart,
         ID_TRIM => draft.trim_memory = !draft.trim_memory,
@@ -728,6 +783,8 @@ fn toggle_draft(draft: &mut DraftState, id: i32) -> bool {
         ID_SOUND_SYSTEM => draft.record_system_audio = !draft.record_system_audio,
         ID_MIC => draft.record_microphone = !draft.record_microphone,
         ID_SHOW_BORDER => draft.show_border = !draft.show_border,
+        ID_RECORD_BORDER => draft.record_border = !draft.record_border,
+        ID_RECORD_BAR => draft.record_control_bar = !draft.record_control_bar,
         ID_SOUND_EFFECTS => draft.sound_effects = !draft.sound_effects,
         ID_COPY_PATH => draft.copy_path = !draft.copy_path,
         ID_NOTIFY_SAVED => draft.notify_saved = !draft.notify_saved,
@@ -794,8 +851,14 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
         }
         _ => {
             let r_right = 502 + 256 - PAD_R;
-            z.push((toggle_zone(r_right, 76, ROW_H), Action::Toggle(ID_SHOW_BORDER)));
-            z.push((toggle_zone(r_right, 208, ROW_H), Action::Toggle(ID_SOUND_EFFECTS)));
+            for (row, id) in [
+                (page3_toggle_row(0), ID_SHOW_BORDER),
+                (page3_toggle_row(1), ID_RECORD_BORDER),
+                (page3_toggle_row(2), ID_RECORD_BAR),
+                (page3_toggle_row(3), ID_SOUND_EFFECTS),
+            ] {
+                z.push((toggle_zone(r_right, row, page3_toggle_h()), Action::Toggle(id)));
+            }
             z.push((page3_border_dropdown(), Action::Dropdown(ID_BORDER_WIDTH)));
             z.push((page3_sound_dropdown(w), Action::Dropdown(ID_SOUND_STYLE)));
             z.push((toggle_zone(right, 372, ROW_H), Action::Toggle(ID_SOUND_SYSTEM)));
@@ -1537,7 +1600,8 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         }
 
         if view.dirty || view.save_anim > 0.002 {
-            let a = ease_out_cubic(view.save_anim);
+            // 未保存状态必须完整显示主按钮；旧逻辑依赖 16ms 定时器推进透明度，定时器没触发时按钮会隐形。
+            let a = if view.dirty { 1.0 } else { ease_out_cubic(view.save_anim) };
             let base = save_rect(lh);
             let sv = Frame::new(
                 base.x,
@@ -1658,11 +1722,22 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
 
                 let rx = 502;
                 let r_right = rx + 264 - PAD_R;
-                card_shape(sf, Frame::new(rx, 76, 256, 116), s);
-                divider_shape(sf, rx + PAD_R, 134, 256 - PAD_R * 2, s);
+                card_shape(sf, Frame::new(rx, 76, 256, 230), s);
+                for i in 1..=3 {
+                    let y = page3_toggle_row(i);
+                    divider_shape(sf, rx + PAD_R, y, 256 - PAD_R * 2, s);
+                }
                 let t = |id: i32| view.hover == Some(Action::Toggle(id));
-                toggle_shape(sf, r_right, 90, ROW_H, draft.show_border, t(ID_SHOW_BORDER), true, s);
-                toggle_shape(sf, r_right, 134, ROW_H, draft.sound_effects, t(ID_SOUND_EFFECTS), true, s);
+                for (row, id) in [
+                    (page3_toggle_row(0), ID_SHOW_BORDER),
+                    (page3_toggle_row(1), ID_RECORD_BORDER),
+                    (page3_toggle_row(2), ID_RECORD_BAR),
+                    (page3_toggle_row(3), ID_SOUND_EFFECTS),
+                ] {
+                    let checked = toggle_checked(draft, id);
+                    let enabled = !toggle_disabled(draft, id);
+                    toggle_shape(sf, r_right, row, page3_toggle_h(), checked, t(id), enabled, s);
+                }
 
                 card_shape(sf, Frame::new(CONTENT_X, 318, cw, 56), s);
                 field_shape(sf, page3_sound_dropdown(lw), view.open_dropdown == Some(ID_SOUND_STYLE), true, s);
@@ -1874,8 +1949,27 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         }
         _ => {
             draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 266, 100, 28), ui::INK, s);
-            draw_label(canvas, res.font_body, "显示取景红框与时间码", Frame::new(516, 90, 168, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "播放录制提示音", Frame::new(516, 134, 168, ROW_H), ui::INK, s);
+            let row_label = |i: i32| Frame::new(516, page3_toggle_row(i) + 4, 168, ROW_H);
+            let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
+            let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
+            draw_label(canvas, res.font_body, "显示取景红框与时间码", row_label(0), ui::INK, s);
+            draw_label(
+                canvas,
+                res.font_body,
+                "将取景边框录入成片",
+                row_label(1),
+                if dis_border { ui::INK_DISABLED } else { ui::INK },
+                s,
+            );
+            draw_label(
+                canvas,
+                res.font_body,
+                "将时间码录入成片",
+                row_label(2),
+                if dis_bar { ui::INK_DISABLED } else { ui::INK },
+                s,
+            );
+            draw_label(canvas, res.font_body, "播放录制提示音", row_label(3), ui::INK, s);
             draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 332, 240, 28), ui::INK, s);
             draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 386, 360, ROW_H), ui::INK, s);
             draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD_R, 430, 320, ROW_H), ui::INK, s);
@@ -2495,6 +2589,8 @@ unsafe fn collect_with_checks(hwnd: HWND, current: &Settings, verify: bool) -> R
         start_stop,
         pause_resume,
         show_border: draft.show_border,
+        record_border: draft.record_border,
+        record_control_bar: draft.record_control_bar,
         sound_effects: draft.sound_effects,
         trim_memory: draft.trim_memory,
         auto_clean_cache: draft.auto_clean_cache,
@@ -3748,6 +3844,8 @@ mod tests {
         let Some(canvas) = DibCanvas::new(WIN_W, WIN_H) else { return };
         let right_labels = [
             "显示取景红框与时间码",
+            "将取景边框录入成片",
+            "将时间码录入成片",
             "播放录制提示音",
         ];
         let measured = right_labels
@@ -3759,9 +3857,9 @@ mod tests {
         let scene = Frame::new(196, 88, 288, 162);
         let left = Frame::new(CONTENT_X, 76, 300, 230);
         let border_row = page3_border_dropdown();
-        let right = Frame::new(502, 76, 256, 116);
-        let label = Frame::new(right.x + PAD_R, 90, 168, ROW_H);
-        let track = Frame::new(right.right() - PAD_R - 38, 90 + (ROW_H - 22) / 2, 38, 22);
+        let right = Frame::new(502, 76, 256, 230);
+        let label = Frame::new(right.x + PAD_R, page3_toggle_row(0) + 4, 168, ROW_H);
+        let track = Frame::new(right.right() - PAD_R - 38, page3_toggle_row(0) + (page3_toggle_h() - 22) / 2, 38, 22);
         let sound = Frame::new(CONTENT_X, 318, content_right(WIN_W) - CONTENT_X, 56);
         let sound_row = page3_sound_dropdown(WIN_W);
         let mic = Frame::new(CONTENT_X, 386, content_right(WIN_W) - CONTENT_X, 148);
@@ -3777,7 +3875,14 @@ mod tests {
         assert!(measured <= label.w, "measured={}, label_w={}", measured, label.w);
         assert!(label.w >= 152, "fallback-safe label_w={}", label.w);
         assert!(label.right() + 8 <= track.x);
-        assert!(right.bottom() == 192);
+        assert!(right.bottom() == 306);
+        for i in 0..4 {
+            let row = page3_toggle_row(i);
+            let row_label = Frame::new(right.x + PAD_R, row + 4, 168, ROW_H);
+            let row_track = Frame::new(right.right() - PAD_R - 38, row + (page3_toggle_h() - 22) / 2, 38, 22);
+            assert!(row >= right.y && row + page3_toggle_h() <= right.bottom(), "row {i} outside card");
+            assert!(row_label.right() + 8 <= row_track.x, "row {i} label overlaps toggle");
+        }
         assert!(sound.y > left.bottom());
         assert!(sound_row.y >= sound.y + 10 && sound_row.bottom() + 10 <= sound.bottom());
         assert!(mic.y > sound.bottom());
@@ -3786,14 +3891,16 @@ mod tests {
     }
 
     #[test]
-    fn edit_control_is_vertically_centered_in_field() {
+    fn edit_control_text_baseline_is_pushed_down_inside_field() {
         let field = page0_dir_field();
         let edit = edit_inner(field);
         let top = edit.y - field.y;
         let bottom = field.bottom() - edit.bottom();
-        assert_eq!(top, 2);
+        // 原生单行 EDIT 的文字贴控件顶部排；控件中心比字段中心低 2px，文字才和标签、按钮同一基线。
+        assert_eq!(top, 6);
         assert_eq!(bottom, 2);
-        assert!(edit.h <= field.h);
+        assert_eq!(edit.h, 20);
+        assert!(edit.bottom() <= field.bottom());
     }
 
     #[test]
@@ -3803,9 +3910,15 @@ mod tests {
             let scene_logical = Frame::new(196, 88, 288, 162);
             let scene = Frame::new(scale_i(scene_logical.x), scale_i(scene_logical.y), scale_i(scene_logical.w), scale_i(scene_logical.h));
             let left = Frame::new(scale_i(CONTENT_X), scale_i(76), scale_i(300), scale_i(230));
-            let right = Frame::new(scale_i(502), scale_i(76), scale_i(256), scale_i(116));
-            let label = Frame::new(right.x + scale_i(PAD_R), scale_i(90), scale_i(168), scale_i(ROW_H));
-            let track = Frame::new(right.right() - scale_i(PAD_R) - scale_i(38), scale_i(90) + (scale_i(ROW_H) - scale_i(22)) / 2, scale_i(38), scale_i(22));
+            let right = Frame::new(scale_i(502), scale_i(76), scale_i(256), scale_i(230));
+            let row_y = page3_toggle_row(0);
+            let label = Frame::new(right.x + scale_i(PAD_R), scale_i(row_y + 4), scale_i(168), scale_i(ROW_H));
+            let track = Frame::new(
+                right.right() - scale_i(PAD_R) - scale_i(38),
+                scale_i(row_y) + (scale_i(page3_toggle_h()) - scale_i(22)) / 2,
+                scale_i(38),
+                scale_i(22),
+            );
 
             assert_eq!(scene_logical.w * 9, scene_logical.h * 16);
             assert!(i32::abs(scene.w * 9 - scene.h * 16) <= 16, "scale {scale}");
@@ -3900,5 +4013,27 @@ mod tests {
             let _ = ui::save_surface_bmp(&out.join("settings_dropdown.bmp"), &surface);
             drop(st);
         }
+    }
+
+    #[test]
+    fn record_toggles_default_off_and_follow_border_visibility() {
+        let settings = Settings::default();
+        let mut draft = DraftState::from_settings(&settings, 0);
+        assert!(!draft.record_border);
+        assert!(!draft.record_control_bar);
+        assert!(!toggle_disabled(&draft, ID_RECORD_BORDER));
+        assert!(!toggle_disabled(&draft, ID_RECORD_BAR));
+
+        assert!(toggle_draft(&mut draft, ID_RECORD_BORDER));
+        assert!(toggle_draft(&mut draft, ID_RECORD_BAR));
+        assert!(draft.record_border && draft.record_control_bar);
+
+        assert!(toggle_draft(&mut draft, ID_SHOW_BORDER));
+        assert!(!draft.show_border);
+        assert!(toggle_disabled(&draft, ID_RECORD_BORDER));
+        assert!(toggle_disabled(&draft, ID_RECORD_BAR));
+        assert!(!toggle_draft(&mut draft, ID_RECORD_BORDER));
+        assert!(!toggle_draft(&mut draft, ID_RECORD_BAR));
+        assert!(draft.record_border && draft.record_control_bar);
     }
 }

@@ -490,6 +490,10 @@ pub struct Settings {
     pub start_stop: KeyCombo,
     pub pause_resume: KeyCombo,
     pub show_border: bool,
+    /// 将取景边框录入成片；默认关闭，只显示红框但不写进视频。
+    pub record_border: bool,
+    /// 将时间码录入成片；默认关闭，只在屏幕上显示但不写进视频。
+    pub record_control_bar: bool,
     pub sound_effects: bool,
     pub trim_memory: bool,
     pub auto_clean_cache: bool,
@@ -530,6 +534,8 @@ impl Default for Settings {
             start_stop: KeyCombo::new(MOD_NOREPEAT, VK_SNAPSHOT),
             pause_resume: KeyCombo::new(MOD_SHIFT | MOD_NOREPEAT, VK_SNAPSHOT),
             show_border: true,
+            record_border: false,
+            record_control_bar: false,
             sound_effects: true,
             trim_memory: true,
             auto_clean_cache: true,
@@ -724,6 +730,8 @@ impl Settings {
             self.pause_resume.modifiers, self.pause_resume.key
         ));
         out.push_str(&format!("show_border={}\n", self.show_border));
+        out.push_str(&format!("record_border={}\n", self.record_border));
+        out.push_str(&format!("record_control_bar={}\n", self.record_control_bar));
         out.push_str(&format!("sound_effects={}\n", self.sound_effects));
         out.push_str(&format!("trim_memory={}\n", self.trim_memory));
         out.push_str(&format!("auto_clean_cache={}\n", self.auto_clean_cache));
@@ -845,7 +853,8 @@ impl Settings {
                     }
                 }
                 "show_border" => settings.show_border = parse_bool(value, settings.show_border),
-                // record_border / record_control_bar 是旧版本开关；旧 ini 中出现时直接忽略，保持兼容。
+                "record_border" => settings.record_border = parse_bool(value, settings.record_border),
+                "record_control_bar" => settings.record_control_bar = parse_bool(value, settings.record_control_bar),
                 "sound_effects" => settings.sound_effects = parse_bool(value, settings.sound_effects),
                 "trim_memory" => settings.trim_memory = parse_bool(value, settings.trim_memory),
                 "auto_clean_cache" => settings.auto_clean_cache = parse_bool(value, settings.auto_clean_cache),
@@ -932,6 +941,8 @@ mod tests {
         settings.start_stop = KeyCombo::new(MOD_CONTROL | MOD_NOREPEAT, 0x7B);
         settings.pause_resume = KeyCombo::new(MOD_ALT | MOD_NOREPEAT, 0x7A);
         settings.show_border = false;
+        settings.record_border = true;
+        settings.record_control_bar = true;
         settings.sound_effects = false;
         settings.trim_memory = false;
         settings.auto_clean_cache = false;
@@ -1037,13 +1048,21 @@ mod extra_tests {
     }
 
     #[test]
-    fn old_removed_toggle_keys_are_ignored() {
+    fn record_toggle_keys_round_trip() {
         let text = "record_border=true\nrecord_control_bar=true\nshow_border=false\n";
         let s = Settings::parse(text);
         assert!(!s.show_border);
-        let mut expected = Settings::default();
-        expected.show_border = false;
-        assert_eq!(s, expected);
+        assert!(s.record_border);
+        assert!(s.record_control_bar);
+        let reparsed = Settings::parse(&s.serialize());
+        assert_eq!(s, reparsed);
+    }
+
+    #[test]
+    fn record_toggles_default_to_off() {
+        let s = Settings::default();
+        assert!(!s.record_border);
+        assert!(!s.record_control_bar);
     }
 }
 
