@@ -56,11 +56,14 @@ fn main() -> ExitCode {
     if let Err(err) = log::init(&log::default_path(), once) {
         eprintln!("日志文件打不开：{err}");
     }
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        recframe_core::log::error(format!("程序崩溃：{info}"));
-        default_hook(info);
-    }));
+    #[cfg(debug_assertions)]
+    {
+        let default_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            recframe_core::log::error(format!("程序崩溃：{info}"));
+            default_hook(info);
+        }));
+    }
     if let Err(err) = platform::init() {
         eprintln!("启动失败：{err}");
         return ExitCode::FAILURE;

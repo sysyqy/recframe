@@ -11,7 +11,7 @@ description = "RECFrame 录屏：按一下热键开始和结束的轻量屏幕�
 members = ["crates/core", "crates/platform-windows"]
 
 [workspace.package]
-version = "0.5.12"
+version = "0.6.0"
 
 [[bin]]
 name = "RECFrame"

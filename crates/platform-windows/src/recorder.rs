@@ -421,6 +421,7 @@ pub fn start(request: StartRequest) -> Result<Recorder> {
 }
 
 fn start_inner(request: StartRequest) -> Result<Recorder> {
+    let t_start = Instant::now();
     let settings = request.settings;
     let target = request.target;
     let item = capture::create_item(target)?;
@@ -431,6 +432,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     let fps = settings.fps.requested(monitor_hz).clamp(1, 360);
     let hmon = target.hmon.ok_or_else(|| Error::message("开始录制", "目标缺少显示器"))?;
     let device = GraphicsDevice::for_monitor(hmon)?;
+    let t_dev = t_start.elapsed().as_millis();
 
     fs::create_dir_all(&request.output_dir)
         .map_err(|err| Error::message("创建保存目录", format!("{}：{err}", request.output_dir.display())))?;
@@ -531,9 +533,8 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         }
     }
 
-    if let Some(handle) = request.pre_audio_wait {
-        let _ = handle.join();
-    }
+    let t_enc = t_start.elapsed().as_millis();
+    // 把提示音等待交给音频线程内部执行，不阻塞视频采集和编码器立刻开录。
     let stop = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
     let with_audio = settings.record_system_audio || settings.record_microphone;
@@ -543,7 +544,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
             microphone: settings.record_microphone,
             mic_device: settings.mic_device.clone(),
         };
-        match audio::spawn(sender.clone(), in_flight_audio, stop.clone(), paused.clone(), options) {
+        match audio::spawn(sender.clone(), in_flight_audio, stop.clone(), paused.clone(), options, request.pre_audio_wait) {
             Ok(handle) => Some(handle),
             Err(err) => {
                 log::error(format!("创建音频线程失败：{err}"));
@@ -588,8 +589,9 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     } else {
         format!("{:.1} Mbps", bitrate_bps as f64 / 1_000_000.0)
     };
+    let t_cap = t_start.elapsed().as_millis();
     log::info(format!(
-        "开始录制：{}，采集 {}×{}，输出 {}×{}，请求 {} FPS（显示器 {} Hz），{}，{}，码率 {}，光标{}，输出 {}",
+        "开始录制：{}，采集 {}×{}，输出 {}×{}，请求 {} FPS（显示器 {} Hz），{}，{}，码率 {}，光标{}，启动分段 设备={}ms 编码器={}ms 采集={}ms，输出 {}",
         target.title,
         item.frame_width,
         item.frame_height,
@@ -601,6 +603,9 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         settings.codec.describe(),
         rate_desc,
         if settings.record_cursor { "开" } else { "关" },
+        t_dev,
+        t_enc.saturating_sub(t_dev),
+        t_cap.saturating_sub(t_enc),
         request.path.display()
     ));
     diagnostics::log(

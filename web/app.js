@@ -1,1423 +1,297 @@
-(() => {
+// RECFrame 官网交互脚本：主题切换、语言切换、默认亮红框演示台、同源提示音试听与直接下载提示。
+
+(function () {
+  "use strict";
+
   const root = document.documentElement;
-  // 版本号集中在这里一处；HTML 里的下载链接是未加载 JS 前的兜底，同一版本。
-  const APP_VERSION = "0.5.12";
-  const REPO = "sysyqy/recframe";
-  const ZIP_NAME = `RECFrame-v${APP_VERSION}-windows-x64.zip`;
-  const EXE_NAME = `RECFrame-v${APP_VERSION}.exe`;
-  const ZIP_URL = `https://github.com/${REPO}/releases/download/v${APP_VERSION}/${ZIP_NAME}`;
-  const EXE_URL = `https://github.com/${REPO}/releases/download/v${APP_VERSION}/${EXE_NAME}`;
+  const mediaDark = window.matchMedia("(prefers-color-scheme: dark)");
 
-  // 内存实测数字集中在这一处；客户端拿到最终实测后只改这段。
-  const MEMORY = {
-  idle: { private: "4.34", ws: "19.76", settingsPrivate: "10.49", settingsWs: "31.29" },
-  peak: { private: "81.52", ws: "104.20", profile: "录制峰值 · 1080p60 · 智能画质", codecZh: "H.264 硬编", codecEn: "H.264 hardware encoder" },
-  stopped: { private: "10.05", ws: "6.38", settingsOpenPrivate: "17.51", settingsOpenWs: "57.32" },
-  conditionZh: "RECFrame 内存主口径为私有内存（PrivateUsage / PrivateMemorySize64），2026-12-22 本机 Get-Process 实测，trim_memory=false：Windows 11 x64、Ryzen 9 5900HX / RTX 3060 Laptop、1920×1080@240Hz、125% 缩放、1080p60 H.264；4K / 8K 未实测。工作集（WorkingSet64）仅作参考；修剪会短暂降低工作集，不代表私有内存释放。停录 30 秒且设置窗关闭时私有 10.05 MB，未回落到空闲 4.34 MB；设置窗仍开时私有 17.51 MB。三次连续录制句柄 625→600→605，未随录制次数线性增长；关闭设置窗后私有内存仍高 5,709,824 B、句柄多 213 个（其中 151 个为一次性 EtwRegistration），该残留未解决，如实记录。",
-  conditionEn: "RECFrame memory uses private memory (PrivateUsage / PrivateMemorySize64) as the primary metric, measured locally on 2026-12-22 with Get-Process and trim_memory=false: Windows 11 x64, Ryzen 9 5900HX / RTX 3060 Laptop, 1920×1080@240Hz, 125% scaling, 1080p60 H.264; 4K / 8K were not measured. Working set (WorkingSet64) is reference only; trimming can briefly lower it without releasing private memory. Thirty seconds after stop with Settings closed, private memory was 10.05 MB and had not returned to the idle 4.34 MB; with Settings still open it was 17.51 MB. Handles after three consecutive recordings were 625 → 600 → 605 and did not grow linearly. With Settings closed, private memory is still 5,709,824 B above baseline and handles are 213 higher (151 are one-time EtwRegistration handles); this retention is unresolved and reported as measured."
-};
-const MEM_DETAIL = {
-  idle: {
-    zh: `私有内存 ${MEMORY.idle.private} MB；工作集（参考）${MEMORY.idle.ws} MB。打开设置时私有 ${MEMORY.idle.settingsPrivate} MB、工作集 ${MEMORY.idle.settingsWs} MB。`,
-    en: `Private memory ${MEMORY.idle.private} MB; working set (reference) ${MEMORY.idle.ws} MB. With Settings open: private ${MEMORY.idle.settingsPrivate} MB, working set ${MEMORY.idle.settingsWs} MB.`
-  },
-  peak: {
-    zh: `${MEMORY.peak.profile} · 私有内存 ${MEMORY.peak.private} MB · ${MEMORY.peak.codecZh}；工作集 ${MEMORY.peak.ws} MB（参考）`,
-    en: `${MEMORY.peak.profile} · private memory ${MEMORY.peak.private} MB · ${MEMORY.peak.codecEn}; working set ${MEMORY.peak.ws} MB (reference)`
-  },
-  stopped: {
-    zh: `停录 30 秒且设置窗关闭：私有 ${MEMORY.stopped.private} MB、工作集 ${MEMORY.stopped.ws} MB（参考）；设置窗仍开：私有 ${MEMORY.stopped.settingsOpenPrivate} MB、工作集 ${MEMORY.stopped.settingsOpenWs} MB。私有内存未回落到空闲 ${MEMORY.idle.private} MB。`,
-    en: `Thirty seconds after stop with Settings closed: private ${MEMORY.stopped.private} MB, working set ${MEMORY.stopped.ws} MB (reference); with Settings still open: private ${MEMORY.stopped.settingsOpenPrivate} MB, working set ${MEMORY.stopped.settingsOpenWs} MB. Private memory had not returned to the idle ${MEMORY.idle.private} MB.`
+  // ---- 主题 ----
+  const themeBtn = document.getElementById("theme-toggle");
+  function themeLabel(mode) {
+    const en = root.lang === "en";
+    if (mode === "light") return en ? "Light" : "浅色";
+    if (mode === "dark") return en ? "Dark" : "深色";
+    return en ? "Auto" : "自动";
   }
-};
+  function applyTheme(mode) {
+    const dark = mode === "dark" || (mode === "auto" && mediaDark.matches);
+    root.dataset.themeMode = mode;
+    root.dataset.theme = dark ? "dark" : "light";
+    if (themeBtn) themeBtn.textContent = themeLabel(mode);
+    try { localStorage.setItem("rf-theme", mode); } catch (_) {}
+  }
+  applyTheme(root.dataset.themeMode || "auto");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      const order = ["auto", "light", "dark"];
+      const cur = root.dataset.themeMode || "auto";
+      applyTheme(order[(order.indexOf(cur) + 1) % order.length]);
+    });
+  }
+  if (mediaDark.addEventListener) {
+    mediaDark.addEventListener("change", () => {
+      if ((root.dataset.themeMode || "auto") === "auto") applyTheme("auto");
+    });
+  }
 
-  let lang = "zh";
-  const TITLE_ZH = document.title;
-  const TEXT_EN = window.RECFRAME_TEXT_EN || {};
-  const textOriginals = new WeakMap();
-  const $ = (sel, el = document) => el.querySelector(sel);
-  const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
+  // ---- 语言 ----
+  const langBtn = document.getElementById("lang-toggle");
+  const zhCache = new Map();
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    zhCache.set(el.dataset.i18n, el.innerHTML);
+  });
+  function applyLang(lang) {
+    const isEn = lang === "en";
+    root.lang = isEn ? "en" : "zh-CN";
+    const dict = isEn && window.RECFRAME_EN ? window.RECFRAME_EN : null;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const key = el.dataset.i18n;
+      if (dict && dict[key]) el.innerHTML = dict[key];
+      else if (!isEn && zhCache.has(key)) el.innerHTML = zhCache.get(key);
+    });
+    if (langBtn) langBtn.textContent = isEn ? "中" : "EN";
+    if (themeBtn) themeBtn.textContent = themeLabel(root.dataset.themeMode || "auto");
+    syncDemoButtons();
+    try { localStorage.setItem("rf-lang", lang); } catch (_) {}
+  }
 
-  // 鼠标点顶部导航不要留下焦点框；键盘 Tab 仍保留可见焦点。
-  $$(".nav-links a").forEach((a) => a.addEventListener("mousedown", (e) => e.preventDefault()));
-
-  // ---------- 提示音：与 crates/platform-windows/src/sound.rs 同一张合成矩阵 ----------
-  // 分音表：(频率倍数, 音量, 衰减倍率)
-  const PARTIALS = {
-    soft: [[1.0, 1.0, 1.0], [2.0, 0.26, 1.7], [3.01, 0.09, 2.6], [4.17, 0.04, 3.6]],
-    chime: [[1.0, 1.0, 1.0], [2.0, 0.26, 1.7], [3.01, 0.09, 2.6], [4.17, 0.04, 3.6]],
-    glass: [[1.0, 1.0, 1.0], [2.76, 0.20, 1.9], [5.40, 0.07, 3.1]],
-    marimba: [[1.0, 1.0, 1.0], [4.0, 0.16, 2.6], [9.2, 0.05, 4.2]],
-    tick: [[1.0, 1.0, 1.0], [2.0, 0.10, 2.4], [3.0, 0.035, 3.4]],
-    pop: [[1.0, 1.0, 1.0], [2.0, 0.30, 1.5], [3.0, 0.10, 2.2]],
-  };
-  // 每组：第一声 f1/d1、第二声 f2/d2、两声起音间隔 offset、总增益 gain。
-  // 顺序 start / pause / resume / stop，数值与 sound.rs 的 SOFT/CHIME/GLASS/MARIMBA/TICK/POP 一致。
-  const CUES = {
+  // ---- 同源 Web Audio 提示音（参数与 crates/platform-windows/src/sound.rs 保持一致）----
+  const SOUND_TABLE = {
     soft: {
-      start:  { f1: 523.25, d1: 0.16, f2: 659.25, d2: 0.22, offset: 0.07,  gain: 0.16 },
-      pause:  { f1: 587.33, d1: 0.12, f2: 440.00, d2: 0.18, offset: 0.06,  gain: 0.13 },
-      resume: { f1: 440.00, d1: 0.12, f2: 587.33, d2: 0.18, offset: 0.06,  gain: 0.13 },
-      stop:   { f1: 659.25, d1: 0.16, f2: 523.25, d2: 0.26, offset: 0.075, gain: 0.15 },
+      start: [523.25, 0.16, 659.25, 0.22, 0.07, 0.16],
+      pause: [587.33, 0.12, 440.0, 0.18, 0.06, 0.13],
+      resume: [440.0, 0.12, 587.33, 0.18, 0.06, 0.13],
+      stop: [659.25, 0.16, 523.25, 0.26, 0.075, 0.15],
     },
     chime: {
-      start:  { f1: 783.99, d1: 0.26, f2: 1046.50, d2: 0.34, offset: 0.105, gain: 0.17 },
-      pause:  { f1: 1046.50, d1: 0.22, f2: 783.99, d2: 0.30, offset: 0.09,  gain: 0.15 },
-      resume: { f1: 783.99, d1: 0.22, f2: 1046.50, d2: 0.30, offset: 0.09,  gain: 0.15 },
-      stop:   { f1: 1046.50, d1: 0.26, f2: 783.99, d2: 0.38, offset: 0.105, gain: 0.16 },
+      start: [783.99, 0.26, 1046.5, 0.34, 0.105, 0.17],
+      pause: [1046.5, 0.22, 783.99, 0.3, 0.09, 0.15],
+      resume: [783.99, 0.22, 1046.5, 0.3, 0.09, 0.15],
+      stop: [1046.5, 0.26, 783.99, 0.38, 0.105, 0.16],
     },
     glass: {
-      start:  { f1: 1318.51, d1: 0.10, f2: 1975.53, d2: 0.16, offset: 0.045, gain: 0.12 },
-      pause:  { f1: 1661.22, d1: 0.09, f2: 1244.51, d2: 0.14, offset: 0.04,  gain: 0.10 },
-      resume: { f1: 1244.51, d1: 0.09, f2: 1661.22, d2: 0.14, offset: 0.04,  gain: 0.10 },
-      stop:   { f1: 1975.53, d1: 0.10, f2: 1318.51, d2: 0.18, offset: 0.05,  gain: 0.11 },
+      start: [1318.51, 0.1, 1975.53, 0.16, 0.045, 0.12],
+      pause: [1661.22, 0.09, 1244.51, 0.14, 0.04, 0.1],
+      resume: [1244.51, 0.09, 1661.22, 0.14, 0.04, 0.1],
+      stop: [1975.53, 0.1, 1318.51, 0.18, 0.05, 0.11],
     },
     marimba: {
-      start:  { f1: 523.25, d1: 0.18, f2: 783.99, d2: 0.22, offset: 0.09, gain: 0.15 },
-      pause:  { f1: 783.99, d1: 0.15, f2: 587.33, d2: 0.18, offset: 0.08, gain: 0.13 },
-      resume: { f1: 587.33, d1: 0.15, f2: 783.99, d2: 0.18, offset: 0.08, gain: 0.13 },
-      stop:   { f1: 783.99, d1: 0.18, f2: 523.25, d2: 0.24, offset: 0.09, gain: 0.14 },
+      start: [523.25, 0.18, 783.99, 0.22, 0.09, 0.15],
+      pause: [783.99, 0.15, 587.33, 0.18, 0.08, 0.13],
+      resume: [587.33, 0.15, 783.99, 0.18, 0.08, 0.13],
+      stop: [783.99, 0.18, 523.25, 0.24, 0.09, 0.14],
     },
     tick: {
-      start:  { f1: 1046.50, d1: 0.045, f2: 1567.98, d2: 0.07, offset: 0.03,  gain: 0.12 },
-      pause:  { f1: 880.00,  d1: 0.04,  f2: 660.00,  d2: 0.06, offset: 0.03,  gain: 0.10 },
-      resume: { f1: 660.00,  d1: 0.04,  f2: 880.00,  d2: 0.06, offset: 0.03,  gain: 0.10 },
-      stop:   { f1: 1567.98, d1: 0.045, f2: 1046.50, d2: 0.09, offset: 0.035, gain: 0.11 },
+      start: [1046.5, 0.045, 1567.98, 0.07, 0.03, 0.12],
+      pause: [880.0, 0.04, 660.0, 0.06, 0.03, 0.1],
+      resume: [660.0, 0.04, 880.0, 0.06, 0.03, 0.1],
+      stop: [1567.98, 0.045, 1046.5, 0.09, 0.035, 0.11],
     },
     pop: {
-      start:  { f1: 392.00, d1: 0.10, f2: 587.33, d2: 0.14, offset: 0.05,  gain: 0.15 },
-      pause:  { f1: 523.25, d1: 0.09, f2: 392.00, d2: 0.12, offset: 0.045, gain: 0.13 },
-      resume: { f1: 392.00, d1: 0.09, f2: 523.25, d2: 0.12, offset: 0.045, gain: 0.13 },
-      stop:   { f1: 587.33, d1: 0.10, f2: 392.00, d2: 0.16, offset: 0.05,  gain: 0.14 },
+      start: [392.0, 0.1, 587.33, 0.14, 0.05, 0.15],
+      pause: [523.25, 0.09, 392.0, 0.12, 0.045, 0.13],
+      resume: [392.0, 0.09, 523.25, 0.12, 0.045, 0.13],
+      stop: [587.33, 0.1, 392.0, 0.16, 0.05, 0.14],
     },
   };
-  const STYLE_OPTS = [
-    ["soft", "柔和", "Soft"],
-    ["chime", "双音", "Chime"],
-    ["glass", "玻璃", "Glass"],
-    ["marimba", "木琴", "Marimba"],
-    ["tick", "极简", "Tick"],
-    ["pop", "气泡", "Pop"],
-  ];
-  let soundStyle = "soft";
   let audioCtx = null;
-  let audioUnlocked = false;
-
-  function ensureAudio() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    if (!audioCtx) audioCtx = new AC();
-    return audioCtx;
-  }
-  function unlockAudioOnce() {
-    if (audioUnlocked) return;
-    audioUnlocked = true;
+  let currentStyle = "soft";
+  function playCue(cue) {
     try {
-      const ctx = ensureAudio();
-      if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-    } catch (e) {}
-  }
-  ["pointerdown", "keydown", "touchstart"].forEach((ev) => {
-    document.addEventListener(ev, unlockAudioOnce, { passive: true });
-  });
-
-  // 单声：起音 4ms、基础衰减 5.6 / max(dur, 0.03)、尾音 0.045s 平方收束，与 sound.rs 的 note() 一致。
-  function synthNote(ctx, out, t0, freq, dur, partials) {
-    const baseDecay = 5.6 / Math.max(dur, 0.03);
-    partials.forEach(([ratio, amp, damp]) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq * ratio, t0);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(Math.max(amp, 0.0002), t0 + 0.004);
-      const endAmp = amp * Math.exp(-Math.max(dur, 0.001) * baseDecay * damp);
-      g.gain.exponentialRampToValueAtTime(Math.max(endAmp, 0.0002), t0 + Math.max(dur, 0.005));
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.045);
-      osc.connect(g);
-      g.connect(out);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.06);
-    });
-  }
-  function playCue(kind = "start", style = soundStyle) {
-    try {
-      const ctx = ensureAudio();
-      if (!ctx) return;
-      const cueSet = CUES[style] || CUES.soft;
-      const spec = cueSet[kind] || cueSet.start;
-      const partials = PARTIALS[style] || PARTIALS.soft;
-      const t0 = ctx.currentTime + 0.015;
-      const master = ctx.createGain();
-      master.gain.value = spec.gain;
-      master.connect(ctx.destination);
-      synthNote(ctx, master, t0, spec.f1, spec.d1, partials);
-      synthNote(ctx, master, t0 + spec.offset, spec.f2, spec.d2, partials);
-      if (ctx.state === "suspended") ctx.resume().catch(() => {});
-    } catch (e) {}
+      const params = (SOUND_TABLE[currentStyle] || SOUND_TABLE.soft)[cue];
+      if (!params) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const [f1, d1, f2, d2, offset, gain] = params;
+      const now = audioCtx.currentTime;
+      const playTone = (freq, start, dur) => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(gain, start + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+        osc.connect(g);
+        g.connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + dur + 0.02);
+      };
+      playTone(f1, now, d1);
+      playTone(f2, now + offset, d2);
+    } catch (_) {}
   }
 
-  // ---------- 主题：自动 / 浅色 / 深色 ----------
-  const topNav = $("#top-nav");
-  const themeBtn = $("#theme-toggle");
-  const themeLabel = $("#theme-label");
-  const media = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
-  const modes = ["auto", "light", "dark"];
-  const labels = { auto: "自动", light: "浅色", dark: "深色" };
-  let mode = "auto";
-  try {
-    const saved = localStorage.getItem("recframe-theme");
-    if (modes.includes(saved)) mode = saved;
-  } catch (e) {}
-  function effective(next) {
-    if (next !== "auto") return next;
-    return media && media.matches ? "dark" : "light";
-  }
-  function applyTheme(next, persist = true) {
-    mode = next;
-    const actual = effective(next);
-    root.setAttribute("data-theme", actual);
-    const words = lang === "en" ? { auto: "Auto", light: "Light", dark: "Dark" } : labels;
-    if (themeLabel) themeLabel.textContent = words[next];
-    if (themeBtn) themeBtn.title = next === "auto" ? (lang === "en" ? "Follow system" : "跟随系统") : words[next];
-    const meta = $('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", actual === "dark" ? "#111316" : "#faf9f5");
-    if (!persist) return;
-    try {
-      if (next === "auto") localStorage.removeItem("recframe-theme");
-      else localStorage.setItem("recframe-theme", next);
-    } catch (e) {}
-  }
-  applyTheme(mode, false);
-  if (media) {
-    const onChange = () => { if (mode === "auto") applyTheme("auto", false); };
-    if (media.addEventListener) media.addEventListener("change", onChange);
-    else if (media.addListener) media.addListener(onChange);
-  }
-  if (themeBtn) themeBtn.addEventListener("click", () => applyTheme(modes[(modes.indexOf(mode) + 1) % modes.length]));
+  // ---- 首屏红框演示台（默认直接处于录制展示态，保证第一眼看到红框）----
+  const stage = document.getElementById("stage-frame");
+  const tallyLabel = document.getElementById("tally-label");
+  const tallyTime = document.getElementById("tally-time");
+  const toggleBtn = document.getElementById("demo-toggle");
+  const pauseBtn = document.getElementById("demo-pause");
+  const sceneBtn = document.getElementById("demo-scene");
+  const soundBtn = document.getElementById("demo-sound");
+  const toastEl = document.getElementById("stage-toast");
+  const panels = Array.from(document.querySelectorAll("[data-scene-panel]"));
 
-  function syncHeaderOffset() {
-    if (!topNav) return;
-    root.style.setProperty("--header-h", topNav.offsetHeight + "px");
-  }
-  if (topNav) {
-    const onScroll = () => topNav.classList.toggle("is-scrolled", scrollY > 8);
-    addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-  }
+  let state = "recording"; // "idle" | "recording" | "paused"
+  let elapsed = 4;
+  let sceneIndex = 0;
+  let timerId = null;
 
-  // ---------- 首屏演示：空闲 / 录制 / 暂停 ----------
-  const win = $("#demo-window");
-  const recBtn = $("#demo-rec-btn");
-  const pauseBtn = $("#demo-pause-btn");
-  const winTitle = $("#demo-win-title");
-  const tallyLabel = $("#tally-label");
-  const tallyTime = $("#tally-time");
-  const heroScenes = $$(".scene-view");
-  const SCENE_ORDER = ["code", "article", "design"];
-  const SCENE_TITLES = { code: "代码录屏", article: "文档录屏", design: "设计稿录屏" };
-  const SCENE_TITLES_EN = { code: "Code capture", article: "Document capture", design: "Design capture" };
-  let sceneIdx = 0;
-  let demoState = "idle";
-  let demoSecs = 8;
-  const pad = (n) => String(n).padStart(2, "0");
-  const L = (zh, en) => (lang === "en" ? en : zh);
-
-  function applyStaticText() {
-    if (!document.body) return;
-    const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA"]);
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        const p = node.parentElement;
-        if (!p || skipTags.has(p.tagName)) return NodeFilter.FILTER_REJECT;
-        if (p.closest("[data-i18n],[data-i18n-html],#feature-mock")) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    });
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach((node) => {
-      if (!textOriginals.has(node)) textOriginals.set(node, node.nodeValue);
-      const orig = textOriginals.get(node);
-      const key = orig.trim();
-      if (!key) return;
-      if (lang === "en") {
-        const val = TEXT_EN[key];
-        if (val) {
-          const lead = orig.match(/^\s*/)[0];
-          const tail = orig.match(/\s*$/)[0];
-          node.nodeValue = lead + val + tail;
-        }
-      } else {
-        node.nodeValue = orig;
-      }
-    });
-    document.title = lang === "en"
-      ? "RECFrame · Light, fast, refined screen recorder"
-      : TITLE_ZH;
+  function fmtTime(sec) {
+    const m = String(Math.floor(sec / 60)).padStart(2, "0");
+    const s = String(sec % 60).padStart(2, "0");
+    return `${m}:${s}`;
   }
-  const saveLang = (next) => {
-    lang = next;
-    root.lang = next === "en" ? "en" : "zh-CN";
-    const langBtn = $("#lang-toggle");
-    if (langBtn) {
-      langBtn.textContent = next === "en" ? "中文" : "EN";
-      langBtn.title = next === "en" ? "切换到中文" : "Switch to English";
-      langBtn.setAttribute("aria-label", next === "en" ? "切换到中文" : "Switch language");
+  function setToast(msg) {
+    if (toastEl) toastEl.textContent = msg;
+  }
+  function syncDemoButtons() {
+    const en = root.lang === "en";
+    if (!stage) return;
+    stage.classList.toggle("is-recording", state === "recording");
+    stage.classList.toggle("is-paused", state === "paused");
+    if (tallyLabel) {
+      tallyLabel.textContent = state === "recording" ? "REC" : state === "paused" ? "PAUSED" : "STBY";
     }
-    const dict = I18N[next] || I18N.zh;
-    $$("[data-i18n]").forEach((el) => {
-      const v = dict[el.dataset.i18n];
-      if (typeof v === "string") el.textContent = v;
-    });
-    $$("[data-i18n-html]").forEach((el) => {
-      const v = dict[el.dataset.i18nHtml];
-      if (typeof v === "string") el.innerHTML = v;
-    });
-    applyStaticText();
-    const ghEl = $("#nav-github");
-    if (ghEl) { ghEl.title = dict.repo; ghEl.setAttribute("aria-label", dict.repo); }
-    if (typeof applyTheme === "function" && typeof mode === "string") applyTheme(mode, false);
-    paintHero();
-    paintGuide();
-    paintLogMore();
-    paintStylePickers();
-    try { localStorage.setItem("recframe-lang", next); } catch (e) {}
-  };
-
-  function paintHero() {
-    if (!win) return;
-    const busy = demoState !== "idle";
-    win.classList.toggle("is-recording", demoState === "recording");
-    win.classList.toggle("is-paused", demoState === "paused");
-    win.classList.toggle("is-idle", demoState === "idle");
-    if (recBtn) {
-      recBtn.textContent = busy ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
-      recBtn.setAttribute("aria-pressed", String(busy));
+    if (tallyTime) {
+      tallyTime.textContent = state === "idle" ? "--:--" : fmtTime(elapsed);
+    }
+    if (toggleBtn) {
+      toggleBtn.classList.toggle("is-stop", state !== "idle");
+      toggleBtn.textContent = state === "idle" ? (en ? "Start preview" : "开始试录") : (en ? "Stop preview" : "停止试录");
     }
     if (pauseBtn) {
-      pauseBtn.textContent = demoState === "paused" ? L("继续", "Resume") : L("暂停", "Pause");
-      pauseBtn.disabled = !busy;
-    }
-    if (tallyLabel) tallyLabel.textContent = demoState === "idle" ? "STBY" : demoState === "paused" ? "PAUSED" : "REC";
-    if (tallyTime) tallyTime.textContent = demoState === "idle" ? "--:--" : `${pad(Math.floor(demoSecs / 60))}:${pad(demoSecs % 60)}`;
-    if (winTitle) winTitle.textContent = L(SCENE_TITLES[SCENE_ORDER[sceneIdx]] || "代码录屏", SCENE_TITLES_EN[SCENE_ORDER[sceneIdx]] || "Code");
-  }
-  function showHeroScene(idx) {
-    sceneIdx = (idx + SCENE_ORDER.length) % SCENE_ORDER.length;
-    const next = SCENE_ORDER[sceneIdx];
-    heroScenes.forEach((el) => el.classList.toggle("is-active", el.dataset.scene === next));
-    paintHero();
-  }
-  setInterval(() => {
-    if (demoState === "recording") {
-      demoSecs += 1;
-      paintHero();
-    }
-  }, 1000);
-  setInterval(() => showHeroScene(sceneIdx + 1), 5000);
-  if (recBtn) recBtn.addEventListener("click", () => {
-    const starting = demoState === "idle";
-    demoState = starting ? "recording" : "idle";
-    demoSecs = 0;
-    paintHero();
-    playCue(starting ? "start" : "stop");
-  });
-  if (pauseBtn) pauseBtn.addEventListener("click", () => {
-    let cue = "";
-    if (demoState === "recording") {
-      demoState = "paused";
-      cue = "pause";
-    } else if (demoState === "paused") {
-      demoState = "recording";
-      cue = "resume";
-    }
-    paintHero();
-    if (cue) playCue(cue);
-  });
-  showHeroScene(0);
-
-  // ---------- 快速入门：三步引导 ----------
-  const guideSteps = $$(".guide-step");
-  const guideItems = $$(".guide-item");
-  const guidePanes = $$(".guide-pane");
-  const guideCount = $("#guide-count");
-  const guidePrev = $("#guide-prev");
-  const guideNext = $("#guide-next");
-  let guideIdx = 0;
-  function paintGuide() {
-    if (!guideSteps.length) return;
-    guideSteps.forEach((btn, i) => {
-      const on = i === guideIdx;
-      btn.classList.toggle("is-active", on);
-      btn.setAttribute("aria-selected", String(on));
-      const item = btn.closest(".guide-item");
-      if (item) item.classList.toggle("is-active", on);
-    });
-    guidePanes.forEach((pane, i) => pane.classList.toggle("is-active", i === guideIdx));
-    if (guideCount) guideCount.textContent = L(`第 ${guideIdx + 1} 页 / 共 ${guideSteps.length} 页`, `Step ${guideIdx + 1} of ${guideSteps.length}`);
-    if (guidePrev) guidePrev.disabled = guideIdx === 0;
-    if (guideNext) guideNext.disabled = guideIdx === guideSteps.length - 1;
-    const gw = $(".g-rec-window");
-    if (gw) {
-      gw.classList.remove("is-recording");
-      if (guideIdx === 1) { void gw.offsetWidth; gw.classList.add("is-recording"); }
+      pauseBtn.disabled = state === "idle";
+      pauseBtn.textContent = state === "paused" ? (en ? "Resume" : "继续") : (en ? "Pause" : "暂停");
     }
   }
-  function fitGuideStage() {
-    const stage = $(".guide-stage");
-    if (!stage || !guidePanes.length) return;
-    stage.classList.remove("stage-locked");
-    stage.style.height = "";
-    const prev = guideIdx;
-    let max = 0;
-    guidePanes.forEach((pane, i) => {
-      guideIdx = i;
-      guidePanes.forEach((p, j) => p.classList.toggle("is-active", j === i));
-      max = Math.max(max, pane.offsetHeight);
-    });
-    guideIdx = prev;
-    guidePanes.forEach((pane, i) => pane.classList.toggle("is-active", i === prev));
-    if (max) stage.style.height = max + "px";
-    stage.classList.add("stage-locked");
-  }
-  function goGuide(i) {
-    guideIdx = Math.max(0, Math.min(guideSteps.length - 1, i));
-    paintGuide();
-  }
-  guideSteps.forEach((btn, i) => btn.addEventListener("click", () => goGuide(i)));
-  if (guidePrev) guidePrev.addEventListener("click", () => goGuide(guideIdx - 1));
-  if (guideNext) guideNext.addEventListener("click", () => goGuide(guideIdx + 1));
-  paintGuide();
-
-  // ---------- 更新日志：默认只展开最近 3 个版本 ----------
-  const logMoreBtn = $("#log-more");
-  const logExtraItems = $$(".log-item[data-extra]");
-  let logExpanded = false;
-  function paintLogMore() {
-    if (!logMoreBtn) return;
-    logExtraItems.forEach((el) => { el.hidden = !logExpanded; });
-    logMoreBtn.textContent = logExpanded ? L("收起", "Show less") : L("查看更多", "Show more");
-    logMoreBtn.setAttribute("aria-expanded", String(logExpanded));
-  }
-  if (logMoreBtn) logMoreBtn.addEventListener("click", () => {
-    logExpanded = !logExpanded;
-    paintLogMore();
-  });
-  paintLogMore();
-
-  // 提示音风格：自定义网格菜单，首屏与「录制提示」演示共用，不会溢出卡片。
-  function styleLabelOf(key) {
-    const item = STYLE_OPTS.find(([k]) => k === key) || STYLE_OPTS[0];
-    return lang === "en" ? item[2] : item[1];
-  }
-  function paintStylePickers() {
-    $$(".style-picker").forEach((picker) => {
-      const val = $(".style-picker-value", picker);
-      if (val) val.textContent = styleLabelOf(soundStyle);
-      $$(".style-picker-opt", picker).forEach((b) => {
-        const on = b.dataset.value === soundStyle;
-        b.textContent = styleLabelOf(b.dataset.value);
-        b.classList.toggle("is-active", on);
-        b.setAttribute("aria-selected", on ? "true" : "false");
-      });
-    });
-  }
-  function closeStylePickers(except) {
-    $$(".style-picker").forEach((picker) => {
-      if (picker === except) return;
-      picker.classList.remove("is-open");
-      const btn = $(".style-picker-btn", picker);
-      const menu = $(".style-picker-menu", picker);
-      if (btn) btn.setAttribute("aria-expanded", "false");
-      if (menu) menu.hidden = true;
-    });
-  }
-  function buildStylePicker(picker) {
-    if (!picker || picker.dataset.bound === "1") return;
-    const btn = $(".style-picker-btn", picker);
-    const menu = $(".style-picker-menu", picker);
-    if (!btn || !menu) return;
-    picker.dataset.bound = "1";
-    menu.innerHTML = "";
-    STYLE_OPTS.forEach(([k]) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "style-picker-opt";
-      b.dataset.value = k;
-      b.setAttribute("role", "option");
-      b.addEventListener("click", () => {
-        soundStyle = k;
-        closeStylePickers();
-        paintStylePickers();
-        playCue("start", soundStyle);
-      });
-      menu.appendChild(b);
-    });
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const open = menu.hidden;
-      closeStylePickers(picker);
-      menu.hidden = !open;
-      picker.classList.toggle("is-open", open);
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-  }
-  function initStylePickers(root = document) {
-    $$(".style-picker", root).forEach(buildStylePicker);
-    paintStylePickers();
-  }
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest(".style-picker")) closeStylePickers();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeStylePickers();
-  });
-  initStylePickers();
-
-  // ---------- 特性：五项统一结构，右侧全是可操作演示 ----------
-  const FEATURES = {
-    frame: {
-      title: "四边红框，<br>开录一眼就知道",
-      desc: "录制时屏幕四边亮起红框，右上角显示计时，暂停变成琥珀色，结束时向中间收拢。红框和计时不计入成片，不写入成片。",
-      actions: [],
-    },
-    quality: {
-      title: "画质和编码，<br>选项都摆在明面上",
-      desc: "H.264 / HEVC，最高 8K / 360 FPS 预设，智能画质或固定码率；上限跟显示器刷新率和编码器能力走。",
-      actions: [],
-    },
-    memory: {
-      title: "内存占用小，<br>停录后会回落",
-      desc: "未启动时约 4.34\u00A0MB，1080p60 录制最高约 81.52\u00A0MB，停录后降到约 10.05\u00A0MB；空闲内存会自动优化释放。",
-      actions: [],
-    },
-    size: {
-      title: "Rust 架构，<br>直接调用 Windows 原生接口",
-      desc: "用 Rust 编写，直接调用 Windows 原生接口，不打包浏览器内核，也不需要额外运行库。",
-      actions: [{ label: "看看怎么做到的", act: "rustInfo" }],
-    },
-    ui: {
-      title: "误触停止，<br>按住再确认",
-      desc: "启停和暂停能改成任意单键或组合键，保存前检查冲突。怕打游戏误触，停止键只保留按一下、0.5、1、1.5 秒四档。",
-      actions: [{ label: "换一组快捷键", act: "hotkeyCycle" }],
-    },
-  };
-
-  const MOCK_HTML = {
-    frame: `
-      <div class="f-stage">
-        <div class="f-screen" id="f-screen">
-          <i class="f-edge t"></i><i class="f-edge r"></i><i class="f-edge b"></i><i class="f-edge l"></i>
-          <div class="f-scene">
-            <div class="f-scene-bar"><i></i><i></i><i></i></div>
-            <div class="f-scene-body">
-              <div class="f-scene-side"><i></i><i></i><i></i><i></i></div>
-              <div class="f-scene-main"><i class="w70"></i><i class="w90"></i><i class="w50"></i><i class="w80"></i><i class="w35"></i></div>
-            </div>
-          </div>
-          <div class="f-tally" id="f-tally"><b></b><span id="f-tally-label">STBY</span><em id="f-tally-time">--:--</em></div>
-        </div>
-      </div>
-      <div class="f-controls">
-        <button type="button" class="tool-pill is-primary" data-f="toggle" aria-pressed="false">开始演示</button>
-        <button type="button" class="tool-pill" data-f="pause" disabled>暂停</button>
-        <span class="f-opts">
-          <button type="button" class="opt-chip is-on" data-opt="border">红框</button>
-          <button type="button" class="opt-chip is-on" data-opt="bar">时间码</button>
-        </span>
-      </div>`,
-
-    quality: `
-      <div class="q-panel">
-        <div class="q-row"><span>帧率</span><div class="seg" data-seg="fps">
-          <button type="button" data-v="跟随屏幕">跟随屏幕</button><button type="button" data-v="30">30</button><button type="button" class="on" data-v="60">60</button><button type="button" data-v="120">120</button><button type="button" data-v="240">240</button><button type="button" data-v="360">360</button>
-        </div></div>
-        <div class="q-row"><span>分辨率</span><div class="seg" data-seg="res">
-          <button type="button" class="on" data-v="原生分辨率">原生分辨率</button><button type="button" data-v="720p">720p</button><button type="button" data-v="1080p">1080p</button><button type="button" data-v="1440p">1440p</button><button type="button" data-v="4K">4K</button><button type="button" data-v="8K">8K</button>
-        </div></div>
-        <div class="q-row"><span>编码</span><div class="seg" data-seg="codec">
-          <button type="button" class="on" data-v="H.264">H.264</button><button type="button" data-v="HEVC">HEVC</button>
-        </div></div>
-        <div class="q-row"><span>码率</span><div class="seg" data-seg="rate">
-          <button type="button" class="on" data-v="智能画质">智能画质</button><button type="button" data-v="固定码率">固定码率</button>
-        </div></div>
-      </div>
-      <div class="q-summary">
-        <span>当前设置</span>
-        <strong id="q-summary-text">原生分辨率 · 60 FPS · H.264 · 智能画质</strong>
-      </div>`,
-
-    memory: `
-      <div class="m-card">
-        <div class="m-head"><span>内存占用</span><em id="m-phase">未录制</em></div>
-        <div class="m-reading"><strong id="m-value"></strong><span>MB</span></div>
-        <div class="m-steps">
-          <div class="m-step is-on" data-step="idle"><span>未录制</span><strong data-m-value><i>MB</i></strong></div>
-          <div class="m-step" data-step="rec"><span>录制最高</span><strong data-m-value><i>MB</i></strong></div>
-          <div class="m-step" data-step="stop"><span>停录后</span><strong data-m-value><i>MB</i></strong></div>
-        </div>
-        <div class="m-controls">
-          <button type="button" class="tool-pill is-primary" id="m-toggle" aria-pressed="false">开始演示</button>
-          <span class="m-note">1080p60 H.264 实测</span>
-        </div>
-      </div>`,
-
-    ui: `
-      <div class="k-card">
-        <div class="k-top">
-          <div class="k-line">
-            <div class="k-label"><span>开始 / 结束</span><small>按一下开始或结束</small></div>
-            <div class="k-keys" id="k-start"><kbd>F9</kbd></div>
-          </div>
-          <div class="k-line">
-            <div class="k-label"><span>暂停 / 继续</span><small>录制中随时暂停</small></div>
-            <div class="k-keys" id="k-pause"><kbd>Shift</kbd><i>+</i><kbd>F9</kbd></div>
-          </div>
-        </div>
-        <div class="k-block">
-          <div class="k-block-head"><span>停止键防误触</span><small>避免游戏中误触结束录制</small></div>
-          <div class="seg k-seg" data-seg="hold">
-            <button type="button" class="on" data-v="0">按一下</button><button type="button" data-v="500">0.5 秒</button><button type="button" data-v="1000">1 秒</button><button type="button" data-v="1500">1.5 秒</button>
-          </div>
-        </div>
-        <div class="k-test">
-          <button type="button" class="hold-btn" id="hold-btn"><i id="hold-fill"></i><span class="hold-dot" aria-hidden="true"></span><span id="hold-label">按住试一下</span></button>
-          <p id="hold-note">选好时长后按住下方按钮试一下。</p>
-        </div>
-      </div>`,
-
-    size: `
-      <div class="s-card">
-        <div class="s-file">
-          <span class="s-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 15l-2 2 2 2M15 15l2 2-2 2M13 13l-2 6"/></svg></span>
-          <div class="s-meta"><strong>Rust 架构</strong><span>RECFrame.exe · Windows 10 / 11 x64 · 433 KB</span></div>
-        </div>
-        <div class="s-facts">
-          <div><span>开发语言</span><b>Rust</b></div>
-          <div><span>界面与采集</span><b>Windows 原生接口</b></div>
-          <div><span>安装与运行库</span><b>不需要</b></div>
-        </div>
-        <div class="s-foot">无浏览器内核 · 无额外运行库 · Apache-2.0</div>
-      </div>`,
-  };
-
-  const FEATURES_EN = {
-    frame: {
-      title: "A red frame tells you<br>it is recording",
-      desc: "When recording starts, the screen edges turn red and a timer sits top-right. Pause turns amber; ending collapses the frame inward. The frame and timer are not included in or written to the video.",
-      actions: [],
-    },
-    quality: {
-      title: "Quality and codecs,<br>all in plain sight",
-      desc: "H.264 / HEVC, up to 8K / 360 FPS presets, smart quality or fixed bitrate; limits follow your display refresh rate and encoder.",
-      actions: [],
-    },
-    memory: {
-      title: "Low memory use,<br>drops after recording stops",
-      desc: "About 4.34\u00A0MB when idle, up to about 81.52\u00A0MB while recording 1080p60, and about 10.05\u00A0MB after stopping; idle memory is released automatically.",
-      actions: [],
-    },
-    size: {
-      title: "Rust architecture,<br>native Windows APIs",
-      desc: "Written in Rust and calls native Windows APIs directly, with no embedded browser and no extra runtime.",
-      actions: [{ label: "See how it is built", act: "rustInfo" }],
-    },
-    ui: {
-      title: "Guard against stray stops<br>with a hold to confirm",
-      desc: "Start, pause and stop accept any key combination. To avoid accidental stops while gaming, the stop key has only Tap, 0.5s, 1s and 1.5s hold modes.",
-      actions: [{ label: "Try another hotkey", act: "hotkeyCycle" }],
-    },
-  };
-
-  // 英文模式下，演示控件里写死的中文短语按文本节点替换成英文。
-  const MOCK_EN = {
-    "开始": "Start", "暂停": "Pause", "继续": "Resume", "结束": "Stop", "红框": "Frame", "时间码": "Timer",
-    "帧率": "Frame rate", "分辨率": "Resolution", "编码": "Codec", "码率": "Bitrate", "原生分辨率": "Native resolution", "跟随屏幕": "Display refresh",
-    "720p": "720p", "1080p": "1080p", "1440p": "1440p", "4K": "4K", "8K": "8K", "30": "30", "120": "120", "240": "240", "360": "360",
-    "保持当前占用": "Holding current usage", "已暂停": "Paused", "停在托盘，不占着内存": "Parked in the tray",
-    "智能画质": "Smart", "固定码率": "Fixed", "当前设置": "Current settings",
-    "智能画质按画面内容分配码率，文字和细线优先保住，不写死每分钟体积。": "Smart quality spends bits where the picture needs them and protects text edges.",
-    "固定码率可手动填，数值越高文件越大。": "Fixed bitrate is yours to enter; higher values make larger files.",
-    "内存占用": "Memory usage", "未录制": "Not recording", "录制中": "Recording", "停录后": "After stop", "录制最高": "Peak",
-    "1080p60 H.264 实测": "Measured at 1080p60 H.264",
-    "开始演示": "Start demo", "结束演示": "Stop demo",
-    "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
-    "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
-    "Rust 架构": "Rust architecture",
-    "RECFrame.exe · Windows 10 / 11 x64 · 433 KB": "RECFrame.exe · Windows 10 / 11 x64 · 433 KB",
-    "无浏览器内核 · 无额外运行库 · Apache-2.0": "No browser engine · no extra runtime · Apache-2.0",
-    "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume",
-    "按一下开始或结束": "Press once to start or stop", "录制中随时暂停": "Pause or resume anytime",
-    "停止键防误触": "Hold-to-stop guard", "避免游戏中误触结束录制": "Avoid accidental stops while gaming",
-    "选好时长后按住下方按钮试一下。": "Pick a duration, then hold the button below.",
-    "按一下": "Tap", "0.5 秒": "0.5s", "1 秒": "1s", "1.5 秒": "1.5s", "按住试一下": "Hold to test",
-    "已停止录制": "Recording stopped", "松早了，再按住": "Released early, hold again", "继续按住…": "Keep holding…",
-    "进度走满，触发停止并播放结束提示音。再按一次可以重试。": "Threshold reached, stop fires and plays the stop cue. Press again to retry.",
-  };
-  function localizeMock(stage) {
-    if (lang !== "en" || !stage) return;
-    const walker = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach((node) => {
-      const raw = node.nodeValue;
-      const key = raw.trim();
-      const val = MOCK_EN[key] || TEXT_EN[key];
-      if (val) {
-        const lead = raw.match(/^\s*/)[0];
-        const tail = raw.match(/\s*$/)[0];
-        node.nodeValue = lead + val + tail;
+  function startTick() {
+    stopTick();
+    timerId = window.setInterval(() => {
+      if (state === "recording") {
+        elapsed += 1;
+        if (tallyTime) tallyTime.textContent = fmtTime(elapsed);
       }
-    });
+    }, 1000);
   }
-  const I18N = {
-    zh: {
-      brandSub: "录屏软件",
-      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">轻·快·好·省</span>',
-      heroLead: "简单的录屏软件",
-      downloadFree: "免费下载", viewSource: "看源码", demoStop: "结束演示", demoPause: "暂停", demoResume: "继续", demoScene: "换个画面",
-      styleLabel: "提示音风格",
-      featTitle: "功能演示",
-      tabFrame: "录制提示", tabQuality: "画质编码", tabMemory: "内存占用", tabSize: "架构", tabKeys: "热键与防误触",
-      cmpTitle: "对比",
-      fnDate: "数据核对日期 2026-12-22。",
-      fnDash: "“—”表示未查到公开数据。",
-      fnMemory: "运行内存：RECFrame 与 WCap 为 2026-12-22 同一台 Windows 11 x64 机器、1080p60 H.264、Get-Process 私有内存（PrivateUsage）实测；Windows、OBS、NVIDIA 为第三方公开测试或后台读数（OBS 为 2 路 1080p60 采集、任务管理器显示值），口径不同，仅作参考。NVIDIA 未公开录制峰值。",
-      visitPv: "访问量",
-      macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
-      specMemIdle: "空闲内存 4.34 MB", specMemFree: "自动释放闲置内存", specSize: "安装包大小 433 KB",
-      specPresets: "最高 8K / 360 FPS 预设", specCodec: "H.264 / HEVC 硬编优先", specArch: "Rust 原生架构",
-      footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
-      statsSrc: "下载次数来自 GitHub Releases 公开接口；访问量来自 Abacus 计数器。",
-      sourcesTitle: "数据来源与校对",
-      dlBtn: "下载", dlExe: "下载 RECFrame.exe",
-      thanksTitle: "谢谢提意见的人", footerTag: "轻·快·好·省 录屏软件。",
-      navFeat: "特性", navQuick: "快速入门", navCmp: "对比", navDl: "下载", navLog: "更新", navFaq: "问答",
-      kickQuick: "快速入门", quickTitle: "三步开始录制", quickLead: "下载即用，不需要安装，也不用注册账号。",
-      quick1T: "下载并运行", quick1D: '下载 <code>RECFrame.exe</code>，双击运行。程序会常驻系统托盘。',
-      quick2T: "按热键录制", quick2D: '按 <kbd>PrtSc</kbd> 开始录制，屏幕上会出现红框和计时；再按一次结束，按 <kbd>Shift</kbd> + <kbd>PrtSc</kbd> 暂停或继续。',
-      quick3T: "保存并发送", quick3D: '录制结束后保存视频，并把视频文件复制到剪贴板；在聊天窗口按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 即可发送。',
-      guidePrev: "上一步", guideNext: "下一步",
-      guideS1ToastT: "已启动", guideS1ToastD: '按 <kbd>PrtSc</kbd> 开始或结束录制', guideS1Tray: "系统托盘",
-      sceneCode: "代码录屏", gCodeComment: "// 红框和计时不计入成片，不写入成片",
-      guideS3Saved: "视频已保存", guideS3File: "录制结束自动保存", guideS3Copy: "视频文件已复制", guideS3Paste: '聊天窗口 <kbd>Ctrl</kbd> + <kbd>V</kbd> 发送',
-      kickFeat: "功能演示", kickCmp: "对比", kickDl: "下载", kickLog: "更新", hLog: "最近更新", kickRoad: "路线图", hRoad: "接下来做什么",
-      kickFaq: "问答", hFaq: "你可能想问",
-      repo: "GitHub 仓库", dlCount: "已下载", times: "次",
-      rustBadge: "Rust 原生", ossBadge: "Apache-2.0 开源", rustTitle: "Rust 原生",
-      rustDesc: "用 Rust 编写，直接调用 Windows 原生接口，不需要安装器和额外运行库。",
-      rustPoint1: "Apache-2.0 开源", rustPoint2: "停录后释放编码器与纹理池",
-      footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
-      dlLead: 'Windows 10 / 11 x64。macOS 与 Linux 正在开发中。',
-      dlMeta: "免费，无广告，无需账号 · Apache-2.0",
-    },
-    en: {
-      brandSub: "Screen recorder",
-      heroTitle: 'RECFrame<span class="h1-accent-dot" aria-hidden="true"></span><br><span class="h1-soft">Light · Fast</span><br><span class="h1-soft">Good · Lean</span>',
-      heroLead: "A simple screen recorder.",
-      downloadFree: "Download free", viewSource: "Source code", demoStop: "Stop demo", demoPause: "Pause", demoResume: "Resume", demoScene: "Switch scene",
-      styleLabel: "Cue style",
-      featTitle: "Live demo",
-      tabFrame: "Frame & cue", tabQuality: "Quality", tabMemory: "Memory", tabSize: "Architecture", tabKeys: "Hotkeys",
-      cmpTitle: "Compare",
-      fnDate: "Data checked 2026-12-22.",
-      fnDash: "“—” means no public data was found.",
-      fnMemory: "Runtime memory: RECFrame and WCap were measured locally on the same Windows 11 x64 machine on 2026-12-22 at 1080p60 H.264 using Get-Process private memory (PrivateUsage). Windows, OBS and NVIDIA numbers come from third-party tests or background readings (OBS is 2x 1080p60 capture sources, Task Manager value); definitions differ, compare with care. NVIDIA does not publish a recording peak.",
-      visitPv: "Views",
-      macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
-      specMemIdle: "4.34 MB idle memory", specMemFree: "Releases idle memory automatically", specSize: "433 KB package",
-      specPresets: "Up to 8K / 360 FPS presets", specCodec: "H.264 / HEVC, hardware first", specArch: "Native Rust architecture",
-      footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
-      statsSrc: "Downloads come from the public GitHub Releases API; page views are counted by Abacus.",
-      sourcesTitle: "Data sources and proofreading",
-      dlBtn: "Download", dlExe: "Download RECFrame.exe",
-      thanksTitle: "Thanks to everyone who spoke up", footerTag: "Light, fast, refined screen recorder.",
-      navFeat: "Features", navQuick: "Quick start", navCmp: "Compare", navDl: "Download", navLog: "Changelog", navFaq: "FAQ",
-      kickQuick: "Quick start", quickTitle: "Start recording in three steps", quickLead: "Download and run. No installer, no account.",
-      quick1T: "Download and run", quick1D: 'Download <code>RECFrame.exe</code> and double-click to run. It stays in the system tray.',
-      quick2T: "Press the hotkey", quick2D: 'Press <kbd>PrtSc</kbd> to start recording; a red frame and timer appear. Press again to stop, or <kbd>Shift</kbd> + <kbd>PrtSc</kbd> to pause and resume.',
-      quick3T: "Save and send", quick3D: 'The video is saved when recording ends and the video file is copied to the clipboard. Press <kbd>Ctrl</kbd> + <kbd>V</kbd> in a chat window to send it.',
-      guidePrev: "Previous", guideNext: "Next",
-      guideS1ToastT: "Started", guideS1ToastD: 'Press <kbd>PrtSc</kbd> to start or stop', guideS1Tray: "System tray",
-      sceneCode: "Code capture", gCodeComment: "// Frame and timer stay out of the video",
-      guideS3Saved: "Video saved", guideS3File: "Saved when recording stops", guideS3Copy: "Video file copied", guideS3Paste: '<kbd>Ctrl</kbd> + <kbd>V</kbd> in chat to send',
-      kickFeat: "Live demo", kickCmp: "Compare", kickDl: "Download", kickLog: "Changelog", hLog: "Recent changes", kickRoad: "Roadmap", hRoad: "What comes next",
-      kickFaq: "FAQ", hFaq: "Questions you may have",
-      repo: "GitHub repository", dlCount: "Downloads", times: "",
-      rustBadge: "Rust", ossBadge: "Apache-2.0", rustTitle: "Native Rust",
-      rustDesc: "Written in Rust and calls native Windows APIs directly. No installer and no extra runtime.",
-      rustPoint1: "Apache-2.0 open source", rustPoint2: "Encoder and texture pool released after stop",
-      footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
-      dlLead: 'Windows 10 / 11 x64. macOS and Linux are in development.',
-      dlMeta: "Free, no ads, no account · Apache-2.0",
-    },
-  };
-
-  let activeTab = "frame";
-  let cleanups = [];
-  let mockHooks = {};
-  const tabs = $$(".ftab");
-  const featureCard = $("#feature-card");
-  const featureMock = $("#feature-mock");
-  const featureTitle = $("#feature-title");
-  const featureDesc = $("#feature-desc");
-  const featureActions = $("#feature-actions");
-
-  function cleanupFeature() {
-    cleanups.forEach((fn) => { try { fn(); } catch (e) {} });
-    cleanups = [];
-    mockHooks = {};
-  }
-
-  function renderFeature(tab) {
-    cleanupFeature();
-    activeTab = tab;
-    const f = (lang === "en" ? FEATURES_EN : FEATURES)[tab] || FEATURES[tab];
-    if (!f) return;
-    if (featureCard) featureCard.dataset.mode = tab;
-    if (featureTitle) featureTitle.innerHTML = f.title;
-    if (featureDesc) featureDesc.textContent = f.desc;
-    if (featureActions) {
-      featureActions.innerHTML = "";
-      featureActions.style.display = f.actions.length ? "" : "none";
-      f.actions.forEach((a) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "action-chip";
-        b.textContent = a.label;
-        b.addEventListener("click", () => {
-          if (mockHooks[a.act]) mockHooks[a.act]();
-        });
-        featureActions.appendChild(b);
-      });
-    }
-    if (featureMock) {
-      featureMock.innerHTML = MOCK_HTML[tab] || "";
-      initStylePickers(featureMock);
-      initFeatureMock(tab);
-      localizeMock(featureMock);
+  function stopTick() {
+    if (timerId !== null) {
+      window.clearInterval(timerId);
+      timerId = null;
     }
   }
 
-  function initFeatureMock(tab) {
-    const stage = featureMock;
-    if (!stage) return;
+  syncDemoButtons();
+  startTick();
 
-    if (tab === "frame") {
-      const screen = $("#f-screen", stage);
-      const label = $("#f-tally-label", stage);
-      const time = $("#f-tally-time", stage);
-      const toggleBtn = $('[data-f="toggle"]', stage);
-      const pauseBtn = $('[data-f="pause"]', stage);
-      let state = "idle";
-      let secs = 0;
-      const paint = () => {
-        const busy = state !== "idle";
-        const live = state === "recording";
-        const paused = state === "paused";
-        screen.classList.toggle("is-live", live);
-        screen.classList.toggle("is-paused", paused);
-        screen.classList.toggle("is-idle", state === "idle");
-        label.textContent = state === "idle" ? "STBY" : paused ? "PAUSED" : "REC";
-        time.textContent = state === "idle" ? "--:--" : `${pad(Math.floor(secs / 60))}:${pad(secs % 60)}`;
-        if (toggleBtn) {
-          toggleBtn.textContent = busy ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
-          toggleBtn.setAttribute("aria-pressed", String(busy));
-        }
-        if (pauseBtn) {
-          pauseBtn.disabled = !busy;
-          pauseBtn.textContent = paused ? L("继续", "Resume") : L("暂停", "Pause");
-        }
-      };
-      const timer = setInterval(() => { if (state === "recording") { secs += 1; paint(); } }, 1000);
-      cleanups.push(() => clearInterval(timer));
-      if (toggleBtn) toggleBtn.addEventListener("click", () => {
-        if (state !== "idle") { state = "idle"; secs = 0; playCue("stop"); }
-        else { state = "recording"; secs = 0; playCue("start"); }
-        paint();
-      });
-      if (pauseBtn) pauseBtn.addEventListener("click", () => {
-        if (state === "idle") return;
-        if (state === "recording") { state = "paused"; playCue("pause"); }
-        else { state = "recording"; playCue("resume"); }
-        paint();
-      });
-      const updateOpts = () => {
-        const hasBorder = $('[data-opt="border"]', stage).classList.contains("is-on");
-        const hasBar = $('[data-opt="bar"]', stage).classList.contains("is-on");
-        screen.classList.toggle("no-border", !hasBorder);
-        screen.classList.toggle("no-bar", !hasBar);
-      };
-      $$(".opt-chip", stage).forEach((chip) => chip.addEventListener("click", () => {
-        chip.classList.toggle("is-on");
-        updateOpts();
-      }));
-      paint();
-      updateOpts();
-    }
-
-    if (tab === "quality") {
-      const state = { fps: "60", res: "原生分辨率", codec: "H.264", rate: "智能画质" };
-      const summary = $("#q-summary-text", stage);
-      const paint = () => {
-        const fpsText = state.fps === "跟随屏幕" ? L("跟随屏幕", "Display refresh") : state.fps + " FPS";
-        summary.textContent = `${state.res} · ${fpsText} · ${state.codec} · ${state.rate === "智能画质" ? L("智能画质", "Smart") : L("固定码率", "Fixed")}`;
-      };
-      $$(".seg", stage).forEach((seg) => {
-        const key = seg.dataset.seg;
-        seg.addEventListener("click", (e) => {
-          const btn = e.target.closest("button");
-          if (!btn) return;
-          $$("button", seg).forEach((b) => b.classList.toggle("on", b === btn));
-          state[key] = btn.dataset.v;
-          paint();
-        });
-      });
-      paint();
-    }
-
-    if (tab === "memory") {
-      const phaseEl = $("#m-phase", stage);
-      const valueEl = $("#m-value", stage);
-      const toggleBtn = $("#m-toggle", stage);
-      const steps = $$(".m-step", stage);
-      let state = "idle";
-      const COPY = {
-        idle: { phase: ["未录制", "Not recording"], value: MEMORY.idle.private, step: "idle" },
-        recording: { phase: ["录制中", "Recording"], value: MEMORY.peak.private, step: "rec" },
-        stopped: { phase: ["停录后", "After stop"], value: MEMORY.stopped.private, step: "stop" },
-      };
-      const paint = () => {
-        const c = COPY[state];
-        const live = state === "recording";
-        phaseEl.textContent = L(c.phase[0], c.phase[1]);
-        valueEl.textContent = c.value;
-        const memByStep = { idle: MEMORY.idle, rec: MEMORY.peak, stop: MEMORY.stopped };
-        steps.forEach((el) => {
-          const m = memByStep[el.dataset.step];
-          const strong = $("strong", el);
-          if (m && strong) strong.innerHTML = `${m.private} <i>MB</i>`;
-        });
-        steps.forEach((el) => el.classList.toggle("is-on", el.dataset.step === c.step));
-        if (toggleBtn) {
-          toggleBtn.textContent = live ? L("结束演示", "Stop demo") : L("开始演示", "Start demo");
-          toggleBtn.setAttribute("aria-pressed", String(live));
-        }
-      };
-      if (toggleBtn) toggleBtn.addEventListener("click", () => {
-        if (state === "recording") { state = "stopped"; playCue("stop"); }
-        else { state = "recording"; playCue("start"); }
-        paint();
-      });
-      paint();
-    }
-
-    if (tab === "ui") {
-      const combos = [["F9"], ["PrtSc"], ["Ctrl", "F9"], ["Alt", "R"]];
-      const pauseCombos = [["Shift", "F9"], ["Shift", "PrtSc"], ["Ctrl", "F9"], ["Alt", "P"]];
-      let comboTab = 0;
-      const startKeys = $("#k-start", stage);
-      const pauseKeys = $("#k-pause", stage);
-      const paintCombo = () => {
-        startKeys.innerHTML = combos[comboTab].map((k) => `<kbd>${k}</kbd>`).join('<i>+</i>');
-        pauseKeys.innerHTML = pauseCombos[comboTab].map((k) => `<kbd>${k}</kbd>`).join('<i>+</i>');
-      };
-      mockHooks.hotkeyCycle = () => { comboTab = (comboTab + 1) % combos.length; paintCombo(); };
-      paintCombo();
-
-      let holdMs = 0;
-      const holdBtn = $("#hold-btn", stage);
-      const holdFill = $("#hold-fill", stage);
-      const holdLabel = $("#hold-label", stage);
-      const holdNote = $("#hold-note", stage);
-      let pressing = false;
-      let raf = 0;
-      let startedAt = 0;
-      let done = false;
-      const resetHold = (text) => {
-        cancelAnimationFrame(raf);
-        pressing = false;
-        holdFill.style.width = "0%";
-        holdLabel.textContent = text || (holdMs === 0 ? L("点一下试停止", "Tap to test stop") : L(`按住 ${holdMs / 1000} 秒`, `Hold ${holdMs / 1000}s`));
-      };
-      $$('.seg[data-seg="hold"] button', stage).forEach((b) => b.addEventListener("click", () => {
-        $$('.seg[data-seg="hold"] button', stage).forEach((x) => x.classList.toggle("on", x === b));
-        holdMs = Number(b.dataset.v);
-        done = false;
-        resetHold();
-        holdNote.textContent = holdMs === 0 ? L("现在是按一下停止：点一下按钮就会触发。", "Tap mode: one press stops recording.") : L(`现在要按住 ${holdMs / 1000} 秒才停止；提前松手不会中断录制。`, `Hold for ${holdMs / 1000}s to stop; releasing early does nothing.`);
-      }));
-      const succeed = () => {
-        if (done) return;
-        done = true;
-        pressing = false;
-        holdFill.style.width = "100%";
-        holdLabel.textContent = L("已停止录制", "Recording stopped");
-        holdNote.textContent = L("进度走满，触发停止并播放结束提示音。再按一次可以重试。", "Threshold reached, stop fires and plays the stop cue. Press again to retry.");
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      const en = root.lang === "en";
+      if (state === "idle") {
+        state = "recording";
+        elapsed = 0;
+        playCue("start");
+        setToast(en ? "Recording preview started (border excluded from output)." : "演示已开始：四边红框只作屏幕提醒，不写进成片。");
+      } else {
+        state = "idle";
+        elapsed = 0;
         playCue("stop");
-        setTimeout(() => { if (holdBtn.isConnected) { done = false; resetHold(); } }, 1400);
-      };
-      const step = (now) => {
-        if (!pressing) return;
-        const pct = holdMs === 0 ? 100 : Math.min(100, ((now - startedAt) / holdMs) * 100);
-        holdFill.style.width = pct + "%";
-        if (pct >= 100) { succeed(); return; }
-        raf = requestAnimationFrame(step);
-      };
-      holdBtn.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        if (done) { done = false; resetHold(); return; }
-        if (holdMs === 0) { succeed(); return; }
-        pressing = true;
-        startedAt = performance.now();
-        holdLabel.textContent = L("继续按住…", "Keep holding…");
-        holdBtn.setPointerCapture(e.pointerId);
-        raf = requestAnimationFrame(step);
-      });
-      const release = () => {
-        if (!pressing) return;
-        pressing = false;
-        cancelAnimationFrame(raf);
-        holdFill.style.width = "0%";
-        holdLabel.textContent = L("松早了，再按住", "Released early, hold again");
-        holdNote.textContent = L(`还没到 ${holdMs / 1000} 秒就松手了，不会停止录制。再试一次。`, `Released before ${holdMs / 1000}s, nothing stopped. Try again.`);
-        setTimeout(() => { if (!pressing && !done) resetHold(); }, 900);
-      };
-      holdBtn.addEventListener("pointerup", release);
-      holdBtn.addEventListener("pointercancel", release);
-      cleanups.push(() => cancelAnimationFrame(raf));
-      resetHold();
-    }
-
-    if (tab === "size") {
-      mockHooks.rustInfo = () => {
-        const d = $("#rust-dialog");
-        if (d && typeof d.showModal === "function" && !d.open) d.showModal();
-      };
-    }
-  }
-
-  // 切页演示区高度固定：测量五个 mock 的自然高度，取最大值作为容器最小高度。
-  const mockHeights = {};
-  function equalizeMockHeights() {
-    if (!featureMock) return;
-    const prev = activeTab;
-    Object.keys(MOCK_HTML).forEach((tab) => {
-      renderFeature(tab);
-      mockHeights[tab] = featureMock.scrollHeight;
+        setToast(en ? "Preview stopped. Pause button reset." : "演示已结束（真实软件此时会将 MP4 文件复制到剪贴板）。");
+      }
+      syncDemoButtons();
     });
-    const max = Math.max(...Object.values(mockHeights), 0);
-    featureMock.style.minHeight = innerWidth <= 860 ? "" : max + "px";
-    renderFeature(prev);
   }
-
-  tabs.forEach((tab) => tab.addEventListener("click", () => {
-    const next = tab.dataset.tab || "frame";
-    tabs.forEach((t) => {
-      const on = t === tab;
-      t.classList.toggle("is-active", on);
-      t.setAttribute("aria-selected", on ? "true" : "false");
+  if (pauseBtn) {
+    pauseBtn.addEventListener("click", () => {
+      const en = root.lang === "en";
+      if (state === "recording") {
+        state = "paused";
+        playCue("pause");
+        setToast(en ? "Paused — frame turns amber." : "已暂停：红框切换为琥珀色。");
+      } else if (state === "paused") {
+        state = "recording";
+        playCue("resume");
+        setToast(en ? "Resumed recording." : "已继续录制。");
+      }
+      syncDemoButtons();
     });
-    renderFeature(next);
-  }));
-
-  // ---------- 对比区 ----------
-  const TOOLS = [
-    { key: "rec", hl: true },
-    { key: "wing" },
-    { key: "wcap" },
-    { key: "obs" },
-    { key: "nvidia" },
-  ];
-  const TOOLS_LABEL = {
-    wing: ["Windows 录制", "Windows recording"],
-    wcap: ["WCap", "WCap"],
-    obs: ["OBS Studio", "OBS Studio"],
-    nvidia: ["NVIDIA 录制", "NVIDIA recording"],
-  };
-  const CMP_ROWS = [
-    {
-      dim: "软件大小",
-      cells: {
-        rec: { note: "约 433 KB", noteEn: "About 433 KB" },
-        wing: { note: "系统自带", noteEn: "Built into Windows" },
-        wcap: { note: "约 66 KB", noteEn: "About 66 KB" },
-        obs: { note: "约 185 MB", noteEn: "About 185 MB" },
-        nvidia: { note: "约 175 MB", noteEn: "About 175 MB" },
-      },
-    },
-    {
-      dim: "运行内存",
-      cells: {
-        rec: {
-          note: `Min ${MEMORY.idle.private} MB<br>Max ${MEMORY.peak.private} MB`,
-          noteEn: `Min ${MEMORY.idle.private} MB<br>Max ${MEMORY.peak.private} MB`,
-        },
-        wing: { note: 'Min ~30–80 MB<br>Max 200–600 MB', noteEn: 'Min ~30–80 MB<br>Max 200–600 MB' },
-        wcap: { note: 'Min ~3.7 MB<br>Max ~162 MB', noteEn: 'Min ~3.7 MB<br>Max ~162 MB' },
-        obs: { note: 'Min ~49 MB<br>Max ~291 MB', noteEn: 'Min ~49 MB<br>Max ~291 MB' },
-        nvidia: { note: 'Min ~210 MB<br>Max 未公开', noteEn: 'Min ~210 MB<br>Max not published' },
-      },
-    },
-    {
-      dim: "架构",
-      cells: {
-        rec: { note: "Rust · 原生 Windows 接口", noteEn: "Rust · native Windows APIs" },
-        wing: { note: "闭源系统组件", noteEn: "Closed system component" },
-        wcap: { note: "C · Win32 + Media Foundation", noteEn: "C · Win32 + Media Foundation" },
-        obs: { note: "C / C++ · 插件架构", noteEn: "C / C++ · plugin architecture" },
-        nvidia: { note: "闭源 · GPU 加速", noteEn: "Closed · GPU accelerated" },
-      },
-    },
-    {
-      dim: "开录提示",
-      cells: {
-        rec: { note: "四边红框 + 计时<br>不计入成片，不写入成片", noteEn: "Four-edge frame + timer<br>not included in or written to the video" },
-        wing: { note: "Win + G 控制条", noteEn: "Win + G bar" },
-        wcap: { note: "录制指示边框", noteEn: "Recording indicator border" },
-        obs: { note: "主界面录制按钮", noteEn: "Record button in the main window" },
-        nvidia: { note: "Alt + Z 浮窗", noteEn: "Alt + Z overlay" },
-      },
-    },
-    {
-      dim: "画质细节",
-      cells: {
-        rec: { note: "H.264 / HEVC<br>8K / 360 FPS", noteEn: "H.264 / HEVC<br>8K / 360 FPS" },
-        wing: { note: "H.264 MP4 · 最高 1080p60", noteEn: "H.264 MP4 · up to 1080p60" },
-        wcap: { note: "H.264 / HEVC / AV1 · 可限分辨率 / 帧率", noteEn: "H.264 / HEVC / AV1 · resolution / FPS caps" },
-        obs: { note: "x264 / Quick Sync / NVENC / AMD", noteEn: "x264 / Quick Sync / NVENC / AMD" },
-        nvidia: { note: "H.264 / HEVC / AV1 · 最高 8K", noteEn: "H.264 / HEVC / AV1 · up to 8K" },
-      },
-    },
-    {
-      dim: "保存后",
-      cells: {
-        rec: { note: "可选输出目录<br>复制视频文件", noteEn: "Configurable output folder<br>copies video file" },
-        wing: { note: "存到 视频\\Captures", noteEn: "Saves to Videos\\Captures" },
-        wcap: { note: "可选输出目录", noteEn: "Configurable output folder" },
-        obs: { note: "路径与文件名可配", noteEn: "Configurable path and file name" },
-        nvidia: { note: "保存位置可配 · 图库管理", noteEn: "Configurable save folder · Gallery" },
-      },
-    },
-    {
-      dim: "协议",
-      cells: {
-        rec: { note: "Apache-2.0", noteEn: "Apache-2.0" },
-        wing: { note: "随 Windows 许可", noteEn: "Windows license" },
-        wcap: { note: "Unlicense", noteEn: "Unlicense" },
-        obs: { note: "GPL-2.0", noteEn: "GPL-2.0" },
-        nvidia: { note: "闭源免费", noteEn: "Closed, free" },
-      },
-    },
-  ];
-  const CMP_SOURCES = {
-    rec: [
-      { labelZh: "Releases 资产", labelEn: "Releases assets", url: "https://api.github.com/repos/sysyqy/recframe/releases/latest" },
-      { labelZh: "README", labelEn: "README", url: "https://github.com/sysyqy/recframe/blob/main/README.zh-CN.md" },
-      { labelZh: "LICENSE", labelEn: "LICENSE", url: "https://github.com/sysyqy/recframe/blob/main/LICENSE" },
-    ],
-    wing: [
-      { labelZh: "Microsoft Support：Xbox Game Bar 录制", labelEn: "Microsoft Support: Xbox Game Bar recording", url: "https://support.microsoft.com/zh-CN/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar" },
-      { labelZh: "Microsoft Store：Xbox Game Bar 为 Windows 系统组件", labelEn: "Microsoft Store: Xbox Game Bar is a Windows system component", url: "https://apps.microsoft.com/detail/9nzkpstsnw4p?hl=zh-CN&gl=SI" },
-      { labelZh: "Microsoft Services Agreement：随 Windows 附带软件的许可条款", labelEn: "Microsoft Services Agreement: license terms for software included with Windows", url: "https://www.microsoft.com/en-us/servicesagreement/upcoming" },
-      { labelZh: "IQON：Game Bar 与 Game DVR 内存占用（30–80 MB / 200–600 MB）", labelEn: "IQON: Game Bar and Game DVR memory use (30–80 MB / 200–600 MB)", url: "https://iqondigital.com/learn/pc-optimization/game-bar-dvr" },
-      { labelZh: "techshali：Game Bar / OBS 录制内存对比（第三方测试）", labelEn: "techshali: Game Bar / OBS recording memory comparison (third-party test)", url: "https://techshali.com/best-screen-recording-software/" },
-    ],
-    wcap: [
-      { labelZh: "wcap-x64.exe", labelEn: "wcap-x64.exe", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-x64.exe" },
-      { labelZh: "wcap-arm64.exe", labelEn: "wcap-arm64.exe", url: "https://raw.githubusercontent.com/wiki/mmozeiko/wcap/wcap-arm64.exe" },
-      { labelZh: "GitHub 仓库", labelEn: "GitHub repository", url: "https://api.github.com/repos/mmozeiko/wcap" },
-      { labelZh: "README", labelEn: "README", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/README.md" },
-      { labelZh: "LICENSE", labelEn: "LICENSE", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/LICENSE" },
-      { labelZh: "wcap_config.h", labelEn: "wcap_config.h", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap_config.h" },
-      { labelZh: "wcap.c", labelEn: "wcap.c", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/wcap.c" },
-      { labelZh: "CHANGELOG", labelEn: "CHANGELOG", url: "https://raw.githubusercontent.com/mmozeiko/wcap/master/CHANGELOG.md" },
-    ],
-    obs: [
-      { labelZh: "Releases 资产（v33.0.3 Windows 安装包字节数）", labelEn: "Releases asset (v33.0.3 Windows installer bytes)", url: "https://api.github.com/repos/obsproject/obs-studio/releases/latest" },
-      { labelZh: "GitHub 仓库（GPL-2.0 元数据）", labelEn: "GitHub repository (GPL-2.0 metadata)", url: "https://api.github.com/repos/obsproject/obs-studio" },
-      { labelZh: "GitHub Languages（C / C++ 占比）", labelEn: "GitHub Languages (C / C++ share)", url: "https://api.github.com/repos/obsproject/obs-studio/languages" },
-      { labelZh: "OBS Studio Overview（录制路径、文件名格式、编码器）", labelEn: "OBS Studio Overview (recording path, file-name format, encoder)", url: "https://obsproject.com/wiki/OBS-Studio-Overview" },
-      { labelZh: "OBS 开发指南（C/C++ 与 GPLv2）", labelEn: "OBS development guide (C/C++ and GPLv2)", url: "https://obsproject.com/wiki/Getting-Started-With-OBS-Studio-Development" },
-      { labelZh: "OBS 官方论坛（托盘红点与计时为论坛二级说明）", labelEn: "OBS official forum (tray dot and timer are secondary forum notes)", url: "https://obsproject.com/forum/threads/111369/" },
-      { labelZh: "OBS 官方论坛：32.0.4 内存读数（空场景 48.9 MB、2 路 1080p60 源 290.7 MB）", labelEn: "OBS forum: 32.0.4 memory readings (empty scene 48.9 MB, two 1080p60 sources 290.7 MB)", url: "https://obsproject.com/forum/threads/obs-is-taking-up-most-of-my-computer-memory-lagging-on-startup-and-while-streaming.193077/" },
-    ],
-    nvidia: [
-      { labelZh: "NVIDIA ShadowPlay 官方页（8K HDR30 / 4K HDR120、AV1）", labelEn: "NVIDIA ShadowPlay official page (8K HDR30 / 4K HDR120, AV1)", url: "https://www.nvidia.com/en-us/geforce/geforce-experience/shadowplay/" },
-      { labelZh: "NVIDIA FAQ（600 MB 磁盘、2 GB 系统内存、驱动要求）", labelEn: "NVIDIA FAQ (600 MB disk, 2 GB system memory, driver requirement)", url: "https://www.nvidia.com/en-us/geforce/geforce-experience/faq/" },
-      { labelZh: "NVIDIA App Release Highlights（240 FPS、保存目录可配置、Gallery）", labelEn: "NVIDIA App Release Highlights (240 FPS, configurable save folder, Gallery)", url: "https://www.nvidia.com/en-me/software/nvidia-app/release-highlights/" },
-      { labelZh: "NVIDIA App 功能页（Alt+Z / Alt+F9、保存位置与 Gallery）", labelEn: "NVIDIA App features page (Alt+Z / Alt+F9, save location and Gallery)", url: "https://www.nvidia.cn/geforce/news/gfecnt/202411/nvidia-app-download-and-features/" },
-      { labelZh: "TechSpot：NVIDIA App 11.0.9 安装包 176 MB", labelEn: "TechSpot: NVIDIA App 11.0.9 installer 176 MB", url: "https://www.techspot.com/downloads/7608-nvidia-app.html" },
-      { labelZh: "Techdows：NVIDIA App 11.0.9.251 安装包 174.8 MB", labelEn: "Techdows: NVIDIA App 11.0.9.251 installer 174.8 MB", url: "https://techdows.com/download-nvidia-app-for-pc-windows-11-10-mac.html" },
-      { labelZh: "HardForum：NVIDIA App 后台内存实测（5 进程约 150 MB + nvcontainer 60 MB）", labelEn: "HardForum: NVIDIA App background memory (5 processes ~150 MB + nvcontainer 60 MB)", url: "https://hardforum.com/threads/nvidia-app-v1-0-review.2037871/" },
-    ],
-  };
-  const tr = (zh) => (lang === "en" && TEXT_EN[zh]) ? TEXT_EN[zh] : zh;
-
-  function cmpCellHtml(cell, hl) {
-    if (!cell) return "<td></td>";
-    const note = lang === "en" ? (cell.noteEn || tr(cell.note)) : cell.note;
-    if (hl) return `<td class="hl"><span class="cmp-cell-text">${note}</span></td>`;
-    return `<td><span class="cmp-cell-text">${note}</span></td>`;
   }
-
-  function renderCompare() {
-    const table = $("#cmp-table");
-    if (!table) return;
-
-    let head = "<thead><tr><th>" + tr("项目") + "</th>";
-    TOOLS.forEach((t) => {
-      const labels = t.hl ? ["RECFrame", "RECFrame"] : TOOLS_LABEL[t.key];
-      const label = lang === "en" ? labels[1] : labels[0];
-      head += `<th${t.hl ? ' class="hl"' : ' class="tool-head"'}>${label}</th>`;
+  if (sceneBtn) {
+    sceneBtn.addEventListener("click", () => {
+      sceneIndex = (sceneIndex + 1) % panels.length;
+      panels.forEach((p, idx) => p.classList.toggle("is-active", idx === sceneIndex));
     });
-    head += "</tr></thead>";
+  }
+  if (soundBtn) {
+    soundBtn.addEventListener("click", () => playCue("start"));
+  }
 
-    let body = "<tbody>";
-    CMP_ROWS.forEach((row) => {
-            body += `<tr data-dim="${row.dim}"><td>${tr(row.dim)}</td>`;
-      TOOLS.forEach((t) => { body += cmpCellHtml(row.cells[t.key], t.hl); });
-      body += "</tr>";
+  // ---- 音色芯片 ----
+  document.querySelectorAll(".sound-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      currentStyle = chip.dataset.style || "soft";
+      document.querySelectorAll(".sound-chip").forEach((c) => c.classList.toggle("is-active", c === chip));
+      playCue("start");
     });
-    body += "</tbody>";
-    table.innerHTML = head + body;
+  });
 
-    const sourceList = $("#cmp-source-list");
-    if (sourceList) {
-      sourceList.innerHTML = "";
-      Object.keys(CMP_SOURCES).forEach((key) => {
-        const group = document.createElement("div");
-        group.className = "cmp-source-group";
-        const label = document.createElement("strong");
-        const labels = key === "rec" ? ["RECFrame", "RECFrame"] : TOOLS_LABEL[key];
-        label.textContent = lang === "en" ? labels[1] : labels[0];
-        const ul = document.createElement("ul");
-        CMP_SOURCES[key].forEach((s) => {
-          const li = document.createElement("li");
-          const a = document.createElement("a");
-          a.href = s.url;
-          a.target = "_blank";
-          a.rel = "noopener";
-          a.textContent = lang === "en" ? (s.labelEn || s.labelZh) : s.labelZh;
-          li.appendChild(a);
-          ul.appendChild(li);
-        });
-        group.append(label, ul);
-        sourceList.appendChild(group);
-      });
-    }
-    updateCompareScroll();
-  }
-
-  function updateCompareScroll() {
-    const wrap = $("#compare .table-wrap");
-    if (!wrap) return;
-    const canScroll = wrap.scrollWidth - wrap.clientWidth > 2;
-    wrap.classList.toggle("is-scrollable", canScroll);
-    wrap.classList.toggle("at-end", !canScroll || wrap.scrollLeft >= wrap.scrollWidth - wrap.clientWidth - 2);
-    wrap.classList.toggle("at-start", wrap.scrollLeft <= 2);
-  }
-
-  function initCompareDrag() {
-    const wrap = $("#compare .table-wrap");
-    if (!wrap) return;
-    let down = false, dragged = false, startX = 0, startLeft = 0;
-    wrap.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      if (wrap.scrollWidth <= wrap.clientWidth) return;
-      down = true; dragged = false;
-      startX = e.clientX; startLeft = wrap.scrollLeft;
+  // ---- 直接下载非阻塞提示 ----
+  const dlHint = document.getElementById("dl-hint");
+  const dlHintClose = document.getElementById("dl-hint-close");
+  document.querySelectorAll(".js-direct-dl").forEach((link) => {
+    link.addEventListener("click", () => {
+      if (dlHint) dlHint.hidden = false;
     });
-    window.addEventListener("pointermove", (e) => {
-      if (!down) return;
-      const dx = e.clientX - startX;
-      if (!dragged && Math.abs(dx) < 5) return;
-      dragged = true;
-      wrap.classList.add("is-dragging");
-      wrap.scrollLeft = startLeft - dx;
-      e.preventDefault();
-    }, { passive: false });
-    const endDrag = () => {
-      if (!down) return;
-      down = false;
-      wrap.classList.remove("is-dragging");
-      updateCompareScroll();
-    };
-    window.addEventListener("pointerup", endDrag);
-    window.addEventListener("pointercancel", endDrag);
-    wrap.addEventListener("scroll", updateCompareScroll, { passive: true });
-    window.addEventListener("resize", updateCompareScroll);
-    updateCompareScroll();
+  });
+  if (dlHintClose && dlHint) {
+    dlHintClose.addEventListener("click", () => { dlHint.hidden = true; });
   }
 
-  // ---------- 版本与下载链接：集中用 APP_VERSION ----------
-  function applyVersion() {
-    $$(".js-download").forEach((a) => { a.href = EXE_URL; });
-    const v = $("#release-version");
-    if (v) v.textContent = "v" + APP_VERSION;
-    $$(".release-chip .num").forEach((el) => { el.textContent = "v" + APP_VERSION; });
-  }
-
-  // ---------- 下载数与访问量：始终保留统计槽位；GitHub 用 10 分钟缓存；访问量由 Abacus 计数器累加，失败用上次成功值或 “—” ----------
-  const siteStats = { dl: "", pv: "" };
-  const VISIT_KEY = "recframe-visit-count";
-  const VISIT_API = "https://abacus.jasoncameron.dev/hit/recframe-site/site_pv";
-
-  function setStatText(id, value) {
-    const el = $(id);
-    if (el) el.textContent = value || "—";
-  }
-
-  function readVisitCache() {
-    try {
-      const raw = localStorage.getItem(VISIT_KEY);
-      const digits = String(raw || "").replace(/,/g, "");
-      if (!/^\d+$/.test(digits)) return null;
-      const n = Number(digits);
-      return n > 0 ? n.toLocaleString() : null;
-    } catch (e) { return null; }
-  }
-
-  function writeVisitCache() {
-    if (!siteStats.pv) return;
-    try {
-      localStorage.setItem(VISIT_KEY, String(siteStats.pv).replace(/,/g, ""));
-    } catch (e) {}
-  }
-
-  function refreshSiteStats() {
-    // 两个槽位始终显示；外部统计不可用时保留上次值或显示 “—”，不再整项消失。
-    const pairs = [
-      ["stat-download", "download-stat-dl"],
-      ["stat-pv", "download-stat-pv"],
-    ];
-    pairs.forEach(([heroId, dlId]) => {
-      [heroId, dlId].forEach((id) => { const el = $("#" + id); if (el) el.hidden = false; });
-    });
-    ["stat-sep-1", "download-sep-1"].forEach((id) => {
-      const el = $("#" + id); if (el) el.hidden = false;
-    });
-    setStatText("#dl-count", siteStats.dl);
-    setStatText("#download-dl-count", siteStats.dl);
-    setStatText("#pv-count", siteStats.pv);
-    setStatText("#download-pv", siteStats.pv);
-  }
-
-  function loadVisitCount() {
-    const cached = readVisitCache();
-    if (cached) {
-      siteStats.pv = cached;
-    }
-    refreshSiteStats();
-    fetch(VISIT_API, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j) => {
-        const n = Number(j && j.value);
-        if (!Number.isFinite(n) || n <= 0) throw new Error("bad visit response");
-        siteStats.pv = n.toLocaleString();
-        writeVisitCache();
-        refreshSiteStats();
-      })
-      .catch(() => {
-        if (cached) { siteStats.pv = cached; refreshSiteStats(); }
-      });
-  }
-
-  function loadDownloadCount() {
-    const KEY = "recframe-dl-count";
-    const TTL = 10 * 60 * 1000;
-    const readCache = () => {
+  // ---- 复制 SHA-256 ----
+  const copyBtn = document.getElementById("copy-hash");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      const hash = copyBtn.dataset.hash || "";
+      if (!hash || hash.startsWith("__")) return;
       try {
-        const raw = sessionStorage.getItem(KEY);
-        if (!raw) return null;
-        const j = JSON.parse(raw);
-        return Date.now() - Number(j.ts || 0) < TTL ? j : null;
-      } catch (e) { return null; }
-    };
-    const writeCache = (v, failed = false) => {
-      try { sessionStorage.setItem(KEY, JSON.stringify({ ts: Date.now(), value: v, failed })); } catch (e) {}
-    };
-    const cached = readCache();
-    if (cached && cached.value) {
-      siteStats.dl = cached.value;
-      refreshSiteStats();
-    }
-    const sum = (rels) => (rels || []).flatMap((r) => r.assets || [])
-      .filter((a) => /\.(exe|zip)$/i.test(a.name) && !/\.(sig|txt|json|md)$/i.test(a.name))
-      .reduce((sum, a) => sum + (a.download_count || 0), 0);
-    fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", {
-      cache: "no-store", headers: { Accept: "application/vnd.github+json" },
-    }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((rels) => {
-        if (!Array.isArray(rels)) throw new Error("bad response");
-        siteStats.dl = sum(rels).toLocaleString();
-        writeCache(siteStats.dl, false);
-        refreshSiteStats();
-      })
-      .catch(() => {
-        if (cached && cached.value) { siteStats.dl = cached.value; refreshSiteStats(); }
-        writeCache(cached && cached.value ? cached.value : null, true);
-      });
-    loadVisitCount();
-  }
-
-  const rustBadge = $("#rust-badge");
-  const rustDialog = $("#rust-dialog");
-  if (rustBadge && rustDialog && typeof rustDialog.showModal === "function") {
-    rustBadge.addEventListener("click", () => rustDialog.showModal());
-  }
-
-  // ---------- 下载前提示 ----------
-  const dlg = $("#dl-dialog");
-  const dlgGo = $("#dl-dialog-go");
-  let pendingHref = "";
-  $$(".js-download").forEach((a) => {
-    a.addEventListener("click", (e) => {
-      if (!dlg || typeof dlg.showModal !== "function") return;
-      e.preventDefault();
-      pendingHref = a.href;
-      dlg.showModal();
+        await navigator.clipboard.writeText(hash);
+        const span = document.getElementById("hash-short");
+        const old = copyBtn.innerHTML;
+        copyBtn.textContent = root.lang === "en" ? "Copied" : "已复制";
+        window.setTimeout(() => {
+          copyBtn.innerHTML = old;
+          if (span) span.textContent = hash.slice(0, 12) + "…";
+        }, 1400);
+      } catch (_) {}
     });
-  });
-  if (dlgGo) dlgGo.addEventListener("click", () => {
-    if (pendingHref) window.open(pendingHref, "_blank", "noopener");
-    if (dlg) dlg.close();
-  });
+  }
 
-  // ---------- 初始化 ----------
-  try {
-    const savedLang = localStorage.getItem("recframe-lang");
-    if (savedLang === "en") lang = "en";
-  } catch (e) {}
-  saveLang(lang);
-  applyVersion();
-  renderCompare();
-  initCompareDrag();
-  equalizeMockHeights();
-  fitGuideStage();
-  syncHeaderOffset();
-  loadDownloadCount();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitGuideStage(); syncHeaderOffset(); });
+  // ---- 读取 GitHub Releases 下载总量 ----
+  fetch("https://api.github.com/repos/sysyqy/recframe/releases?per_page=100")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((list) => {
+      if (!Array.isArray(list)) return;
+      let total = 0;
+      list.forEach((rel) => {
+        if (!Array.isArray(rel.assets)) return;
+        rel.assets.forEach((a) => {
+          if (a && /\.(exe|zip)$/i.test(a.name || "")) total += Number(a.download_count) || 0;
+        });
+      });
+      const el = document.getElementById("dl-count");
+      if (el && total > 0) el.textContent = total.toLocaleString("en-US");
+    })
+    .catch(() => {});
 
-  const langBtn = $("#lang-toggle");
-  if (langBtn) langBtn.addEventListener("click", () => {
-    saveLang(lang === "en" ? "zh" : "en");
-    renderFeature(activeTab);
-    paintHero();
-    paintGuide();
-    paintLogMore();
-    paintStylePickers();
-    renderCompare();
-    updateCompareScroll();
-    equalizeMockHeights();
-    fitGuideStage();
-    syncHeaderOffset();
-  });
-
-  let resizeTimer = 0;
-  addEventListener("resize", () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { equalizeMockHeights(); fitGuideStage(); syncHeaderOffset(); }, 160);
-  });
+  // ---- 语言初始化 ----
+  if (langBtn) {
+    langBtn.addEventListener("click", () => {
+      applyLang(root.lang === "en" ? "zh" : "en");
+    });
+  }
+  applyLang(root.lang === "en" ? "en" : "zh");
 })();

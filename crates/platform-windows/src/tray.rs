@@ -61,6 +61,8 @@ const WM_UPDATE_CHECK: u32 = WM_APP + 4;
 const WM_UPDATE_APPLY: u32 = WM_APP + 5;
 /// 第二次启动时通知已存在的实例把设置窗口调到前台。
 const WM_SHOW_SETTINGS: u32 = WM_APP + 6;
+/// 独立提示音线程播完“继续”音效后回到主线程恢复录制。
+const WM_RESUME_AFTER_CUE: u32 = WM_APP + 7;
 const HOTKEY_START: i32 = 1;
 const HOTKEY_PAUSE: i32 = 2;
 const TIMER_IDLE_DIAG: usize = 1;
@@ -656,7 +658,6 @@ fn handle_update_result(hwnd: HWND) {
             }
         }
         Err(err) => {
-            log::warn(format!("检查更新失败：{err}"));
             if manual {
                 modal_info(hwnd, "检查更新失败", &err);
             }
@@ -948,6 +949,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
         }
         WM_SHOW_SETTINGS => {
             open_settings(hwnd);
+            LRESULT(0)
+        }
+        WM_RESUME_AFTER_CUE => {
+            finish_resume(hwnd);
             LRESULT(0)
         }
         WM_TRAY => {
@@ -1358,14 +1363,19 @@ fn begin_recording(hwnd: HWND, settings: &Settings, choice: TargetChoice) {
         // 只有同时开启系统声音/麦克风时才等开始提示音播完，避免提示音被录进音轨；
         // 不录音频时提示音直接异步播放，不再让红框、画面和提示音多等将近半秒。
         let start_style = settings.sound_style;
-        let pre_audio_wait = if settings.sound_effects && (settings.record_system_audio || settings.record_microphone) {
-            thread::Builder::new()
-                .name("recframe-cue".to_string())
-                .spawn(move || {
-                    sound::play_sync_style(Cue::Start, start_style);
-                    std::thread::sleep(std::time::Duration::from_millis(35));
-                })
-                .ok()
+        let pre_audio_wait = if settings.sound_effects {
+            if settings.record_system_audio || settings.record_microphone {
+                thread::Builder::new()
+                    .name("recframe-cue".to_string())
+                    .spawn(move || {
+                        sound::play_sync_style(Cue::Start, start_style);
+                        std::thread::sleep(std::time::Duration::from_millis(35));
+                    })
+                    .ok()
+            } else {
+                sound::play_async_style(Cue::Start, start_style);
+                None
+            }
         } else {
             None
         };
@@ -1487,8 +1497,8 @@ fn started(hwnd: HWND, ok: bool) {
 }
 
 fn on_pause_resume(hwnd: HWND) {
-    let mut changed: Option<(RecordingState, String, bool)> = None;
-    let mut resume_cue = false;
+    let mut changed: Option<(RecordingState, bool)> = None;
+    let mut resume_cue: Option<(bool, SoundStyle)> = None;
     if let Ok(mut guard) = APP.lock() {
         let Some(app) = guard.as_mut() else { return };
         match app.state {
@@ -1505,52 +1515,67 @@ fn on_pause_resume(hwnd: HWND) {
                     app.settings.output_dir.display(),
                     app.settings.pause_resume.describe()
                 ));
-                changed = Some((
-                    RecordingState::Paused,
-                    app.settings.pause_resume.describe(),
-                    app.settings.sound_effects,
-                ));
+                changed = Some((RecordingState::Paused, app.settings.sound_effects));
             }
             RecordingState::Paused => {
-                resume_cue = app.settings.sound_effects;
+                let wait_audio = app.settings.record_system_audio || app.settings.record_microphone;
+                if app.settings.sound_effects {
+                    resume_cue = Some((wait_audio, app.settings.sound_style));
+                } else {
+                    resume_cue = Some((false, app.settings.sound_style));
+                }
             }
             _ => {}
         }
     }
-    if resume_cue {
-        sound::play_sync_style(Cue::Resume, sound_style_now());
-        std::thread::sleep(std::time::Duration::from_millis(25));
+    if let Some((state, play_pause)) = changed {
+        if state == RecordingState::Paused {
+            if play_pause {
+                sound::play_async_style(Cue::Pause, sound_style_now());
+            }
+            update_tray_state(hwnd, RecordingState::Paused, "RECFrame · 已暂停");
+        }
+        return;
     }
-    if changed.is_none() {
-        if let Ok(mut guard) = APP.lock() {
-            if let Some(app) = guard.as_mut() {
-                if app.state == RecordingState::Paused {
-                    if let Some(recorder) = app.recorder.as_ref() {
-                        recorder.resume();
-                    }
-                    app.state = RecordingState::Recording;
-                    if app.overlay_shown {
-                        app.overlay.set_mode(OverlayMode::Recording);
-                    }
-                    log::info("录制已继续");
-                    changed = Some((RecordingState::Recording, String::new(), false));
+    if let Some((wait_audio, style)) = resume_cue {
+        let play = APP.lock().ok().and_then(|g| g.as_ref().map(|a| a.settings.sound_effects)).unwrap_or(false);
+        if play && wait_audio {
+            // 在独立线程里播放“继续”提示音，不阻塞主消息循环与设置窗口。
+            let target = Threaded(hwnd);
+            let _ = thread::Builder::new().name("recframe-resume-cue".to_string()).spawn(move || {
+                let target = target;
+                sound::play_sync_style(Cue::Resume, style);
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                let _ = unsafe { PostMessageW(Some(target.0), WM_RESUME_AFTER_CUE, WPARAM(0), LPARAM(0)) };
+            });
+        } else {
+            if play {
+                sound::play_async_style(Cue::Resume, style);
+            }
+            finish_resume(hwnd);
+        }
+    }
+}
+
+fn finish_resume(hwnd: HWND) {
+    let mut resumed = false;
+    if let Ok(mut guard) = APP.lock() {
+        if let Some(app) = guard.as_mut() {
+            if app.state == RecordingState::Paused {
+                if let Some(recorder) = app.recorder.as_ref() {
+                    recorder.resume();
                 }
+                app.state = RecordingState::Recording;
+                if app.overlay_shown {
+                    app.overlay.set_mode(OverlayMode::Recording);
+                }
+                log::info("录制已继续");
+                resumed = true;
             }
         }
     }
-    if let Some((state, _resume, play_pause)) = changed {
-        match state {
-            RecordingState::Paused => {
-                if play_pause {
-                    sound::play_async_style(Cue::Pause, sound_style_now());
-                }
-                update_tray_state(hwnd, RecordingState::Paused, "RECFrame · 已暂停");
-            }
-            RecordingState::Recording => {
-                update_tray_state(hwnd, RecordingState::Recording, "RECFrame · 正在录制");
-            }
-            _ => {}
-        }
+    if resumed {
+        update_tray_state(hwnd, RecordingState::Recording, "RECFrame · 正在录制");
     }
 }
 

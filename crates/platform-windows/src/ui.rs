@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
     GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, SetBkMode, SetTextColor, StretchDIBits,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
+    ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP,
     DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS,
     SRCCOPY, TRANSPARENT,
@@ -153,7 +153,7 @@ pub fn apply_window_chrome(hwnd: HWND) {
             &text as *const COLORREF as *const c_void,
             std::mem::size_of::<COLORREF>() as u32,
         );
-        let border = COLORREF(0xFFFFFFFE);
+        let border = colorref(BORDER_STRONG);
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR,
@@ -163,12 +163,11 @@ pub fn apply_window_chrome(hwnd: HWND) {
     }
 }
 
-// 字体家族名按本机 GDI 实际枚举结果填写（AnthropicSans Text / AnthropicSerif Text /
-// AnthropicMono 经 InstalledFontCollection 确认存在；缺字由 GDI 字体链接回退 Noto Sans SC）。
-pub const FONT_SERIF: &str = "AnthropicSerif Text";
-pub const FONT_READER: &str = "AnthropicSans Text";
-pub const FONT_SIGNATURE: &str = "AnthropicSans Text";
-pub const FONT_MONO: &str = "AnthropicMono";
+// 统一使用 Windows 10/11 原生内置无衬线字体，避免缺失字体回退为宋体。
+pub const FONT_SERIF: &str = "Microsoft YaHei UI";
+pub const FONT_READER: &str = "Microsoft YaHei UI";
+pub const FONT_SIGNATURE: &str = "Microsoft YaHei UI";
+pub const FONT_MONO: &str = "Consolas";
 
 /// 桌面端直接使用 Windows 自带字体，不再把几十万字节的中文字体塞进 exe。
 pub fn ensure_fonts_loaded() {}
@@ -189,7 +188,7 @@ pub fn make_font_face(dpi: i32, px: f32, weight: i32, face: &str) -> HFONT {
             DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
+            ANTIALIASED_QUALITY,
             0,
             PCWSTR(face.as_ptr()),
         )

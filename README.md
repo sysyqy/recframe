@@ -28,24 +28,22 @@ The settings window uses a grouped-card layout with four tabs: General, Hotkeys 
 - Hotkeys & timing: global hotkeys for start/stop and pause/resume with modifier keys, countdown before start, hold-to-confirm stop key: press once, 0.5 s, 1.0 s, or 1.5 s.
 - Picture: recording target (full screen, choose window or region, reuse last choice) with a live thumbnail preview, FPS, resolution, custom size limit, video codec, cursor, bitrate.
 - Sound & framing: sound style, system audio, microphone, microphone device, show border and timecode, play recording sounds, border thickness (thin 2 / normal 3.5 / thick 6 px, live preview follows the choice).
-- Every single-choice setting uses one dropdown. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview. Changes are staged and applied with Save; the Save button only appears after something changes. Changing the output folder or closing with unsaved edits opens a confirmation dialog. Config import has been removed.
+- Every single-choice setting uses one dropdown. Sound style offers Soft (default), Chime, Glass, Marimba, Tick, Pop and System; picking one plays a short preview. Changes are staged and applied with Save; saving keeps the settings window open so you can continue adjusting options. Changing the output folder or closing with unsaved edits opens a confirmation dialog. Config import has been removed.
 
 ## Numbers
 
-Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.5.11 release build. Recording target is display 1 at 1080p60, H.264 smart quality. Output size varies with content; no fixed number is claimed.
+Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.6.0 release build (`-Z build-std=std,panic_abort -Z build-std-features=optimize_for_size`). Recording target is display 1. Output size varies with content; no fixed number is claimed.
 
 | Metric | Value |
 | --- | --- |
-| Local v0.5.11 release build | 439,296 bytes, single portable exe |
-| Idle at startup (settings closed) | working set 19,763,200 bytes, private 4,337,664 bytes, handles 388 |
-| Settings window open | working set 31,293,440 bytes, private 10,493,952 bytes, handles 415 |
-| Peak while recording (1080p60, settings still open) | working set 104,198,144 bytes, private 81,518,592 bytes, handles 976 |
-| After stop and finalize, 30 s (settings still open) | working set 57,319,424 bytes, private 17,514,496 bytes, handles 605 |
-| After stop and finalize, 30 s (settings closed) | working set 6,377,472 bytes, private 10,047,488 bytes, handles 601 |
+| Local v0.6.0 release build | 410,112 bytes (400.5 KB), single portable exe (down from 445,440 bytes / 435.0 KB) |
+| Idle at startup (settings closed, 8 s sample) | private 3,600,384 bytes (3.43 MB), working set 10,690,560 bytes (10.2 MB), handles 374 |
+| Start pipeline latency (`--record`, no cue wait) | 318 ms (30 FPS HEVC: dev 98 / enc 198 / cap 22 ms) · 460 ms (60 FPS H.264: dev 84 / enc 357 / cap 19 ms) |
+| 1080p30 HEVC 8 Mbps (5 s on 240 Hz display) | 151 frames, **30.2 FPS** (ffprobe `30/1`), 0 dropped, 0 decode errors, 3.53 MB |
+| 1080p60 H.264 smart VBR (5 s on 240 Hz display) | 295 frames, **60.2 FPS** (57 static-screen fills), 0 dropped, 0 decode errors, 6.28 MB |
+| Working set trim after stop | 46.2 MB → 0.2 MB (30 FPS) · 48.7 MB → 0.2 MB (60 FPS) |
 
-Three consecutive 1080p60 recordings produced handles 625 → 600 → 605 after each 30 s sample, so handles did not grow linearly with recording count. With settings closed after the third run, private memory is still 5,709,824 bytes above the closed-settings idle baseline and handles are 213 higher (151 of them one-time EtwRegistration handles registered by system DLLs). No safe unreleased COM/D3D11/MF/WGC object was found; `HeapCompact` did not lower committed private bytes. This retention is not yet resolved and is reported as measured.
-
-The three recordings were also probed externally with ffprobe/ffmpeg: 1920×1080 H.264 High plus AAC 48 kHz stereo, 254 / 319 / 286 frames, complete decode with no errors, average 58.4 / 55.6 / 55.2 FPS (60 FPS requested, not a locked 60). These numbers are from one machine and vary slightly between runs.
+Both recordings passed `ffprobe` and full `ffmpeg -v error -f null -` decode with 0 errors. These numbers are from one machine and vary slightly between runs.
 ## Build
 
 ```
@@ -66,4 +64,4 @@ Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 
 ## License
 
-Apache-2.0, see `LICENSE` and `NOTICE`. "RECFrame" and the logo are trademarks of SYSYQY; see `NOTICE` for the trademark note. Bundled font subsets are under the SIL Open Font License 1.1 (see `assets/fonts/`).
+Apache-2.0, see `LICENSE` and `NOTICE`. "RECFrame" and the logo are trademarks of SYSYQY; see `NOTICE` for the trademark note. The app and website use native system fonts (no bundled font subsets).

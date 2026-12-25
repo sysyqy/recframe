@@ -39,7 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowTextW, IsDialogMessageW, LoadCursorW, RegisterClassExW, SendMessageW, SetCursor,
     SetForegroundWindow, SetTimer, KillTimer, SetWindowPos, SetWindowTextW, ShowWindow, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_CHANGE,
     EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, HTCAPTION, HTCLIENT, IDC_ARROW, IDC_HAND, MSG,
-    SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, WINDOW_EX_STYLE,
+    SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_MINIMIZE, SW_SHOW, SW_SHOWNORMAL, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND,
     WM_CAPTURECHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR,
     WM_SYSKEYDOWN, WM_SIZE, WM_TIMER, WNDCLASSEXW,
@@ -422,6 +422,7 @@ impl Drop for Resources {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     Brand,
+    Minimize,
     Close,
     Nav(usize),
     Save,
@@ -597,6 +598,10 @@ fn nav_rect(index: usize) -> Frame {
     Frame::new(10, 74 + index as i32 * 38, 148, 34)
 }
 
+fn minimize_rect(w: i32) -> Frame {
+    Frame::new(w - 80, 12, 32, 32)
+}
+
 fn close_rect(w: i32) -> Frame {
     Frame::new(w - 44, 12, 32, 32)
 }
@@ -701,7 +706,7 @@ fn page2_bitrate_edit() -> Frame {
 }
 
 fn page3_border_dropdown() -> Frame {
-    Frame::new(312, 262, 132, 28)
+    Frame::new(306, 263, 170, 28)
 }
 
 // 声音与取景页右侧四个开关等距排在一张 230 高的卡片内，和左侧预览卡上下对齐。
@@ -804,6 +809,7 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
     let h = st.logical_h;
     let right = content_right(w) - PAD_R;
     let mut z = Vec::with_capacity(48);
+    z.push((minimize_rect(w), Action::Minimize));
     z.push((close_rect(w), Action::Close));
     z.push((brand_rect(), Action::Brand));
     for i in 0..4 {
@@ -1382,6 +1388,18 @@ fn toggle_shape(
     sf.fill_circle(kx * s, ky * s, knob_r * s, if enabled { ui::INPUT } else { ui::INPUT_DISABLED }, 1.0);
 }
 
+fn minimize_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, s: f32) {
+    if pressed || hovered {
+        fill_round(sf, f, 8, if pressed { ui::SELECTED_BG } else { ui::HOVER }, 1.0, s);
+    }
+    let cx = f.x as f32 + f.w as f32 * 0.5;
+    let cy = f.y as f32 + f.h as f32 * 0.5;
+    let arm = 5.4f32;
+    let color = if hovered || pressed { ui::INK } else { ui::INK_MUTED };
+    let t = (1.6 * s).max(1.4);
+    sf.stroke_segment((cx - arm) * s, cy * s, (cx + arm) * s, cy * s, t, color, 1.0);
+}
+
 fn close_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, s: f32) {
     if pressed || hovered {
         fill_round(sf, f, 8, if pressed { ui::ACCENT_SOFT } else { ui::HOVER }, 1.0, s);
@@ -1599,8 +1617,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             draw_nav_icon(sf, i, f, s, if active { ui::ACCENT } else { ui::ACCENT_DEEP }, if active { 1.0 } else { 0.78 });
         }
 
-        if view.dirty || view.save_anim > 0.002 {
-            // 未保存状态必须完整显示主按钮；旧逻辑依赖 16ms 定时器推进透明度，定时器没触发时按钮会隐形。
+        if view.dirty {
             let a = if view.dirty { 1.0 } else { ease_out_cubic(view.save_anim) };
             let base = save_rect(lh);
             let sv = Frame::new(
@@ -1617,8 +1634,20 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 a,
                 s,
             );
+        } else {
+            // 未改动时用柔和状态胶囊替代死黑按钮，避免「黑底深灰字」看不清。
+            let base = save_rect(lh);
+            fill_round(sf, base, 8, ui::HOVER, 0.9, s);
+            stroke_round(sf, base, 8, 1.0, ui::BORDER, 1.0, s);
         }
 
+        minimize_button_shape(
+            sf,
+            minimize_rect(lw),
+            view.hover == Some(Action::Minimize),
+            view.pressed == Some(Action::Minimize),
+            s,
+        );
         close_button_shape(
             sf,
             close_rect(lw),
@@ -1715,13 +1744,13 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             }
             _ => {
                 card_shape(sf, Frame::new(CONTENT_X, 76, 300, 230), s);
-                preview_scene_shape(sf, Frame::new(196, 88, 288, 162), draft, s);
-                divider_shape(sf, 204, 258, 276, s);
+                preview_scene_shape(sf, Frame::new(204, 92, 272, 153), draft, s);
+                divider_shape(sf, 204, 255, 272, s);
                 field_shape(sf, page3_border_dropdown(), view.open_dropdown == Some(ID_BORDER_WIDTH), true, s);
                 dd_arrow_shape(sf, page3_border_dropdown(), true, s);
 
                 let rx = 502;
-                let r_right = rx + 264 - PAD_R;
+                let r_right = rx + 256 - PAD_R;
                 card_shape(sf, Frame::new(rx, 76, 256, 230), s);
                 for i in 1..=3 {
                     let y = page3_toggle_row(i);
@@ -1754,6 +1783,13 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         }
     }
 
+    // 画布最外圈补 1px 描边，确保浅色设置窗在白色背景上轮廓清晰。
+    {
+        let sf = &mut canvas.surface;
+        let sw = sf.width as f32;
+        let sh = sf.height as f32;
+        sf.stroke_round_rect(0.5, 0.5, sw - 1.0, sh - 1.0, 0.0, 1.0, ui::BORDER_STRONG, 0.85);
+    }
     canvas.flush_pixels();
 
     if page == 2 {
@@ -1774,7 +1810,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         }
     }
 
-    let close = close_rect(lw);
+    let close = minimize_rect(lw);
     let title = match page {
         0 => "常规",
         1 => "快捷键与计时",
@@ -1800,7 +1836,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         );
     }
     if view.dirty {
-        draw_centered(canvas, res.font_btn, "保存", save_rect(lh), ui::PRIMARY_TEXT, s);
+        draw_centered(canvas, res.font_btn, "保存更改", save_rect(lh), ui::PRIMARY_TEXT, s);
     } else {
         draw_centered(canvas, res.font_sub, "已保存", save_rect(lh), ui::INK_SUB, s);
     }
@@ -1948,7 +1984,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             draw_label(canvas, res.font_body, "录制鼠标光标", Frame::new(CONTENT_X + PAD_R, page2_row_y(5), 320, 44), ui::INK, s);
         }
         _ => {
-            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 266, 100, 28), ui::INK, s);
+            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 263, 96, 28), ui::INK, s);
             let row_label = |i: i32| Frame::new(516, page3_toggle_row(i) + 4, 168, ROW_H);
             let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
             let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
@@ -2180,20 +2216,21 @@ unsafe fn refresh_dirty(hwnd: HWND) {
     }
 }
 
-unsafe fn invalidate_anim(hwnd: HWND, logical_h: i32) {
+unsafe fn invalidate_anim(hwnd: HWND, logical_h: i32, scale: f32) {
+    let s = scale.max(1.0);
     let save = save_rect(logical_h);
     let brand = brand_rect();
     let sr = RECT {
-        left: save.x - 2,
-        top: save.y - 8,
-        right: save.right() + 2,
-        bottom: save.bottom() + 4,
+        left: ((save.x - 2) as f32 * s).floor() as i32,
+        top: ((save.y - 8) as f32 * s).floor() as i32,
+        right: ((save.right() + 2) as f32 * s).ceil() as i32,
+        bottom: ((save.bottom() + 4) as f32 * s).ceil() as i32,
     };
     let br = RECT {
-        left: brand.x - 2,
-        top: brand.y - 2,
-        right: brand.right() + 2,
-        bottom: brand.bottom() + 2,
+        left: ((brand.x - 2) as f32 * s).floor() as i32,
+        top: ((brand.y - 2) as f32 * s).floor() as i32,
+        right: ((brand.right() + 2) as f32 * s).ceil() as i32,
+        bottom: ((brand.bottom() + 2) as f32 * s).ceil() as i32,
     };
     let _ = InvalidateRect(Some(hwnd), Some(&sr as *const RECT), false);
     let _ = InvalidateRect(Some(hwnd), Some(&br as *const RECT), false);
@@ -2220,13 +2257,13 @@ unsafe fn anim_step(hwnd: HWND) {
                 st.egg_anim = 0.0;
             }
             if !settled {
-                redraw = Some(st.logical_h);
+                redraw = Some((st.logical_h, st.scale));
             }
         }
     }
     // 必须先在锁外释放 UI，再 UpdateWindow：WM_PAINT 会再次获取 UI 锁，同线程重入会死锁。
-    if let Some(logical_h) = redraw {
-        invalidate_anim(hwnd, logical_h);
+    if let Some((logical_h, scale)) = redraw {
+        invalidate_anim(hwnd, logical_h, scale);
     }
     if settled {
         let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
@@ -2254,6 +2291,9 @@ unsafe fn open_site(hwnd: HWND) {
 
 unsafe fn handle_action(hwnd: HWND, action: Action) {
     match action {
+        Action::Minimize => {
+            let _ = ShowWindow(hwnd, SW_MINIMIZE);
+        }
         Action::Close => confirm_close(hwnd),
         Action::Brand => {
             let mut open = false;
@@ -2645,7 +2685,16 @@ unsafe fn save(hwnd: HWND) {
         Ok(()) => {
             crate::diagnostics::note_event("settings-saved", Some(&settings.output_dir));
             log::info("设置已保存并生效");
-            close(hwnd);
+            // 保存后留在设置窗内，刷新基准状态回到「已保存」，方便继续调整其他项。
+            if let Ok(mut g) = UI.lock() {
+                if let Some(st) = g.as_mut() {
+                    st.current = settings.clone();
+                    st.draft.update_hints(&st.current);
+                    st.dirty = false;
+                    st.save_anim = 0.0;
+                }
+            }
+            invalidate(hwnd);
         }
         Err(message) => show_error(hwnd, "设置没有保存", &message),
     }
@@ -3134,21 +3183,22 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
             let mut pt = POINT { x, y };
             let _ = ScreenToClient(hwnd, &mut pt);
-            let (top, brand, close, popup_hit) = {
+            let (top, brand, minimize, close, popup_hit) = {
                 let Ok(g) = UI.lock() else { return LRESULT(HTCLIENT as isize) };
                 let Some(st) = g.as_ref() else { return LRESULT(HTCLIENT as isize) };
                 let lx = pt.x as f32 / st.scale;
                 let ly = pt.y as f32 / st.scale;
                 let brand = brand_rect().contains(lx, ly);
+                let minimize = minimize_rect(st.logical_w).contains(lx, ly);
                 let close = close_rect(st.logical_w).contains(lx, ly);
                 let popup_hit = st
                     .open_dropdown
                     .and_then(|id| dropdown_geometry(st, id))
                     .map(|(_, list)| list.contains(lx, ly))
                     .unwrap_or(false);
-                (44.0 * st.scale, brand, close, popup_hit)
+                (44.0 * st.scale, brand, minimize, close, popup_hit)
             };
-            if brand || close || popup_hit {
+            if brand || minimize || close || popup_hit {
                 return LRESULT(HTCLIENT as isize);
             }
             if pt.y >= 0 && (pt.y as f32) < top {
@@ -3406,7 +3456,14 @@ mod tests {
         let canvas_h = (WIN_H as f32 * scale).round() as i32;
         let Some(mut canvas) = DibCanvas::new(canvas_w, canvas_h) else { return (-1, -1, -1, -1) };
         canvas.surface.fill(ui::INPUT);
-        canvas.flush_pixels();
+        // 画布最外圈补 1px 描边，确保浅色设置窗在白色背景上轮廓清晰。
+    {
+        let sf = &mut canvas.surface;
+        let sw = sf.width as f32;
+        let sh = sf.height as f32;
+        sf.stroke_round_rect(0.5, 0.5, sw - 1.0, sh - 1.0, 0.0, 1.0, ui::BORDER_STRONG, 0.85);
+    }
+    canvas.flush_pixels();
 
         let field = page0_dir_field();
         let edit = edit_inner(field);
@@ -3766,8 +3823,10 @@ mod tests {
 
     #[test]
     fn compact_layout_rects_stay_inside_window() {
+        let min = minimize_rect(WIN_W);
         let close = close_rect(WIN_W);
         assert_eq!(close.right(), WIN_W - 12);
+        assert!(min.right() < close.x);
         assert!(brand_rect().right() <= 168);
         assert!(nav_rect(3).bottom() < save_rect(WIN_H).y);
         assert!(save_rect(WIN_H).bottom() < WIN_H - 27);
@@ -3854,7 +3913,7 @@ mod tests {
             .max()
             .unwrap_or(0);
 
-        let scene = Frame::new(196, 88, 288, 162);
+        let scene = Frame::new(204, 92, 272, 153);
         let left = Frame::new(CONTENT_X, 76, 300, 230);
         let border_row = page3_border_dropdown();
         let right = Frame::new(502, 76, 256, 230);
@@ -3907,7 +3966,7 @@ mod tests {
     fn layout_holds_at_common_logical_dpi_scales() {
         for scale in [1.0f32, 1.25, 1.5] {
             let scale_i = |v: i32| (v as f32 * scale).round() as i32;
-            let scene_logical = Frame::new(196, 88, 288, 162);
+            let scene_logical = Frame::new(204, 92, 272, 153);
             let scene = Frame::new(scale_i(scene_logical.x), scale_i(scene_logical.y), scale_i(scene_logical.w), scale_i(scene_logical.h));
             let left = Frame::new(scale_i(CONTENT_X), scale_i(76), scale_i(300), scale_i(230));
             let right = Frame::new(scale_i(502), scale_i(76), scale_i(256), scale_i(230));
@@ -3950,11 +4009,13 @@ mod tests {
                 ui::save_surface_bmp(&out.join(format!("settings_page_{page}_scale_{scale_tag}.bmp")), &surface).unwrap();
             }
         }
-        let res = Resources::new(96);
         let mut draft = DraftState::from_settings(&settings, 0);
         draft.target = TargetMode::Ask;
         let mic_names = vec!["系统默认麦克风".to_string()];
-        if let Some(mut canvas) = DibCanvas::new(WIN_W, WIN_H) {
+        let cw = (WIN_W as f32 * scale).round() as i32;
+        let ch = (WIN_H as f32 * scale).round() as i32;
+        if let Some(mut canvas) = DibCanvas::new(cw, ch) {
+            let res_scaled = Resources::new((96.0 * scale).round() as i32);
             let view = View {
                 page: 2,
                 hover: None,
@@ -3973,8 +4034,8 @@ mod tests {
                 preview: None,
                 target_thumb: None,
             };
-            paint_settings_ui(&mut canvas, &draft, &res, 1.0, &view);
-            let dummy_res = Resources::new(96);
+            paint_settings_ui(&mut canvas, &draft, &res_scaled, scale, &view);
+            let dummy_res = Resources::new((96.0 * scale).round() as i32);
             let st = UiState {
                 hwnd: HWND::default(),
                 current: settings.clone(),
@@ -3982,7 +4043,7 @@ mod tests {
                 mic_ids: vec![String::new()],
                 mic_names,
                 page: 2,
-                scale: 1.0,
+                scale,
                 logical_w: WIN_W,
                 logical_h: WIN_H,
                 res: dummy_res,
@@ -4003,7 +4064,7 @@ mod tests {
                 source_hz: 60,
                 brand_armed: false,
             };
-            draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, 1.0);
+            draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, scale);
             canvas.read_back_pixels();
             let surface = Surface {
                 width: canvas.surface.width,

@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData,
-    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
     WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
 
@@ -181,42 +181,42 @@ fn http_get(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let host_w = wide(&host);
     let path_w = wide(&path);
     let agent_w = wide("RECFrame-Updater/1.0");
-    let headers: Vec<u16> = "Accept: application/json, application/octet-stream\r\nCache-Control: no-cache\r\n"
-        .encode_utf16()
-        .collect();
-    unsafe {
-        let session = WinHttpOpen(
-            PCWSTR(agent_w.as_ptr()),
-            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            0,
-        );
-        if session.is_null() {
-            return Err("无法初始化 WinHTTP".to_string());
-        }
-        let _ = WinHttpSetTimeouts(session, 5000, 5000, 8000, 15000);
-        let connect = WinHttpConnect(session, PCWSTR(host_w.as_ptr()), port, 0);
-        if connect.is_null() {
-            let _ = WinHttpCloseHandle(session);
-            return Err("无法连接更新服务器".to_string());
-        }
-        let verb_w = wide("GET");
-        let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        let request = WinHttpOpenRequest(
-            connect,
-            PCWSTR(verb_w.as_ptr()),
-            PCWSTR(path_w.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            std::ptr::null(),
-            flags,
-        );
-        let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
-        if request.is_null() {
-            result = Err("无法创建更新请求".to_string());
-        } else {
-            if let Err(err) = WinHttpSendRequest(request, Some(&headers), None, 0, 0, 0) {
+        let headers_text = "Accept: application/json, application/octet-stream\r\nCache-Control: no-cache\r\n\0";
+        let headers: Vec<u16> = headers_text.encode_utf16().collect();
+        let headers_slice = &headers[..headers.len() - 1];
+        unsafe {
+            let session = WinHttpOpen(
+                PCWSTR(agent_w.as_ptr()),
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                0,
+            );
+            if session.is_null() {
+                return Err("无法初始化 WinHTTP".to_string());
+            }
+            let _ = WinHttpSetTimeouts(session, 5000, 5000, 8000, 15000);
+            let connect = WinHttpConnect(session, PCWSTR(host_w.as_ptr()), port, 0);
+            if connect.is_null() {
+                let _ = WinHttpCloseHandle(session);
+                return Err("无法连接更新服务器".to_string());
+            }
+            let verb_w = wide("GET");
+            let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
+            let request = WinHttpOpenRequest(
+                connect,
+                PCWSTR(verb_w.as_ptr()),
+                PCWSTR(path_w.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                std::ptr::null(),
+                flags,
+            );
+            let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
+            if request.is_null() {
+                result = Err("无法创建更新请求".to_string());
+            } else {
+                if let Err(err) = WinHttpSendRequest(request, Some(headers_slice), None, 0, 0, 0) {
                 result = Err(format!("发送更新请求失败：{err}"));
             } else if let Err(err) = WinHttpReceiveResponse(request, std::ptr::null_mut()) {
                 result = Err(format!("读取更新响应失败：{err}"));

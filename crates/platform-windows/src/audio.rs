@@ -239,16 +239,24 @@ impl Drop for Source {
 }
 
 /// 起一个线程采声音。系统声音和麦克风按开关分别启动，一个失败不影响另一个。
+/// 若传入 `pre_audio_wait`，在打开 WASAPI 采集前先等待开始提示音播完，不阻塞视频采集启动。
 pub fn spawn(
     sender: Sender<Msg>,
     in_flight: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     options: AudioOptions,
+    pre_audio_wait: Option<JoinHandle<()>>,
 ) -> Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("recframe-audio".to_string())
         .spawn(move || {
+            if let Some(handle) = pre_audio_wait {
+                let _ = handle.join();
+            }
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
             if let Err(err) = capture(&sender, &in_flight, &stop, &paused, &options) {
                 log::error(format!("声音采集失败：{err}"));
             }

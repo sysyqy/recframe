@@ -6,18 +6,19 @@ use recframe_core::log;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, HBRUSH, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER, DT_END_ELLIPSIS,
-    DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, HBRUSH, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER,
+    DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, DT_VCENTER, DT_WORDBREAK,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
-    GetSystemMetrics, HWND_TOP, HWND_TOPMOST, IsWindowVisible, LoadCursorW, RegisterClassExW, SetCursor, SetForegroundWindow,
-    SetWindowPos, ShowWindow, TranslateMessage, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
+    GetSystemMetrics, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsWindowVisible, LoadCursorW, RegisterClassExW,
+    SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
     WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD, WS_EX_TOOLWINDOW, WS_POPUP,
-    WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_PAINT, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
 };
 
 use crate::ui::{self, DibCanvas};
@@ -67,6 +68,7 @@ struct ModalState {
     body: String,
     actions: Vec<ModalAction>,
     rects: Vec<RECT>,
+    hover: Option<usize>,
     choice: Option<usize>,
     default: usize,
     cancel: usize,
@@ -138,6 +140,7 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             body: body.to_string(),
             actions: actions.to_vec(),
             rects: Vec::new(),
+            hover: None,
             choice: None,
             default,
             cancel,
@@ -228,7 +231,31 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
 
 unsafe extern "system" fn modal_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
+        WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => paint_modal(hwnd),
+        WM_MOUSEMOVE => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut changed = false;
+            let mut over_btn = false;
+            if let Ok(mut guard) = MODAL.lock() {
+                if let Some(state) = guard.as_mut() {
+                    let hit = state.rects.iter().position(|rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom);
+                    over_btn = hit.is_some();
+                    if state.hover != hit {
+                        state.hover = hit;
+                        changed = true;
+                    }
+                }
+            }
+            if let Ok(cur) = LoadCursorW(None, if over_btn { IDC_HAND } else { IDC_ARROW }) {
+                let _ = SetCursor(Some(cur));
+            }
+            if changed {
+                let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), None, false);
+            }
+            LRESULT(0)
+        }
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
@@ -336,18 +363,38 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         canvas.surface.fill(dim_color(ui::CANVAS, 0.38));
     }
 
-    let card_w = (440.0 * s).round() as i32;
-    let card_h = (220.0 * s).round() as i32;
+    let pad = (24.0 * s).round() as i32;
+    let card_w = ((440.0 * s).round() as i32).min((w - 24).max(240));
+    let inner_w = (card_w - pad * 2).max(120);
+    // 根据多行正文实际换行高度动态计算卡片高度，避免报错文案被截断。
+    let mut body_h = (48.0 * s).round() as i32;
+    if !state.body.is_empty() {
+        let mut line_h = (22.0 * s).round() as i32;
+        let max_chars = ((inner_w as f32) / (13.0 * s * 0.92)).max(12.0) as usize;
+        let mut lines = 0i32;
+        for paragraph in state.body.split('\n') {
+            let mut width_units = 0usize;
+            for ch in paragraph.chars() {
+                width_units += if ch.is_ascii() { 1 } else { 2 };
+            }
+            let est = ((width_units + max_chars * 2 - 1) / (max_chars * 2).max(1)).max(1) as i32;
+            lines += est;
+        }
+        line_h = line_h.max((21.0 * s).round() as i32);
+        body_h = (lines * line_h).max((40.0 * s).round() as i32);
+    }
+    let header_h = pad + (38.0 * s).round() as i32;
+    let footer_h = (64.0 * s).round() as i32;
+    let card_h = (header_h + body_h + footer_h).clamp((196.0 * s).round() as i32, (h - 24).max(196));
     let card_x = ((w - card_w) / 2).max(12);
     let card_y = ((h - card_h) / 2).max(12);
     let radius = 12.0 * s;
     canvas.surface.fill_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, ui::CARD, 1.0);
     canvas.surface.stroke_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, 1.0, ui::BORDER_STRONG, 1.0);
 
-    let pad = (24.0 * s).round() as i32;
-    let button_h = (36.0 * s).round() as i32;
-    let button_y = card_y + card_h - (56.0 * s).round() as i32;
-    let gap = (12.0 * s).round() as i32;
+    let button_h = (34.0 * s).round() as i32;
+    let button_y = card_y + card_h - (54.0 * s).round() as i32;
+    let gap = (10.0 * s).round() as i32;
     let widths: Vec<i32> = state
         .actions
         .iter()
@@ -359,7 +406,8 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
     let total_w: i32 = widths.iter().sum::<i32>() + gap * (state.actions.len() as i32 - 1).max(0);
     let mut bx = card_x + card_w - pad - total_w;
     let mut rects = Vec::with_capacity(state.actions.len());
-    for (action, bw) in state.actions.iter().zip(widths.iter().copied()) {
+    for (idx, (action, bw)) in state.actions.iter().zip(widths.iter().copied()).enumerate() {
+        let hovered = state.hover == Some(idx);
         let rect = RECT { left: bx, top: button_y, right: bx + bw, bottom: button_y + button_h };
         rects.push(rect);
         let r = 8.0 * s;
@@ -371,7 +419,7 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
                     (rect.right - rect.left) as f32,
                     (rect.bottom - rect.top) as f32,
                     r,
-                    ui::PRIMARY_BG,
+                    if hovered { ui::PRIMARY_HOVER } else { ui::PRIMARY_BG },
                     1.0,
                 );
             }
@@ -382,7 +430,7 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
                     (rect.right - rect.left) as f32,
                     (rect.bottom - rect.top) as f32,
                     r,
-                    ui::CARD,
+                    if hovered { ui::HOVER } else { ui::CARD },
                     1.0,
                 );
                 canvas.surface.stroke_round_rect(
@@ -415,22 +463,15 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         ui::INK,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
     );
-    let line_h = (22.0 * s).round() as i32;
-    let body_top = card_y + pad + (40.0 * s).round() as i32;
-    let body_bottom = button_y - (12.0 * s).round() as i32;
-    for (i, line) in state.body.lines().enumerate() {
-        let top = body_top + i as i32 * line_h;
-        if top + line_h > body_bottom + line_h {
-            break;
-        }
-        canvas.draw_text(
-            state.fonts.body,
-            line,
-            RECT { left: card_x + pad, top, right: card_x + card_w - pad, bottom: top + line_h },
-            ui::INK_MUTED,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
-    }
+    let body_top = card_y + header_h;
+    let body_bottom = (button_y - (14.0 * s).round() as i32).max(body_top + (20.0 * s).round() as i32);
+    canvas.draw_text(
+        state.fonts.body,
+        &state.body,
+        RECT { left: card_x + pad, top: body_top, right: card_x + card_w - pad, bottom: body_bottom },
+        ui::INK_MUTED,
+        DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX,
+    );
     for (action, rect) in state.actions.iter().zip(rects.iter()) {
         let color = match action.role {
             ModalRole::Primary => ui::PRIMARY_TEXT,

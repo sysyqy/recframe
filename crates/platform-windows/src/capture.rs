@@ -720,6 +720,82 @@ pub struct FrameSink {
     ticker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
+/// CFR 定帧节拍器：把真实帧和补帧对齐到统一的 1/fps 网格，避免 WGC 帧时间与墙上时钟偏移造成双倍帧率。
+#[derive(Clone, Debug)]
+struct CfrPacer {
+    slot: i64,
+    base_time: Option<i64>,
+    grid_index: i64,
+    last_real: Option<i64>,
+    last_emit_wall: Option<i64>,
+    clock_offset: i64,
+}
+
+impl CfrPacer {
+    fn new(fps: u32) -> Self {
+        Self {
+            slot: 10_000_000 / fps.max(1) as i64,
+            base_time: None,
+            grid_index: 0,
+            last_real: None,
+            last_emit_wall: None,
+            clock_offset: 0,
+        }
+    }
+
+    fn on_frame(&mut self, time: i64, wall: i64) -> Option<i64> {
+        let slot = self.slot;
+        match (self.base_time, self.last_real) {
+            (None, _) => {
+                self.base_time = Some(time);
+                self.grid_index = 0;
+                self.last_real = Some(time);
+                self.last_emit_wall = Some(wall);
+                self.clock_offset = 0;
+                Some(time)
+            }
+            (Some(base), Some(last_real)) => {
+                if time - last_real > slot * 4 {
+                    // 暂停恢复或长时间静止后突然有新画面：输出 PTS 只顺延一格，真实时钟偏移记在 clock_offset。
+                    self.grid_index += 1;
+                    let pts = base + self.grid_index * slot;
+                    self.last_real = Some(time);
+                    self.last_emit_wall = Some(wall);
+                    self.clock_offset = time - pts;
+                    return Some(pts);
+                }
+                let grid_time = time - self.clock_offset;
+                let k = (grid_time - base + slot / 4).div_euclid(slot);
+                if k <= self.grid_index {
+                    return None;
+                }
+                self.grid_index += 1;
+                let pts = base + self.grid_index * slot;
+                self.last_real = Some(time);
+                self.last_emit_wall = Some(wall);
+                Some(pts)
+            }
+            (Some(base), None) => {
+                self.last_real = Some(time);
+                self.last_emit_wall = Some(wall);
+                Some(base + self.grid_index * slot)
+            }
+        }
+    }
+
+    fn on_gap(&mut self, wall: i64) -> Option<i64> {
+        let base = self.base_time?;
+        let last_wall = self.last_emit_wall?;
+        let slot = self.slot;
+        if wall - last_wall < slot + slot / 2 {
+            return None;
+        }
+        self.grid_index += 1;
+        self.last_emit_wall = Some((last_wall + slot).min(wall));
+        Some(base + self.grid_index * slot)
+    }
+}
+
 struct FrameSinkInner {
     source: SampleSource,
     sender: Sender<Msg>,
@@ -729,12 +805,7 @@ struct FrameSinkInner {
     use_arrival_time: bool,
     checked_clock: bool,
     counters: FrameCounters,
-    min_interval: i64,
-    /// CFR 时间网格的起点（第一帧的真实时间）。
-    base_time: Option<i64>,
-    /// 已写出的最后一帧 PTS，以及那帧对应的真实时间，用来判断是卡壳还是暂停。
-    last_time: Option<i64>,
-    last_real: Option<i64>,
+    pacer: CfrPacer,
     last_texture: Option<ID3D11Texture2D>,
 }
 
@@ -761,10 +832,7 @@ impl FrameSink {
                 use_arrival_time: false,
                 checked_clock: false,
                 counters: FrameCounters::default(),
-                min_interval,
-                base_time: None,
-                last_time: None,
-                last_real: None,
+                pacer: CfrPacer::new(fps),
                 last_texture: None,
             }),
             closed: closed.clone(),
@@ -845,34 +913,9 @@ impl FrameSinkInner {
         if self.paused.load(Ordering::Relaxed) {
             return Ok(());
         }
-        // 恒定帧率（CFR）：PTS 固定在以首帧为起点的 1/fps 网格上，按最近槽位取整。
-        // 同一槽位里的高刷帧直接跳过，不在丢弃前拷纹理；真实时间与 PTS 分开记录，
-        // 避免 PTS 越积越落后于墙上时钟、被补帧线程反复插重复帧造成播放抖动。
-        let slot = self.min_interval;
-        let (pts, accept) = match (self.base_time, self.last_time, self.last_real) {
-            (None, _, _) => (time, true),
-            (Some(_), Some(last), Some(last_real)) if time - last_real > slot * 4 => {
-                // 暂停恢复或长时间没有新画面：重新对齐网格，只往后推一个槽位。
-                self.base_time = Some(time);
-                (last + slot, true)
-            }
-            (Some(base), Some(last), _) => {
-                let k = ((time - base) as f64 / slot as f64).round() as i64;
-                let pts = base + k * slot;
-                if pts <= last {
-                    (pts, false)
-                } else if pts - last > slot * 2 {
-                    // 中间缺口交给补帧线程一格一格补，真实帧贴着最后一格写。
-                    (last + slot, true)
-                } else {
-                    (pts, true)
-                }
-            }
-            _ => (time, true),
-        };
-        if !accept {
+        let Some(pts) = self.pacer.on_frame(time, arrival) else {
             return Ok(());
-        }
+        };
         let surface = frame.Surface().map_err(fail("读取帧表面"))?;
         let access: IDirect3DDxgiInterfaceAccess = surface.cast().map_err(fail("读取帧表面"))?;
         let texture: ID3D11Texture2D = unsafe { access.GetInterface() }.map_err(fail("读取帧纹理"))?;
@@ -896,8 +939,6 @@ impl FrameSinkInner {
         }
         self.last_texture = Some(texture);
         self.counters.frames += 1;
-        self.last_time = Some(pts);
-        self.last_real = Some(time);
         Ok(())
     }
 
@@ -905,16 +946,11 @@ impl FrameSinkInner {
         if self.paused.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let Some(last) = self.last_time else { return Ok(()) };
-        let Some(last_real) = self.last_real else { return Ok(()) };
         let Some(texture) = self.last_texture.clone() else { return Ok(()) };
         let wall = qpc_to_100ns(qpc_now());
-        let slot = self.min_interval;
-        // 补帧只看“离上一帧真实画面过了多久”，不再拿 PTS 和墙上时钟比，避免漂移误判。
-        if wall - last_real < slot + slot / 2 {
+        let Some(time) = self.pacer.on_gap(wall) else {
             return Ok(());
-        }
-        let time = last + slot;
+        };
         if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
             self.counters.dropped += 1;
             return Ok(());
@@ -936,8 +972,6 @@ impl FrameSinkInner {
             return Ok(());
         }
         self.counters.duplicated += 1;
-        self.last_time = Some(time);
-        self.last_real = Some(last_real + slot);
         Ok(())
     }
 }
@@ -952,5 +986,73 @@ mod tests {
         assert_eq!(clamp_source_rect(RECT { left: 500, top: 500, right: 800, bottom: 700 }, 200, 100), Some(RECT { left: 199, top: 99, right: 200, bottom: 100 }));
         assert_eq!(clamp_source_rect(RECT { left: -10, top: -5, right: 0, bottom: 0 }, 100, 100), Some(RECT { left: 0, top: 0, right: 1, bottom: 1 }));
         assert_eq!(clamp_source_rect(RECT { left: 0, top: 0, right: 1, bottom: 1 }, 1, 100), None);
+    }
+
+    #[test]
+    fn cfr_30fps_on_240hz_pacing() {
+        let mut pacer = CfrPacer::new(30);
+        let step_240hz = 10_000_000i64 / 240;
+        let offset = 86_000i64; // 模拟 WGC 帧时间与墙上时钟 8.6ms 偏差
+        let mut emitted = Vec::new();
+        for i in 0..240 {
+            let t = i * step_240hz;
+            if let Some(pts) = pacer.on_frame(t, t + offset) {
+                emitted.push(pts);
+            }
+        }
+        assert!((29..=31).contains(&emitted.len()), "240Hz 下请求 30FPS 实得 {} 帧", emitted.len());
+        for w in emitted.windows(2) {
+            assert_eq!(w[1] - w[0], pacer.slot);
+        }
+    }
+
+    #[test]
+    fn cfr_60fps_on_60hz_with_jitter() {
+        let mut pacer = CfrPacer::new(60);
+        let slot = pacer.slot;
+        let mut emitted = 0usize;
+        let jitters = [0i64, -18_000, 22_000, -15_000, 10_000, -8_000];
+        for i in 0..60 {
+            let t = i as i64 * slot + jitters[i % jitters.len()];
+            if pacer.on_frame(t, t + 80_000).is_some() {
+                emitted += 1;
+            }
+        }
+        assert_eq!(emitted, 60);
+    }
+
+    #[test]
+    fn cfr_static_screen_gap_fill() {
+        let mut pacer = CfrPacer::new(30);
+        let slot = pacer.slot;
+        assert!(pacer.on_frame(0, 86_000).is_some());
+        // 墙上时钟偏差不触发误补帧
+        assert!(pacer.on_gap(86_000 + slot / 2).is_none());
+        // 静止超过 1.5 格才补一帧，且时间严格按槽位递增
+        let mut gaps = Vec::new();
+        let mut wall = 86_000;
+        for _ in 0..100 {
+            wall += 100_000; // 每 10ms 轮询
+            if let Some(pts) = pacer.on_gap(wall) {
+                gaps.push(pts);
+            }
+        }
+        assert!((28..=31).contains(&gaps.len()), "1 秒静止屏补了 {} 帧", gaps.len());
+        assert_eq!(gaps[0], slot);
+    }
+
+    #[test]
+    fn cfr_pause_resume_reanchor() {
+        let mut pacer = CfrPacer::new(30);
+        let slot = pacer.slot;
+        let first = pacer.on_frame(1_000_000, 1_086_000).unwrap();
+        let second = pacer.on_frame(1_000_000 + slot, 1_086_000 + slot).unwrap();
+        assert_eq!(second - first, slot);
+        // 暂停 5 秒后恢复
+        let resumed = pacer.on_frame(51_000_000, 51_086_000).unwrap();
+        assert_eq!(resumed - second, slot);
+        // 恢复后的下一帧继续按 1/30 秒递增
+        let after = pacer.on_frame(51_000_000 + slot, 51_086_000 + slot).unwrap();
+        assert_eq!(after - resumed, slot);
     }
 }
