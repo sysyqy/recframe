@@ -13,7 +13,7 @@
   <meta property="og:url" content="https://sysyqy.github.io/recframe/">
   <link rel="canonical" href="https://sysyqy.github.io/recframe/">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-  <link rel="stylesheet" href="styles.css?v=0.6.0">
+  <link rel="stylesheet" href="styles.css?v=0.6.1">
   <script>
     (function () {
       try {
@@ -46,7 +46,7 @@
         </a>
         <button class="pill-btn" type="button" id="lang-toggle" aria-label="切换语言">EN</button>
         <button class="pill-btn" type="button" id="theme-toggle" aria-label="切换主题" data-i18n="themeAuto">自动</button>
-        <a class="btn btn-dark btn-sm js-direct-dl" href="https://github.com/sysyqy/recframe/releases/latest/download/RECFrame.exe" download="RECFrame.exe" data-i18n="navDlBtn">下载</a>
+        <a class="btn btn-dark btn-sm js-direct-dl" href="https://github.com/sysyqy/recframe/releases/download/v0.6.0/RECFrame-v0.6.0.exe" download="RECFrame-v0.6.0.exe" data-i18n="navDlBtn">下载</a>
       </div>
     </div>
   </header>
@@ -70,7 +70,7 @@
           </p>
 
           <div class="hero-cta">
-            <a class="btn btn-accent js-direct-dl" id="hero-dl-btn" href="https://github.com/sysyqy/recframe/releases/latest/download/RECFrame.exe" download="RECFrame.exe">
+            <a class="btn btn-accent js-direct-dl" id="hero-dl-btn" href="https://github.com/sysyqy/recframe/releases/download/v0.6.0/RECFrame-v0.6.0.exe" download="RECFrame-v0.6.0.exe">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
               <span data-i18n="heroDl">免费下载 RECFrame.exe</span>
             </a>
@@ -87,7 +87,7 @@
             <div><dt data-i18n="metaSizeLabel">单文件体积</dt><dd class="mono" data-meta="exeSize">400.5 KB</dd></div>
             <div><dt data-i18n="metaIdleLabel">闲置内存</dt><dd class="mono" data-meta="idleMem">3.43 MB</dd></div>
             <div><dt data-i18n="metaPlatformLabel">系统支持</dt><dd data-i18n="metaPlatformVal">Win 10 / 11 x64</dd></div>
-            <div><dt data-i18n="metaLicenseLabel">下载 / 协议</dt><dd><span class="mono" id="dl-count">—</span> · Apache-2.0</dd></div>
+            <div><dt data-i18n="metaLicenseLabel">下载 / 协议</dt><dd><span class="mono" id="dl-count">67+</span> · Apache-2.0</dd></div>
           </dl>
         </div>
 
@@ -190,7 +190,11 @@
         <div class="feat-grid">
           <article class="feat-card">
             <div class="feat-visual vis-frame" aria-hidden="true">
-              <div class="vf-box"><span class="vf-pill">REC 00:12</span></div>
+              <div class="vf-screen">
+                <div class="vf-lines"><i></i><i></i><i></i></div>
+                <span class="vf-pill"><b class="vf-dot"></b>REC 00:12</span>
+                <span class="vf-tag">不写入成片</span>
+              </div>
             </div>
             <h3 data-i18n="feat1Title">四边红框，开录一眼可知</h3>
             <p data-i18n="feat1Body">开始时屏幕四边亮起纯直角红框，右上角显示紧凑时间码；暂停切换琥珀色。默认通过系统排除属性只作提醒，也可以按需开启录入成片。</p>
@@ -198,8 +202,9 @@
 
           <article class="feat-card">
             <div class="feat-visual vis-mem" aria-hidden="true">
-              <div class="vm-bar"><span class="vm-label">录制中</span><i class="vm-fill is-peak"></i></div>
-              <div class="vm-bar"><span class="vm-label">停录回收</span><i class="vm-fill is-idle"></i></div>
+              <div class="vm-bar"><span class="vm-label">录屏中</span><span class="vm-track"><i class="vm-fill is-peak"></i></span><span class="vm-val mono">48.7 MB</span></div>
+              <div class="vm-bar"><span class="vm-label">停录回收</span><span class="vm-track"><i class="vm-fill is-idle"></i></span><span class="vm-val mono is-hi">0.2 MB</span></div>
+              <div class="vm-foot mono">常驻私有内存 3.43 MB</div>
             </div>
             <h3 data-i18n="feat2Title">停录释放内存，常驻几乎无感</h3>
             <p data-i18n="feat2Body">结束录制后立即销毁编码器与采集纹理，自动压缩进程堆并回收闲置工作集，平时静默待机在托盘不拖慢系统。</p>
@@ -207,7 +212,12 @@
 
           <article class="feat-card">
             <div class="feat-visual vis-fps" aria-hidden="true">
-              <div class="vfps-grid mono"><span>30 FPS</span><span>60 FPS</span><span>120 FPS</span><span>HEVC</span></div>
+              <div class="vfps-row mono">
+                <span class="vfps-src">240 Hz 屏</span>
+                <span class="vfps-arrow">→</span>
+                <span class="vfps-out">30.2 / 60.2 FPS</span>
+              </div>
+              <div class="vfps-grid mono"><span>0 丢帧</span><span>H.264 / HEVC</span><span>智能 VBR</span></div>
             </div>
             <h3 data-i18n="feat3Title">硬件定帧编码，清晰不虚胖</h3>
             <p data-i18n="feat3Body">基于 Windows Graphics Capture 与 D3D11 硬件直出，独立 CFR 节拍器对齐真实帧率，避免高刷屏录成双倍帧率和超大体积。</p>
@@ -215,9 +225,12 @@
 
           <article class="feat-card">
             <div class="feat-visual vis-key" aria-hidden="true">
-              <span class="kbd">PrtSc</span>
-              <span class="vk-arrow">→</span>
-              <span class="vk-clip mono">Ctrl + V</span>
+              <div class="vk-main">
+                <span class="kbd">PrtSc</span>
+                <span class="vk-arrow">→</span>
+                <span class="vk-clip mono">MP4 → Ctrl + V</span>
+              </div>
+              <div class="vk-sub">可选 0.5 / 1.0 / 1.5s 长按防误触 · 6 套提示音</div>
             </div>
             <h3 data-i18n="feat4Title">防误触热键，录完直接粘贴</h3>
             <p data-i18n="feat4Body">全局热键一按开录，可设 0.5 / 1.0 / 1.5 秒长按防误触；自带 6 套合成提示音，录完自动把 MP4 文件本体放进剪贴板。</p>
@@ -301,11 +314,27 @@
               </tr>
               <tr>
                 <td data-i18n="cmpR6">闲置内存</td>
-                <td class="col-rf is-win"><strong class="mono" data-meta="idleMemCmp">3.43 MB</strong> <span data-i18n="cmpR6Note">· 停录自动回收</span></td>
+                <td class="col-rf is-win"><strong class="mono">3.43 MB</strong> <span data-i18n="cmpR6Note">私有 · 停录工作集 0.2 MB</span></td>
                 <td>~30–80 MB</td>
                 <td>~49 MB+</td>
                 <td>~210 MB+</td>
                 <td>~4 MB</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpR8">起录响应</td>
+                <td class="col-rf is-win"><strong data-i18n="cmpR8Rf">秒亮红框 · 约 0.3s 就绪</strong></td>
+                <td data-i18n="cmpR8Win">需唤起 Game Bar</td>
+                <td data-i18n="cmpR8Obs">冷启动数秒</td>
+                <td data-i18n="cmpR8Nv">依赖后台显卡套件</td>
+                <td data-i18n="cmpR8Wc">即时</td>
+              </tr>
+              <tr>
+                <td data-i18n="cmpR9">停录资源回收</td>
+                <td class="col-rf is-win"><strong data-i18n="cmpR9Rf">自动回收工作集 + 清理缓存</strong></td>
+                <td data-i18n="cmpR9Other">无自动回收</td>
+                <td data-i18n="cmpR9Other">无自动回收</td>
+                <td data-i18n="cmpR9Other">无自动回收</td>
+                <td data-i18n="cmpR9Other">无自动回收</td>
               </tr>
               <tr>
                 <td data-i18n="cmpR7">开源与隐私</td>
@@ -319,12 +348,7 @@
           </table>
         </div>
 
-        <details class="cmp-note">
-          <summary data-i18n="cmpNoteSum">查看测试条件与口径说明</summary>
-          <p data-i18n="cmpNoteBody">
-            RECFrame 数据为本机实测（Windows 11 x64，Ryzen 9 5900HX + RTX 3060 Laptop，1920×1080@240Hz，125% 缩放，v0.6.0 Release 构建，闲置私有内存取关闭设置窗后常驻读数）。其他工具数据来自公开资料与同类实测参考，仅作量级对比；如需要更细致的场景切换、多音轨与直播推流，OBS Studio 依然是更全能的选择。
-          </p>
-        </details>
+        <p class="cmp-footnote" data-i18n="cmpFootnote">实测于 Win11 x64 · RTX 3060 Laptop · 240 Hz · v0.6.0，详细测试记录见 <a href="https://github.com/sysyqy/recframe#numbers" target="_blank" rel="noopener">GitHub README</a>。</p>
       </div>
     </section>
 
@@ -339,7 +363,7 @@
           <p class="dl-desc" data-i18n="dlDesc">Windows 10 2004+ / Windows 11 x64，双击即可运行，无安装器、无广告、无需账号。</p>
 
           <div class="dl-actions">
-            <a class="btn btn-accent js-direct-dl" href="https://github.com/sysyqy/recframe/releases/latest/download/RECFrame.exe" download="RECFrame.exe">
+            <a class="btn btn-accent js-direct-dl" href="https://github.com/sysyqy/recframe/releases/download/v0.6.0/RECFrame-v0.6.0.exe" download="RECFrame-v0.6.0.exe">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
               <span data-i18n="dlMainBtn">直接下载 RECFrame.exe</span>
             </a>
@@ -482,7 +506,7 @@
     </div>
   </footer>
 
-  <script src="text-en.js?v=0.6.0"></script>
-  <script src="app.js?v=0.6.0" defer></script>
+  <script src="text-en.js?v=0.6.1"></script>
+  <script src="app.js?v=0.6.1" defer></script>
 </body>
 </html>

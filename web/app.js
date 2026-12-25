@@ -270,20 +270,43 @@
     });
   }
 
-  // ---- 读取 GitHub Releases 下载总量 ----
+  // ---- 读取 GitHub Releases 下载总量与最新直链（带本地缓存与基线防闪空）----
+  const DL_BASELINE = 67;
+  const dlCountEl = document.getElementById("dl-count");
+  function showDlCount(n) {
+    if (dlCountEl && n > 0) dlCountEl.textContent = n.toLocaleString("en-US");
+  }
+  let cachedDl = 0;
+  try {
+    cachedDl = Number(localStorage.getItem("rf-dl-count")) || 0;
+  } catch (_) {}
+  if (cachedDl >= DL_BASELINE) showDlCount(cachedDl);
+
   fetch("https://api.github.com/repos/sysyqy/recframe/releases?per_page=100")
     .then((r) => (r.ok ? r.json() : null))
     .then((list) => {
       if (!Array.isArray(list)) return;
       let total = 0;
+      let latestExe = null;
       list.forEach((rel) => {
         if (!Array.isArray(rel.assets)) return;
         rel.assets.forEach((a) => {
-          if (a && /\.(exe|zip)$/i.test(a.name || "")) total += Number(a.download_count) || 0;
+          if (!a || !a.name) return;
+          if (/\.(exe|zip)$/i.test(a.name)) total += Number(a.download_count) || 0;
+          if (!latestExe && !rel.draft && !rel.prerelease && /^RECFrame-.*\.exe$/i.test(a.name) && a.browser_download_url) {
+            latestExe = a;
+          }
         });
       });
-      const el = document.getElementById("dl-count");
-      if (el && total > 0) el.textContent = total.toLocaleString("en-US");
+      const finalTotal = Math.max(total, cachedDl, DL_BASELINE);
+      showDlCount(finalTotal);
+      try { localStorage.setItem("rf-dl-count", String(finalTotal)); } catch (_) {}
+      if (latestExe) {
+        document.querySelectorAll(".js-direct-dl").forEach((link) => {
+          link.href = latestExe.browser_download_url;
+          link.setAttribute("download", latestExe.name);
+        });
+      }
     })
     .catch(() => {});
 

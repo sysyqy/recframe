@@ -41,7 +41,9 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build release binary
-        run: cargo build --release --locked -Z build-std=std,panic_abort
+        env:
+          RUSTFLAGS: "-Z location-detail=none"
+        run: cargo build --release --locked -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size
 
       - name: Package zip, raw exe, update manifest and checksums
         shell: pwsh
