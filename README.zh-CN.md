@@ -32,7 +32,7 @@ RECFrame 启动时和之后每 6 小时读取 GitHub 最新发行版里的 `upda
 
 ## 已测数据
 
-下表来自 v0.6.0 Release 构建（`-Z build-std=std,panic_abort -Z build-std-features=optimize_for_size`），在 Windows 11 x64、Ryzen 9 5900HX + RTX 3060 Laptop、1920×1080@240Hz、125% 缩放上实测。录制目标为显示器 1。成片大小随画面内容变化，不写死数值。
+下表来自 v0.6.1 Release 构建（`-Z build-std=std,panic_abort -Z build-std-features=optimize_for_size`），在 Windows 11 x64、Ryzen 9 5900HX + RTX 3060 Laptop、1920×1080@240Hz、125% 缩放上实测。录制目标为显示器 1。成片大小随画面内容变化，不写死数值。
 
 | 指标 | 数值 |
 | --- | --- |

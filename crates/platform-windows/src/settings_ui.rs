@@ -75,6 +75,9 @@ pub(crate) const WIN_H: i32 = 560;
 pub(crate) const CONTENT_X: i32 = 190;
 const PAD_R: i32 = 14;
 const ROW_H: i32 = 44;
+const PAGE3_AUDIO_CARD_Y: i32 = 386;
+const PAGE3_MIC_ROW_Y: i32 = 430;
+const PAGE2_CURSOR_ROW_H: i32 = 44;
 
 pub(crate) fn hold_stop_label(ms: u32) -> String {
     recframe_core::settings::hold_stop_label(ms)
@@ -838,7 +841,9 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
             // 修饰键由按键录制时一并捕获；胶囊仅作只读展示，不再作为可点击开关。
             z.push((page1_key_rect(76), Action::KeyCapture(ID_CAPTURE_START)));
             z.push((page1_key_rect(120), Action::KeyCapture(ID_CAPTURE_PAUSE)));
-            z.push((page1_countdown_edit(), Action::Edit(ID_COUNTDOWN_EDIT)));
+            if st.draft.countdown_on {
+                z.push((page1_countdown_edit(), Action::Edit(ID_COUNTDOWN_EDIT)));
+            }
             z.push((toggle_zone(right, 200, ROW_H), Action::Toggle(ID_COUNTDOWN)));
             z.push((page1_hold_dropdown(w), Action::Dropdown(ID_HOLD_STOP)));
         }
@@ -846,14 +851,16 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
             z.push((page2_target_dropdown(w), Action::Dropdown(ID_TARGET_MOUSE)));
             z.push((page2_fps_dropdown(w), Action::Dropdown(ID_FPS)));
             z.push((page2_res_dropdown(w), Action::Dropdown(ID_RESOLUTION)));
-            z.push((page2_custom_w(), Action::Edit(ID_CUSTOM_W)));
-            z.push((page2_custom_h(), Action::Edit(ID_CUSTOM_H)));
+            if st.draft.resolution_custom() {
+                z.push((page2_custom_w(), Action::Edit(ID_CUSTOM_W)));
+                z.push((page2_custom_h(), Action::Edit(ID_CUSTOM_H)));
+            }
             z.push((page2_codec_dropdown(w), Action::Dropdown(ID_CODEC)));
             z.push((page2_bitrate_dropdown(w), Action::Dropdown(ID_BITRATE)));
             if st.draft.bitrate_custom() {
                 z.push((page2_bitrate_edit(), Action::Edit(ID_CUSTOM_BITRATE)));
             }
-            z.push((toggle_zone(right, page2_row_y(5), 38), Action::Toggle(ID_RECORD_CURSOR)));
+            z.push((toggle_zone(right, page2_row_y(5), PAGE2_CURSOR_ROW_H), Action::Toggle(ID_RECORD_CURSOR)));
         }
         _ => {
             let r_right = 502 + 256 - PAD_R;
@@ -863,13 +870,17 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
                 (page3_toggle_row(2), ID_RECORD_BAR),
                 (page3_toggle_row(3), ID_SOUND_EFFECTS),
             ] {
-                z.push((toggle_zone(r_right, row, page3_toggle_h()), Action::Toggle(id)));
+                if !toggle_disabled(&st.draft, id) {
+                    z.push((toggle_zone(r_right, row, page3_toggle_h()), Action::Toggle(id)));
+                }
             }
             z.push((page3_border_dropdown(), Action::Dropdown(ID_BORDER_WIDTH)));
             z.push((page3_sound_dropdown(w), Action::Dropdown(ID_SOUND_STYLE)));
-            z.push((toggle_zone(right, 372, ROW_H), Action::Toggle(ID_SOUND_SYSTEM)));
-            z.push((toggle_zone(right, 416, ROW_H), Action::Toggle(ID_MIC)));
-            z.push((page3_mic_dropdown(w), Action::Dropdown(ID_MIC_DEVICE)));
+            z.push((toggle_zone(right, PAGE3_AUDIO_CARD_Y, ROW_H), Action::Toggle(ID_SOUND_SYSTEM)));
+            z.push((toggle_zone(right, PAGE3_MIC_ROW_Y, ROW_H), Action::Toggle(ID_MIC)));
+            if st.draft.record_microphone {
+                z.push((page3_mic_dropdown(w), Action::Dropdown(ID_MIC_DEVICE)));
+            }
         }
     }
     z
@@ -1740,7 +1751,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 if draft.bitrate_custom() {
                     field_shape(sf, page2_bitrate_edit(), view.focus_edit == Some(ID_CUSTOM_BITRATE), true, s);
                 }
-                toggle_shape(sf, right, page2_row_y(5), 44, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, s);
+                toggle_shape(sf, right, page2_row_y(5), PAGE2_CURSOR_ROW_H, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, s);
             }
             _ => {
                 card_shape(sf, Frame::new(CONTENT_X, 76, 300, 230), s);
@@ -1772,11 +1783,11 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 field_shape(sf, page3_sound_dropdown(lw), view.open_dropdown == Some(ID_SOUND_STYLE), true, s);
                 dd_arrow_shape(sf, page3_sound_dropdown(lw), true, s);
 
-                card_shape(sf, Frame::new(CONTENT_X, 386, cw, 148), s);
-                divider_shape(sf, CONTENT_X + PAD_R, 430, cw - PAD_R * 2, s);
+                card_shape(sf, Frame::new(CONTENT_X, PAGE3_AUDIO_CARD_Y, cw, 148), s);
+                divider_shape(sf, CONTENT_X + PAD_R, PAGE3_MIC_ROW_Y, cw - PAD_R * 2, s);
                 divider_shape(sf, CONTENT_X + PAD_R, 474, cw - PAD_R * 2, s);
-                toggle_shape(sf, right, 386, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, s);
-                toggle_shape(sf, right, 430, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, s);
+                toggle_shape(sf, right, PAGE3_AUDIO_CARD_Y, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, s);
+                toggle_shape(sf, right, PAGE3_MIC_ROW_Y, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, s);
                 field_shape(sf, page3_mic_dropdown(lw), view.open_dropdown == Some(ID_MIC_DEVICE), draft.record_microphone, s);
                 dd_arrow_shape(sf, page3_mic_dropdown(lw), draft.record_microphone, s);
             }
@@ -3281,6 +3292,18 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 }
                 return LRESULT(0);
             }
+            if id == 2 && code == 0 {
+                // IDCANCEL（Esc 经 IsDialogMessageW 转发）：无弹层和按键捕获时关闭设置窗。
+                let busy = UI
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.as_ref().map(|s| s.open_dropdown.is_some() || s.capture_slot.is_some()))
+                    .unwrap_or(false);
+                if !busy {
+                    confirm_close(hwnd);
+                }
+                return LRESULT(0);
+            }
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let (dropdown_open, capturing) = UI
@@ -3294,6 +3317,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 }
             } else if capturing {
                 handle_capture_key(hwnd, message, wparam);
+                return LRESULT(0);
+            } else if (wparam.0 & 0xFF) as u16 == VK_ESCAPE.0 {
+                confirm_close(hwnd);
                 return LRESULT(0);
             }
         }
@@ -4096,5 +4122,78 @@ mod tests {
         assert!(!toggle_draft(&mut draft, ID_RECORD_BORDER));
         assert!(!toggle_draft(&mut draft, ID_RECORD_BAR));
         assert!(draft.record_border && draft.record_control_bar);
+    }
+
+    fn make_test_ui_state(page: usize, draft: DraftState) -> UiState {
+        UiState {
+            hwnd: HWND::default(),
+            current: Settings::default(),
+            draft,
+            mic_ids: vec![String::new()],
+            mic_names: vec!["系统默认麦克风".to_string()],
+            page,
+            scale: 1.0,
+            logical_w: WIN_W,
+            logical_h: WIN_H,
+            res: Resources::new(96),
+            hover: None,
+            pressed: None,
+            open_dropdown: None,
+            dropdown_highlight: 0,
+            focus_edit: None,
+            capture_slot: None,
+            last_brand_click: None,
+            dirty: false,
+            suppress_change: false,
+            target_thumb: None,
+            save_anim: 0.0,
+            egg_anim: 0.0,
+            brand_armed: false,
+            source_w: 1920,
+            source_h: 1080,
+            source_hz: 60,
+        }
+    }
+
+    #[test]
+    fn page3_audio_toggle_hit_zones_match_painted_rows() {
+        let settings = Settings::default();
+        let mut draft = DraftState::from_settings(&settings, 0);
+        draft.record_microphone = false;
+        let st = make_test_ui_state(3, draft);
+        let zones = hit_zones(&st);
+        let right = content_right(WIN_W) - PAD_R;
+        let sys_zone = zones.iter().find(|(_, a)| *a == Action::Toggle(ID_SOUND_SYSTEM)).unwrap().0;
+        let mic_zone = zones.iter().find(|(_, a)| *a == Action::Toggle(ID_MIC)).unwrap().0;
+        assert_eq!(sys_zone, toggle_zone(right, PAGE3_AUDIO_CARD_Y, ROW_H));
+        assert_eq!(mic_zone, toggle_zone(right, PAGE3_MIC_ROW_Y, ROW_H));
+        assert!(zones.iter().all(|(_, a)| *a != Action::Dropdown(ID_MIC_DEVICE)));
+        drop(st);
+
+        let mut draft_on = DraftState::from_settings(&settings, 0);
+        draft_on.record_microphone = true;
+        let st_on = make_test_ui_state(3, draft_on);
+        assert!(hit_zones(&st_on).iter().any(|(_, a)| *a == Action::Dropdown(ID_MIC_DEVICE)));
+    }
+
+    #[test]
+    fn disabled_controls_are_excluded_from_hit_zones() {
+        let settings = Settings::default();
+        let mut draft_p1 = DraftState::from_settings(&settings, 0);
+        draft_p1.countdown_on = false;
+        let st1 = make_test_ui_state(1, draft_p1);
+        assert!(hit_zones(&st1).iter().all(|(_, a)| *a != Action::Edit(ID_COUNTDOWN_EDIT)));
+
+        let mut draft_p2 = DraftState::from_settings(&settings, 0);
+        draft_p2.res_idx = 0; // Native
+        let st2 = make_test_ui_state(2, draft_p2);
+        let z2 = hit_zones(&st2);
+        assert!(z2.iter().all(|(_, a)| *a != Action::Edit(ID_CUSTOM_W) && *a != Action::Edit(ID_CUSTOM_H)));
+
+        let mut draft_p3 = DraftState::from_settings(&settings, 0);
+        draft_p3.show_border = false;
+        let st3 = make_test_ui_state(3, draft_p3);
+        let z3 = hit_zones(&st3);
+        assert!(z3.iter().all(|(_, a)| *a != Action::Toggle(ID_RECORD_BORDER) && *a != Action::Toggle(ID_RECORD_BAR)));
     }
 }

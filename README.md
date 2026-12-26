@@ -32,7 +32,7 @@ The settings window uses a grouped-card layout with four tabs: General, Hotkeys 
 
 ## Numbers
 
-Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.6.0 release build (`-Z build-std=std,panic_abort -Z build-std-features=optimize_for_size`). Recording target is display 1. Output size varies with content; no fixed number is claimed.
+Measured on Windows 11 x64, Ryzen 9 5900HX + RTX 3060 Laptop, 1920x1080@240Hz, 125% scaling, v0.6.1 release build (`-Z build-std=std,panic_abort -Z build-std-features=optimize_for_size`). Recording target is display 1. Output size varies with content; no fixed number is claimed.
 
 | Metric | Value |
 | --- | --- |

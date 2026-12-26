@@ -46,7 +46,7 @@
         </a>
         <button class="pill-btn" type="button" id="lang-toggle" aria-label="切换语言">EN</button>
         <button class="pill-btn" type="button" id="theme-toggle" aria-label="切换主题" data-i18n="themeAuto">自动</button>
-        <a class="btn btn-dark btn-sm js-direct-dl" href="https://github.com/sysyqy/recframe/releases/download/v0.6.0/RECFrame-v0.6.0.exe" download="RECFrame-v0.6.0.exe" data-i18n="navDlBtn">下载</a>
+        <a class="btn btn-dark btn-sm js-direct-dl" href="https://github.com/sysyqy/recframe/releases/download/v0.6.1/RECFrame-v0.6.1.exe" download="RECFrame-v0.6.1.exe" data-i18n="navDlBtn">下载</a>
       </div>
     </div>
   </header>
@@ -58,7 +58,7 @@
         <div class="hero-copy">
           <a class="ver-pill" href="#changelog">
             <span class="ver-dot" aria-hidden="true"></span>
-            <span class="mono" data-meta="version">v0.6.0</span>
+            <span class="mono" data-meta="version">v0.6.1</span>
             <span class="ver-sep" aria-hidden="true"></span>
             <span data-i18n="heroVerNote">查看本次更新</span>
             <span aria-hidden="true">→</span>
@@ -70,7 +70,7 @@
           </p>
 
           <div class="hero-cta">
-            <a class="btn btn-accent js-direct-dl" id="hero-dl-btn" href="https://github.com/sysyqy/recframe/releases/download/v0.6.0/RECFrame-v0.6.0.exe" download="RECFrame-v0.6.0.exe">
+            <a class="btn btn-accent js-direct-dl" id="hero-dl-btn" href="https://github.com/sysyqy/recframe/releases/download/v0.6.1/RECFrame-v0.6.1.exe" download="RECFrame-v0.6.1.exe">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
               <span data-i18n="heroDl">免费下载 RECFrame.exe</span>
             </a>
@@ -348,7 +348,7 @@
           </table>
         </div>
 
-        <p class="cmp-footnote" data-i18n="cmpFootnote">实测于 Win11 x64 · RTX 3060 Laptop · 240 Hz · v0.6.0，详细测试记录见 <a href="https://github.com/sysyqy/recframe#numbers" target="_blank" rel="noopener">GitHub README</a>。</p>
+        <p class="cmp-footnote" data-i18n="cmpFootnote">实测于 Win11 x64 · RTX 3060 Laptop · 240 Hz · v0.6.1，详细测试记录见 <a href="https://github.com/sysyqy/recframe#numbers" target="_blank" rel="noopener">GitHub README</a>。</p>
       </div>
     </section>
 
@@ -358,12 +358,12 @@
         <div class="dl-card">
           <div class="dl-head">
             <h2 data-i18n="dlTitle">下载 RECFrame</h2>
-            <span class="ver-badge mono" data-meta="version">v0.6.0</span>
+            <span class="ver-badge mono" data-meta="version">v0.6.1</span>
           </div>
           <p class="dl-desc" data-i18n="dlDesc">Windows 10 2004+ / Windows 11 x64，双击即可运行，无安装器、无广告、无需账号。</p>
 
           <div class="dl-actions">
-            <a class="btn btn-accent js-direct-dl" href="https://github.com/sysyqy/recframe/releases/download/v0.6.0/RECFrame-v0.6.0.exe" download="RECFrame-v0.6.0.exe">
+            <a class="btn btn-accent js-direct-dl" href="https://github.com/sysyqy/recframe/releases/download/v0.6.1/RECFrame-v0.6.1.exe" download="RECFrame-v0.6.1.exe">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>
               <span data-i18n="dlMainBtn">直接下载 RECFrame.exe</span>
             </a>
@@ -394,6 +394,20 @@
 
           <div class="log-list">
             <details class="log-item" open>
+              <summary>
+                <span class="log-ver mono">v0.6.1</span>
+                <span class="log-date mono">2026-12-26</span>
+                <span class="log-headline">修复暂停恢复音画同步、设置页命中偏移与时间码复现</span>
+              </summary>
+              <ul>
+                <li>修复暂停后再继续时重复扣除暂停时长导致的视频丢帧与音画不同步。</li>
+                <li>修复「声音与取景」页音频开关命中区偏移 14px 及禁用态控件仍可点击的问题。</li>
+                <li>修复快速「停录 → 再开录」时右上角时间码药丸消失的问题；支持按 Esc 关闭设置窗。</li>
+                <li>区域框选边框统一为录制红，官网校验码对齐 GitHub Actions 官方发布产物。</li>
+              </ul>
+            </details>
+
+            <details class="log-item">
               <summary>
                 <span class="log-ver mono">v0.6.0</span>
                 <span class="log-date mono">2026-12-25</span>

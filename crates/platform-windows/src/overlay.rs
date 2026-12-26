@@ -730,6 +730,7 @@ fn run(rx: Receiver<OverlayCommand>) {
             &mut gdi,
             &mut last_progress,
             &mut last_alpha,
+            &mut bar_shown,
         ) {
             break;
         }
@@ -754,6 +755,7 @@ fn run(rx: Receiver<OverlayCommand>) {
                         &mut gdi,
                         &mut last_progress,
                         &mut last_alpha,
+                        &mut bar_shown,
                     ) {
                         return;
                     }
@@ -855,6 +857,7 @@ fn handle_command(
     gdi: &mut Option<Gdi>,
     last_progress: &mut f32,
     last_alpha: &mut f32,
+    bar_shown: &mut bool,
 ) -> bool {
     match command {
         OverlayCommand::Show(spec) => {
@@ -891,10 +894,11 @@ fn handle_command(
             } else {
                 hide_edges(w);
             }
-            // 时间码窗口等第一帧 UpdateLayeredWindow 成功后再显示，避免未初始化首帧闪现。
+            // 时间码窗口等第一帧 UpdateLayeredWindow 成功后再显示，避免未初始化首帧闪现；同步重置 bar_shown 防止快速重录丢失计时。
             unsafe {
                 let _ = ShowWindow(w.bar, SW_HIDE);
             }
+            *bar_shown = false;
             *visual = Some(state);
         }
         OverlayCommand::Mode(mode) => {

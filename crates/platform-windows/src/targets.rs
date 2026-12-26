@@ -1602,7 +1602,7 @@ fn render_region(hwnd: HWND, width: i32, height: i32) {
         }
 
         let dark_edge = ui::pack_premul((18, 20, 24), 210);
-        let accent = ui::pack_premul((78, 134, 188), 255);
+        let accent = ui::pack_premul((232, 36, 44), 255);
         let bracket = ui::pack_premul(ui::CANVAS, 255);
 
         let draw_box = |pixels: &mut [u32], bx1: usize, by1: usize, bx2: usize, by2: usize, color: u32| {
@@ -1627,7 +1627,7 @@ fn render_region(hwnd: HWND, width: i32, height: i32) {
             }
         };
 
-        // 外衬 1px 深边 + 2px 蓝灰框
+        // 外衬 1px 深边 + 2px 录制红框
         if x1 > 0 && y1 > 0 && x2 < w && y2 < h {
             draw_box(pixels, x1 - 1, y1 - 1, x2 + 1, y2 + 1, dark_edge);
         }

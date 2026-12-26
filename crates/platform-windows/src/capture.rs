@@ -720,15 +720,14 @@ pub struct FrameSink {
     ticker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
-/// CFR 定帧节拍器：把真实帧和补帧对齐到统一的 1/fps 网格，避免 WGC 帧时间与墙上时钟偏移造成双倍帧率。
+/// CFR 定帧节拍器：把真实帧和补帧对齐到统一的 1/fps 真实时间网格（暂停时长统一由 Writer::paused_total 扣除）。
 #[derive(Clone, Debug)]
 struct CfrPacer {
     slot: i64,
     base_time: Option<i64>,
+    wall_base: Option<i64>,
     grid_index: i64,
-    last_real: Option<i64>,
     last_emit_wall: Option<i64>,
-    clock_offset: i64,
 }
 
 impl CfrPacer {
@@ -736,63 +735,44 @@ impl CfrPacer {
         Self {
             slot: 10_000_000 / fps.max(1) as i64,
             base_time: None,
+            wall_base: None,
             grid_index: 0,
-            last_real: None,
             last_emit_wall: None,
-            clock_offset: 0,
         }
     }
 
     fn on_frame(&mut self, time: i64, wall: i64) -> Option<i64> {
         let slot = self.slot;
-        match (self.base_time, self.last_real) {
-            (None, _) => {
-                self.base_time = Some(time);
-                self.grid_index = 0;
-                self.last_real = Some(time);
-                self.last_emit_wall = Some(wall);
-                self.clock_offset = 0;
-                Some(time)
-            }
-            (Some(base), Some(last_real)) => {
-                if time - last_real > slot * 4 {
-                    // 暂停恢复或长时间静止后突然有新画面：输出 PTS 只顺延一格，真实时钟偏移记在 clock_offset。
-                    self.grid_index += 1;
-                    let pts = base + self.grid_index * slot;
-                    self.last_real = Some(time);
-                    self.last_emit_wall = Some(wall);
-                    self.clock_offset = time - pts;
-                    return Some(pts);
-                }
-                let grid_time = time - self.clock_offset;
-                let k = (grid_time - base + slot / 4).div_euclid(slot);
-                if k <= self.grid_index {
-                    return None;
-                }
-                self.grid_index += 1;
-                let pts = base + self.grid_index * slot;
-                self.last_real = Some(time);
-                self.last_emit_wall = Some(wall);
-                Some(pts)
-            }
-            (Some(base), None) => {
-                self.last_real = Some(time);
-                self.last_emit_wall = Some(wall);
-                Some(base + self.grid_index * slot)
-            }
+        let Some(base) = self.base_time else {
+            self.base_time = Some(time);
+            self.wall_base = Some(wall);
+            self.grid_index = 0;
+            self.last_emit_wall = Some(wall);
+            return Some(time);
+        };
+        let k = (time - base + slot / 4).div_euclid(slot);
+        if k <= self.grid_index {
+            return None;
         }
+        self.grid_index = k;
+        self.last_emit_wall = Some(wall);
+        Some(base + k * slot)
     }
 
     fn on_gap(&mut self, wall: i64) -> Option<i64> {
         let base = self.base_time?;
+        let wall_base = self.wall_base?;
         let last_wall = self.last_emit_wall?;
         let slot = self.slot;
         if wall - last_wall < slot + slot / 2 {
             return None;
         }
-        self.grid_index += 1;
-        self.last_emit_wall = Some((last_wall + slot).min(wall));
-        Some(base + self.grid_index * slot)
+        // 静止屏或暂停恢复到静止画面时，按墙上时钟对齐槽位，确保 Writer 扣除 paused_total 后无丢帧。
+        let wall_k = (wall - wall_base).div_euclid(slot);
+        let next_k = (self.grid_index + 1).max(wall_k);
+        self.grid_index = next_k;
+        self.last_emit_wall = Some(wall_base + next_k * slot);
+        Some(base + next_k * slot)
     }
 }
 
@@ -1042,17 +1022,32 @@ mod tests {
     }
 
     #[test]
-    fn cfr_pause_resume_reanchor() {
+    fn cfr_pause_resume_matches_writer_paused_total() {
         let mut pacer = CfrPacer::new(30);
         let slot = pacer.slot;
-        let first = pacer.on_frame(1_000_000, 1_086_000).unwrap();
-        let second = pacer.on_frame(1_000_000 + slot, 1_086_000 + slot).unwrap();
-        assert_eq!(second - first, slot);
-        // 暂停 5 秒后恢复
-        let resumed = pacer.on_frame(51_000_000, 51_086_000).unwrap();
-        assert_eq!(resumed - second, slot);
-        // 恢复后的下一帧继续按 1/30 秒递增
-        let after = pacer.on_frame(51_000_000 + slot, 51_086_000 + slot).unwrap();
-        assert_eq!(after - resumed, slot);
+        let origin = 1_000_000i64;
+        let offset = 86_000i64;
+        let _first = pacer.on_frame(origin, origin + offset).unwrap();
+        let second = pacer.on_frame(origin + slot, origin + slot + offset).unwrap();
+        let last_video = second - origin;
+        assert_eq!(last_video, slot);
+
+        // 模拟暂停 5 秒（Writer 累加 paused_total = 50_000_000），恢复后活跃帧不应被 Writer 丢弃
+        let paused_total = 50_000_000i64;
+        let resumed_raw = pacer
+            .on_frame(origin + slot + paused_total + slot, origin + slot + paused_total + slot + offset)
+            .unwrap();
+        let resumed_rel = resumed_raw - origin - paused_total;
+        assert!(
+            resumed_rel >= last_video && resumed_rel <= last_video + slot * 2,
+            "resumed_rel={resumed_rel}, last_video={last_video}"
+        );
+
+        // 再模拟一次暂停 5 秒后画面完全静止，on_gap 也应直接对齐墙上时钟槽位
+        let paused_total2 = paused_total + 50_000_000i64;
+        let gap_wall = origin + slot + paused_total2 + slot * 2 + offset;
+        let gap_raw = pacer.on_gap(gap_wall).unwrap();
+        let gap_rel = gap_raw - origin - paused_total2;
+        assert!(gap_rel >= resumed_rel, "gap_rel={gap_rel}, resumed_rel={resumed_rel}");
     }
 }

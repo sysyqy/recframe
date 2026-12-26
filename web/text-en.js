@@ -83,7 +83,7 @@ window.RECFRAME_EN = {
   cmpR7Obs: "GPL-2.0",
   cmpR7Nv: "Closed source",
   cmpR7Wc: "Unlicense",
-  cmpFootnote: "Measured on Win11 x64 · RTX 3060 Laptop · 240 Hz · v0.6.0. Full logs in <a href=\"https://github.com/sysyqy/recframe#numbers\" target=\"_blank\" rel=\"noopener\">GitHub README</a>.",
+  cmpFootnote: "Measured on Win11 x64 · RTX 3060 Laptop · 240 Hz · v0.6.1. Full logs in <a href=\"https://github.com/sysyqy/recframe#numbers\" target=\"_blank\" rel=\"noopener\">GitHub README</a>.",
   dlTitle: "Download RECFrame",
   dlDesc: "Windows 10 2004+ / Windows 11 x64. Single portable executable, free and ad-free.",
   dlMainBtn: "Download RECFrame.exe",
