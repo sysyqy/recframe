@@ -110,6 +110,49 @@ const THUMB_REFRESH_MS: u32 = 3000;
 const SAVE_ANIM_MS: f32 = 160.0;
 const EGG_ANIM_MS: f32 = 350.0;
 
+const TOGGLE_IDS: [i32; 14] = [
+    ID_AUTOSTART,
+    ID_AUTO_UPDATE,
+    ID_TRIM,
+    ID_AUTO_CLEAN,
+    ID_COPY_PATH,
+    ID_NOTIFY_SAVED,
+    ID_COUNTDOWN,
+    ID_RECORD_CURSOR,
+    ID_SHOW_BORDER,
+    ID_RECORD_BORDER,
+    ID_RECORD_BAR,
+    ID_SOUND_EFFECTS,
+    ID_SOUND_SYSTEM,
+    ID_MIC,
+];
+
+fn toggle_index(id: i32) -> Option<usize> {
+    TOGGLE_IDS.iter().position(|&v| v == id)
+}
+
+fn toggle_anims_from_draft(draft: &DraftState) -> [f32; 14] {
+    let mut out = [0.0f32; 14];
+    for (i, &id) in TOGGLE_IDS.iter().enumerate() {
+        out[i] = if toggle_checked(draft, id) { 1.0 } else { 0.0 };
+    }
+    out
+}
+
+fn damp(current: f32, target: f32, rate: f32, dt_s: f32) -> f32 {
+    let factor = 1.0 - (-rate * dt_s.max(0.0)).exp();
+    current + (target - current) * factor
+}
+
+fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
+    let t = t.clamp(0.0, 1.0);
+    (
+        (a.0 as f32 + (b.0 as f32 - a.0 as f32) * t).round().clamp(0.0, 255.0) as u8,
+        (a.1 as f32 + (b.1 as f32 - a.1 as f32) * t).round().clamp(0.0, 255.0) as u8,
+        (a.2 as f32 + (b.2 as f32 - a.2 as f32) * t).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
 fn reduce_motion() -> bool {
     unsafe {
         let mut animate = BOOL(1);
@@ -467,6 +510,10 @@ struct UiState {
     target_thumb: Option<crate::targets::Thumb>,
     save_anim: f32,
     egg_anim: f32,
+    nav_y_anim: f32,
+    toggle_anims: [f32; 14],
+    dropdown_anim: f32,
+    last_anim_tick: std::time::Instant,
     brand_armed: bool,
     source_w: u32,
     source_h: u32,
@@ -510,6 +557,9 @@ pub(crate) fn modal_backdrop(w: i32, h: i32) -> Option<Vec<u32>> {
         dirty: st.dirty,
         save_anim: st.save_anim,
         egg_anim: 0.0,
+        nav_y_anim: st.nav_y_anim,
+        toggle_anims: st.toggle_anims,
+        dropdown_anim: st.dropdown_anim,
         source_w: st.source_w,
         source_h: st.source_h,
         source_hz: st.source_hz,
@@ -1005,6 +1055,7 @@ pub fn open(owner: HWND, current: &Settings) {
             None => (1920, 1080, 60),
         };
 
+        let toggle_anims = toggle_anims_from_draft(&draft);
         if let Ok(mut guard) = UI.lock() {
             *guard = Some(UiState {
                 hwnd,
@@ -1029,6 +1080,10 @@ pub fn open(owner: HWND, current: &Settings) {
                 target_thumb,
                 save_anim: 0.0,
                 egg_anim: 0.0,
+                nav_y_anim: nav_rect(0).y as f32,
+                toggle_anims,
+                dropdown_anim: 0.0,
+                last_anim_tick: std::time::Instant::now(),
                 brand_armed: false,
                 source_w,
                 source_h,
@@ -1374,26 +1429,27 @@ fn toggle_shape(
     checked: bool,
     hovered: bool,
     enabled: bool,
+    anim: f32,
     s: f32,
 ) {
     let track_w = 38;
     let track_h = 22;
     let tx = right - track_w;
     let ty = row_y + (row_h - track_h) / 2;
-    let on = if enabled {
-        if hovered {
-            ui::ACCENT_DEEP
-        } else {
-            ui::ACCENT
-        }
-    } else {
+    let t = if enabled { anim.clamp(0.0, 1.0) } else if checked { 1.0 } else { 0.0 };
+    let on = if hovered { ui::ACCENT_DEEP } else { ui::ACCENT };
+    let color = if enabled {
+        lerp_rgb(ui::TOGGLE_OFF, on, t)
+    } else if checked {
         ui::TOGGLE_OFF
+    } else {
+        ui::INPUT_DISABLED
     };
-    let off = if enabled { ui::TOGGLE_OFF } else { ui::INPUT_DISABLED };
-    let color = if checked { on } else { off };
     fill_round(sf, Frame::new(tx, ty, track_w, track_h), 11, color, 1.0, s);
     let knob_r = 8.0;
-    let kx = if checked { tx as f32 + track_w as f32 - 3.0 - knob_r } else { tx as f32 + 3.0 + knob_r };
+    let kx_off = tx as f32 + 3.0 + knob_r;
+    let kx_on = tx as f32 + track_w as f32 - 3.0 - knob_r;
+    let kx = kx_off + (kx_on - kx_off) * t;
     let ky = ty as f32 + track_h as f32 * 0.5;
     sf.fill_circle((kx - 0.4) * s, (ky + 0.7) * s, (knob_r + 0.4) * s, ui::INK_SUB, 0.16);
     sf.fill_circle(kx * s, ky * s, knob_r * s, if enabled { ui::INPUT } else { ui::INPUT_DISABLED }, 1.0);
@@ -1576,6 +1632,10 @@ struct View<'a> {
     dirty: bool,
     save_anim: f32,
     egg_anim: f32,
+    nav_y_anim: f32,
+    toggle_anims: [f32; 14],
+    #[allow(dead_code)]
+    dropdown_anim: f32,
     source_w: u32,
     source_h: u32,
     source_hz: u32,
@@ -1612,28 +1672,54 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             );
         }
 
+        // 共享元素侧栏选中指示器：随 nav_y_anim 平滑滑动，支持连点中途反向。
+        let active_nav = nav_rect(page);
+        let ind_y = view.nav_y_anim;
+        sf.fill_round_rect(
+            px(active_nav.x, s),
+            ind_y * s,
+            px(active_nav.w, s),
+            px(active_nav.h, s),
+            8.0 * s,
+            ui::SELECTED_BG,
+            1.0,
+        );
+        sf.fill_round_rect(
+            px(active_nav.x + 3, s),
+            (ind_y + 8.0) * s,
+            px(3, s),
+            px(active_nav.h - 16, s),
+            1.0 * s,
+            ui::ACCENT,
+            1.0,
+        );
+
         for i in 0..4 {
             let f = nav_rect(i);
             let active = page == i;
             let hovered = view.hover == Some(Action::Nav(i));
             let pressed = view.pressed == Some(Action::Nav(i));
-            if active {
-                fill_round(sf, f, 8, ui::SELECTED_BG, 1.0, s);
-                fill_round(sf, Frame::new(f.x + 3, f.y + 8, 3, f.h - 16), 1, ui::ACCENT, 1.0, s);
-            } else if pressed {
-                fill_round(sf, f, 8, ui::SELECTED_BG, 0.72, s);
-            } else if hovered {
-                fill_round(sf, f, 8, ui::HOVER, 1.0, s);
+            if !active {
+                if pressed {
+                    fill_round(sf, f, 8, ui::SELECTED_BG, 0.72, s);
+                } else if hovered {
+                    fill_round(sf, f, 8, ui::HOVER, 1.0, s);
+                }
             }
             draw_nav_icon(sf, i, f, s, if active { ui::ACCENT } else { ui::ACCENT_DEEP }, if active { 1.0 } else { 0.78 });
         }
 
-        if view.dirty {
-            let a = if view.dirty { 1.0 } else { ease_out_cubic(view.save_anim) };
-            let base = save_rect(lh);
+        // 底部保存按钮：按 save_anim 丝滑交叉过渡「已保存」↔「保存更改」。
+        let save_a = ease_out_cubic(view.save_anim);
+        let base = save_rect(lh);
+        if save_a < 0.99 {
+            fill_round(sf, base, 8, ui::HOVER, 0.9 * (1.0 - save_a), s);
+            stroke_round(sf, base, 8, 1.0, ui::BORDER, 1.0 - save_a, s);
+        }
+        if save_a > 0.01 {
             let sv = Frame::new(
                 base.x,
-                base.y + ((1.0 - a) * 5.0).round() as i32,
+                base.y + ((1.0 - save_a) * 4.0).round() as i32,
                 base.w,
                 base.h,
             );
@@ -1642,14 +1728,9 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 sv,
                 view.hover == Some(Action::Save),
                 view.pressed == Some(Action::Save),
-                a,
+                save_a,
                 s,
             );
-        } else {
-            // 未改动时用柔和状态胶囊替代死黑按钮，避免「黑底深灰字」看不清。
-            let base = save_rect(lh);
-            fill_round(sf, base, 8, ui::HOVER, 0.9, s);
-            stroke_round(sf, base, 8, 1.0, ui::BORDER, 1.0, s);
         }
 
         minimize_button_shape(
@@ -1680,9 +1761,10 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                     s,
                 );
 
+                let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
                 card_shape(sf, Frame::new(CONTENT_X, 152, cw, 88), s);
                 divider_shape(sf, CONTENT_X + PAD_R, 196, cw - PAD_R * 2, s);
-                toggle_shape(sf, right, 152, ROW_H, draft.autostart, view.hover == Some(Action::Toggle(ID_AUTOSTART)), true, s);
+                toggle_shape(sf, right, 152, ROW_H, draft.autostart, view.hover == Some(Action::Toggle(ID_AUTOSTART)), true, ta(ID_AUTOSTART), s);
                 secondary_button_shape(
                     sf,
                     small_button_before_toggle(right, 196, 84),
@@ -1691,13 +1773,13 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                     true,
                     s,
                 );
-                toggle_shape(sf, right, 196, ROW_H, draft.auto_update, view.hover == Some(Action::Toggle(ID_AUTO_UPDATE)), true, s);
+                toggle_shape(sf, right, 196, ROW_H, draft.auto_update, view.hover == Some(Action::Toggle(ID_AUTO_UPDATE)), true, ta(ID_AUTO_UPDATE), s);
 
                 card_shape(sf, Frame::new(CONTENT_X, 264, cw, 176), s);
                 for y in [308, 352, 396] {
                     divider_shape(sf, CONTENT_X + PAD_R, y, cw - PAD_R * 2, s);
                 }
-                toggle_shape(sf, right, 264, ROW_H, draft.trim_memory, view.hover == Some(Action::Toggle(ID_TRIM)), true, s);
+                toggle_shape(sf, right, 264, ROW_H, draft.trim_memory, view.hover == Some(Action::Toggle(ID_TRIM)), true, ta(ID_TRIM), s);
                 secondary_button_shape(
                     sf,
                     small_button_before_toggle(right, 308, 84),
@@ -1706,11 +1788,12 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                     true,
                     s,
                 );
-                toggle_shape(sf, right, 308, ROW_H, draft.auto_clean_cache, view.hover == Some(Action::Toggle(ID_AUTO_CLEAN)), true, s);
-                toggle_shape(sf, right, 352, ROW_H, draft.copy_path, view.hover == Some(Action::Toggle(ID_COPY_PATH)), true, s);
-                toggle_shape(sf, right, 396, ROW_H, draft.notify_saved, view.hover == Some(Action::Toggle(ID_NOTIFY_SAVED)), true, s);
+                toggle_shape(sf, right, 308, ROW_H, draft.auto_clean_cache, view.hover == Some(Action::Toggle(ID_AUTO_CLEAN)), true, ta(ID_AUTO_CLEAN), s);
+                toggle_shape(sf, right, 352, ROW_H, draft.copy_path, view.hover == Some(Action::Toggle(ID_COPY_PATH)), true, ta(ID_COPY_PATH), s);
+                toggle_shape(sf, right, 396, ROW_H, draft.notify_saved, view.hover == Some(Action::Toggle(ID_NOTIFY_SAVED)), true, ta(ID_NOTIFY_SAVED), s);
             }
             1 => {
+                let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
                 card_shape(sf, Frame::new(CONTENT_X, 76, cw, 88), s);
                 divider_shape(sf, CONTENT_X + PAD_R, 120, cw - PAD_R * 2, s);
                 for row_y in [76, 120] {
@@ -1720,12 +1803,13 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 }
                 card_shape(sf, Frame::new(CONTENT_X, 200, cw, 88), s);
                 divider_shape(sf, CONTENT_X + PAD_R, 244, cw - PAD_R * 2, s);
-                toggle_shape(sf, right, 200, ROW_H, draft.countdown_on, view.hover == Some(Action::Toggle(ID_COUNTDOWN)), true, s);
+                toggle_shape(sf, right, 200, ROW_H, draft.countdown_on, view.hover == Some(Action::Toggle(ID_COUNTDOWN)), true, ta(ID_COUNTDOWN), s);
                 field_shape(sf, page1_countdown_edit(), view.focus_edit == Some(ID_COUNTDOWN_EDIT), draft.countdown_on, s);
                 field_shape(sf, page1_hold_dropdown(lw), view.open_dropdown == Some(ID_HOLD_STOP), true, s);
                 dd_arrow_shape(sf, page1_hold_dropdown(lw), true, s);
             }
             2 => {
+                let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
                 card_shape(sf, Frame::new(CONTENT_X, 76, cw, 170), s);
                 field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
                 dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
@@ -1751,9 +1835,10 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 if draft.bitrate_custom() {
                     field_shape(sf, page2_bitrate_edit(), view.focus_edit == Some(ID_CUSTOM_BITRATE), true, s);
                 }
-                toggle_shape(sf, right, page2_row_y(5), PAGE2_CURSOR_ROW_H, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, s);
+                toggle_shape(sf, right, page2_row_y(5), PAGE2_CURSOR_ROW_H, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, ta(ID_RECORD_CURSOR), s);
             }
             _ => {
+                let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
                 card_shape(sf, Frame::new(CONTENT_X, 76, 300, 230), s);
                 preview_scene_shape(sf, Frame::new(204, 92, 272, 153), draft, s);
                 divider_shape(sf, 204, 255, 272, s);
@@ -1776,7 +1861,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 ] {
                     let checked = toggle_checked(draft, id);
                     let enabled = !toggle_disabled(draft, id);
-                    toggle_shape(sf, r_right, row, page3_toggle_h(), checked, t(id), enabled, s);
+                    toggle_shape(sf, r_right, row, page3_toggle_h(), checked, t(id), enabled, ta(id), s);
                 }
 
                 card_shape(sf, Frame::new(CONTENT_X, 318, cw, 56), s);
@@ -1786,8 +1871,8 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 card_shape(sf, Frame::new(CONTENT_X, PAGE3_AUDIO_CARD_Y, cw, 148), s);
                 divider_shape(sf, CONTENT_X + PAD_R, PAGE3_MIC_ROW_Y, cw - PAD_R * 2, s);
                 divider_shape(sf, CONTENT_X + PAD_R, 474, cw - PAD_R * 2, s);
-                toggle_shape(sf, right, PAGE3_AUDIO_CARD_Y, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, s);
-                toggle_shape(sf, right, PAGE3_MIC_ROW_Y, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, s);
+                toggle_shape(sf, right, PAGE3_AUDIO_CARD_Y, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, ta(ID_SOUND_SYSTEM), s);
+                toggle_shape(sf, right, PAGE3_MIC_ROW_Y, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, ta(ID_MIC), s);
                 field_shape(sf, page3_mic_dropdown(lw), view.open_dropdown == Some(ID_MIC_DEVICE), draft.record_microphone, s);
                 dd_arrow_shape(sf, page3_mic_dropdown(lw), draft.record_microphone, s);
             }
@@ -1846,8 +1931,11 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             s,
         );
     }
-    if view.dirty {
-        draw_centered(canvas, res.font_btn, "保存更改", save_rect(lh), ui::PRIMARY_TEXT, s);
+    let save_a = ease_out_cubic(view.save_anim);
+    if save_a >= 0.5 {
+        let base = save_rect(lh);
+        let sv = Frame::new(base.x, base.y + ((1.0 - save_a) * 4.0).round() as i32, base.w, base.h);
+        draw_centered(canvas, res.font_btn, "保存更改", sv, ui::PRIMARY_TEXT, s);
     } else {
         draw_centered(canvas, res.font_sub, "已保存", save_rect(lh), ui::INK_SUB, s);
     }
@@ -2132,6 +2220,7 @@ fn draw_dropdown_popup(
     page: usize,
     id: i32,
     highlight: usize,
+    anim: f32,
     s: f32,
 ) {
     let Some(field) = dropdown_rect(page, id, st.logical_w) else { return };
@@ -2139,14 +2228,20 @@ fn draw_dropdown_popup(
     if options.is_empty() {
         return;
     }
-    let list = popup_list_rect(field, options.len(), st.logical_w, st.logical_h);
+    let a = ease_out_cubic(anim.clamp(0.0, 1.0));
+    if a <= 0.01 {
+        return;
+    }
+    let base = popup_list_rect(field, options.len(), st.logical_w, st.logical_h);
+    let dy = -((1.0 - a) * 4.0).round() as i32;
+    let list = Frame::new(base.x, base.y + dy, base.w, base.h);
     canvas.read_back_pixels();
     {
         let sf = &mut canvas.surface;
-        fill_round(sf, Frame::new(list.x + 2, list.y + 4, list.w, list.h), 12, (20, 20, 19), 0.10, s);
-        fill_round(sf, Frame::new(list.x + 1, list.y + 7, list.w, list.h), 12, (20, 20, 19), 0.06, s);
-        fill_round(sf, list, 12, ui::INPUT, 1.0, s);
-        stroke_round(sf, list, 12, 1.0, ui::BORDER_STRONG, 1.0, s);
+        fill_round(sf, Frame::new(list.x + 2, list.y + 4, list.w, list.h), 12, (20, 20, 19), 0.10 * a, s);
+        fill_round(sf, Frame::new(list.x + 1, list.y + 7, list.w, list.h), 12, (20, 20, 19), 0.06 * a, s);
+        fill_round(sf, list, 12, ui::INPUT, a, s);
+        stroke_round(sf, list, 12, 1.0, ui::BORDER_STRONG, a, s);
         let selected = selected_dropdown_index(st, id);
         for i in 0..options.len() {
             if i == highlight || i == selected {
@@ -2156,23 +2251,25 @@ fn draw_dropdown_popup(
                     Frame::new(item.x, item.y + 2, item.w, item.h - 4),
                     6,
                     if i == selected { ui::ACCENT_SOFT } else { ui::HOVER },
-                    1.0,
+                    a,
                     s,
                 );
             }
         }
     }
     canvas.flush_pixels();
-    let selected = selected_dropdown_index(st, id);
-    for (i, text) in options.iter().enumerate() {
-        let item = popup_item_rect(list, i);
-        canvas.draw_text(
-            st.res.font_body,
-            text,
-            text_rect(Frame::new(item.x + 6, item.y, item.w - 12, item.h), s),
-            if i == selected { ui::ACCENT_DEEP } else { ui::INK },
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
+    if a > 0.15 {
+        let selected = selected_dropdown_index(st, id);
+        for (i, text) in options.iter().enumerate() {
+            let item = popup_item_rect(list, i);
+            canvas.draw_text(
+                st.res.font_body,
+                text,
+                text_rect(Frame::new(item.x + 6, item.y, item.w - 12, item.h), s),
+                if i == selected { ui::ACCENT_DEEP } else { ui::INK },
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+        }
     }
 }
 
@@ -2248,11 +2345,36 @@ unsafe fn invalidate_anim(hwnd: HWND, logical_h: i32, scale: f32) {
     let _ = UpdateWindow(hwnd);
 }
 
+unsafe fn start_ui_anim(hwnd: HWND) {
+    let reduced = reduce_motion();
+    if let Ok(mut g) = UI.lock() {
+        if let Some(st) = g.as_mut() {
+            st.last_anim_tick = std::time::Instant::now();
+            if reduced {
+                st.save_anim = if st.dirty { 1.0 } else { 0.0 };
+                st.nav_y_anim = nav_rect(st.page).y as f32;
+                st.toggle_anims = toggle_anims_from_draft(&st.draft);
+                st.dropdown_anim = if st.open_dropdown.is_some() { 1.0 } else { 0.0 };
+                st.egg_anim = 0.0;
+                return;
+            }
+        }
+    }
+    if !reduced {
+        let _ = SetTimer(Some(hwnd), TIMER_UI_ANIM, 16, None);
+    }
+}
+
 unsafe fn anim_step(hwnd: HWND) {
     let mut settled = true;
+    let mut need_full = false;
     let mut redraw = None;
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
+            let now = std::time::Instant::now();
+            let dt_s = now.saturating_duration_since(st.last_anim_tick).as_secs_f32().clamp(0.004, 0.04);
+            st.last_anim_tick = now;
+
             let target = if st.dirty { 1.0 } else { 0.0 };
             let step = 16.0 / SAVE_ANIM_MS;
             if (st.save_anim - target).abs() > 0.002 {
@@ -2267,14 +2389,48 @@ unsafe fn anim_step(hwnd: HWND) {
             } else {
                 st.egg_anim = 0.0;
             }
+
+            let nav_target = nav_rect(st.page).y as f32;
+            if (st.nav_y_anim - nav_target).abs() > 0.2 {
+                st.nav_y_anim = damp(st.nav_y_anim, nav_target, 24.0, dt_s);
+                settled = false;
+                need_full = true;
+            } else {
+                st.nav_y_anim = nav_target;
+            }
+
+            for (i, &id) in TOGGLE_IDS.iter().enumerate() {
+                let t = if toggle_checked(&st.draft, id) { 1.0 } else { 0.0 };
+                if (st.toggle_anims[i] - t).abs() > 0.004 {
+                    st.toggle_anims[i] = damp(st.toggle_anims[i], t, 26.0, dt_s);
+                    settled = false;
+                    need_full = true;
+                } else {
+                    st.toggle_anims[i] = t;
+                }
+            }
+
+            let dd_target = if st.open_dropdown.is_some() { 1.0 } else { 0.0 };
+            if (st.dropdown_anim - dd_target).abs() > 0.004 {
+                st.dropdown_anim = damp(st.dropdown_anim, dd_target, 28.0, dt_s);
+                settled = false;
+                need_full = true;
+            } else {
+                st.dropdown_anim = dd_target;
+            }
+
             if !settled {
                 redraw = Some((st.logical_h, st.scale));
             }
         }
     }
-    // 必须先在锁外释放 UI，再 UpdateWindow：WM_PAINT 会再次获取 UI 锁，同线程重入会死锁。
+    // 必须先在锁外释放 UI，再触发重绘：WM_PAINT 会再次获取 UI 锁，同线程重入会死锁。
     if let Some((logical_h, scale)) = redraw {
-        invalidate_anim(hwnd, logical_h, scale);
+        if need_full {
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        } else {
+            invalidate_anim(hwnd, logical_h, scale);
+        }
     }
     if settled {
         let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
@@ -2344,9 +2500,11 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
                 if let Some(st) = g.as_mut() {
                     st.open_dropdown = Some(id);
                     st.dropdown_highlight = highlight;
+                    st.dropdown_anim = 0.0;
                 }
             }
             sync_edit_controls(hwnd);
+            start_ui_anim(hwnd);
             invalidate(hwnd);
         }
         Action::Toggle(id) => {
@@ -2356,6 +2514,7 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
                 false
             };
             if changed {
+                start_ui_anim(hwnd);
                 refresh_after_change(hwnd);
             }
         }
@@ -2437,6 +2596,7 @@ unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
                 _ => {}
             }
             st.open_dropdown = None;
+            st.dropdown_anim = 0.0;
             st.hover = None;
             st.pressed = None;
         }
@@ -2452,6 +2612,7 @@ unsafe fn close_dropdown(hwnd: HWND) {
     if let Ok(mut g) = UI.lock() {
         if let Some(st) = g.as_mut() {
             st.open_dropdown = None;
+            st.dropdown_anim = 0.0;
         }
     }
     sync_edit_controls(hwnd);
@@ -2469,6 +2630,7 @@ unsafe fn switch_page(hwnd: HWND, new_page: usize) {
             } else {
                 st.page = new_page;
                 st.open_dropdown = None;
+                st.dropdown_anim = 0.0;
                 st.capture_slot = None;
                 st.hover = None;
                 st.pressed = None;
@@ -2485,6 +2647,7 @@ unsafe fn switch_page(hwnd: HWND, new_page: usize) {
     }
     sync_edit_controls(hwnd);
     let _ = SetFocus(Some(hwnd));
+    start_ui_anim(hwnd);
     invalidate(hwnd);
 }
 
@@ -2702,9 +2865,12 @@ unsafe fn save(hwnd: HWND) {
                     st.current = settings.clone();
                     st.draft.update_hints(&st.current);
                     st.dirty = false;
-                    st.save_anim = 0.0;
+                    if reduce_motion() {
+                        st.save_anim = 0.0;
+                    }
                 }
             }
+            start_ui_anim(hwnd);
             invalidate(hwnd);
         }
         Err(message) => show_error(hwnd, "设置没有保存", &message),
@@ -3044,6 +3210,9 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                                 dirty: st.dirty,
                                 save_anim: st.save_anim,
                                 egg_anim: st.egg_anim,
+                                nav_y_anim: st.nav_y_anim,
+                                toggle_anims: st.toggle_anims,
+                                dropdown_anim: st.dropdown_anim,
                                 source_w: st.source_w,
                                 source_h: st.source_h,
                                 source_hz: st.source_hz,
@@ -3053,7 +3222,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                             };
                             paint_settings_ui(canvas, &st.draft, &st.res, st.scale, &view);
                             if let Some(id) = st.open_dropdown {
-                                draw_dropdown_popup(canvas, st, st.page, id, st.dropdown_highlight, st.scale);
+                                draw_dropdown_popup(canvas, st, st.page, id, st.dropdown_highlight, st.dropdown_anim, st.scale);
                             }
                             canvas.blit_to(hdc, 0, 0);
                         }
@@ -3422,6 +3591,9 @@ mod tests {
             dirty: false,
             save_anim: 1.0,
             egg_anim: 0.0,
+            nav_y_anim: nav_rect(page).y as f32,
+            toggle_anims: toggle_anims_from_draft(&draft),
+            dropdown_anim: 1.0,
             source_w: 1920,
             source_h: 1080,
             source_hz: 60,
@@ -3569,6 +3741,9 @@ mod tests {
                     dirty: false,
                     save_anim: 1.0,
                     egg_anim: 0.0,
+                    nav_y_anim: nav_rect(page).y as f32,
+                    toggle_anims: toggle_anims_from_draft(&draft),
+                    dropdown_anim: 1.0,
                     source_w: 1920,
                     source_h: 1080,
                     source_hz: 60,
@@ -3632,6 +3807,9 @@ mod tests {
                     dirty: patch.dirty,
                     save_anim: patch.save_anim,
                     egg_anim: 0.0,
+                    nav_y_anim: nav_rect(page).y as f32,
+                    toggle_anims: toggle_anims_from_draft(&draft),
+                    dropdown_anim: 1.0,
                     source_w: 1920,
                     source_h: 1080,
                     source_hz: 60,
@@ -3678,6 +3856,9 @@ mod tests {
                     dirty: true,
                     save_anim,
                     egg_anim: 0.0,
+                    nav_y_anim: nav_rect(0).y as f32,
+                    toggle_anims: toggle_anims_from_draft(&draft),
+                    dropdown_anim: 1.0,
                     source_w: 1920,
                     source_h: 1080,
                     source_hz: 60,
@@ -4053,6 +4234,9 @@ mod tests {
                 dirty: true,
                 save_anim: 1.0,
                 egg_anim: 0.0,
+                nav_y_anim: nav_rect(2).y as f32,
+                toggle_anims: toggle_anims_from_draft(&draft),
+                dropdown_anim: 1.0,
                 source_w: 1920,
                 source_h: 1080,
                 source_hz: 60,
@@ -4062,6 +4246,7 @@ mod tests {
             };
             paint_settings_ui(&mut canvas, &draft, &res_scaled, scale, &view);
             let dummy_res = Resources::new((96.0 * scale).round() as i32);
+            let toggle_anims = toggle_anims_from_draft(&draft);
             let st = UiState {
                 hwnd: HWND::default(),
                 current: settings.clone(),
@@ -4085,12 +4270,16 @@ mod tests {
                 target_thumb: None,
                 save_anim: 1.0,
                 egg_anim: 0.0,
+                nav_y_anim: nav_rect(2).y as f32,
+                toggle_anims,
+                dropdown_anim: 1.0,
+                last_anim_tick: std::time::Instant::now(),
                 source_w: 1920,
                 source_h: 1080,
                 source_hz: 60,
                 brand_armed: false,
             };
-            draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, scale);
+            draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, 1.0, scale);
             canvas.read_back_pixels();
             let surface = Surface {
                 width: canvas.surface.width,
@@ -4125,6 +4314,7 @@ mod tests {
     }
 
     fn make_test_ui_state(page: usize, draft: DraftState) -> UiState {
+        let toggle_anims = toggle_anims_from_draft(&draft);
         UiState {
             hwnd: HWND::default(),
             current: Settings::default(),
@@ -4148,10 +4338,41 @@ mod tests {
             target_thumb: None,
             save_anim: 0.0,
             egg_anim: 0.0,
+            nav_y_anim: nav_rect(page).y as f32,
+            toggle_anims,
+            dropdown_anim: 0.0,
+            last_anim_tick: std::time::Instant::now(),
             brand_armed: false,
             source_w: 1920,
             source_h: 1080,
             source_hz: 60,
+        }
+    }
+
+    #[test]
+    fn nav_and_toggle_damp_are_interruptible_and_converge() {
+        let start = nav_rect(0).y as f32;
+        let target_a = nav_rect(3).y as f32;
+        let mut cur = start;
+        for _ in 0..3 {
+            cur = damp(cur, target_a, 24.0, 0.016);
+        }
+        assert!(cur > start && cur < target_a);
+        // 中途打断反向滑回第 1 项，直接从当前位置转向而非等待播完。
+        let target_b = nav_rect(1).y as f32;
+        let after_reverse = damp(cur, target_b, 24.0, 0.016);
+        assert!(after_reverse < cur);
+        for _ in 0..40 {
+            cur = damp(cur, target_b, 24.0, 0.016);
+        }
+        assert!((cur - target_b).abs() < 0.05);
+
+        let draft = DraftState::from_settings(&Settings::default(), 0);
+        let anims = toggle_anims_from_draft(&draft);
+        assert_eq!(anims.len(), TOGGLE_IDS.len());
+        for (i, &id) in TOGGLE_IDS.iter().enumerate() {
+            assert_eq!(toggle_index(id), Some(i));
+            assert!(anims[i] == 0.0 || anims[i] == 1.0);
         }
     }
 

@@ -1,9 +1,11 @@
 //! RECFrame 自绘模态框：替代原生 MessageBoxW，保持与设置页同一套暖色令牌。
 
+use std::ffi::c_void;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use recframe_core::log;
-use windows::core::PCWSTR;
+use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, HBRUSH, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER,
@@ -14,11 +16,12 @@ use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
-    GetSystemMetrics, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsWindowVisible, LoadCursorW, RegisterClassExW,
-    SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
+    GetSystemMetrics, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsWindowVisible, KillTimer, LoadCursorW,
+    RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    TranslateMessage, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETCLIENTAREAANIMATION, SW_SHOW,
     WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD, WS_EX_TOOLWINDOW, WS_POPUP,
-    WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_TIMER,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
 };
 
 use crate::ui::{self, DibCanvas};
@@ -75,11 +78,34 @@ struct ModalState {
     fonts: ModalFonts,
     /// 设置窗内弹窗的背景底图：与父窗客户区同尺寸的 BGRA 像素，绘制时压暗后铺在卡片下面。
     backdrop: Option<Vec<u32>>,
+    /// 空间景深进场进度（0.0 -> 1.0），设置窗子弹窗启用，独立弹窗直接为 1.0。
+    anim: f32,
+    last_tick: Instant,
 }
 
 static MODAL: Mutex<Option<ModalState>> = Mutex::new(None);
 static MODAL_BRUSH: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
 const MODAL_CLASS: &str = "RECFrameModal";
+const MODAL_TIMER_ID: usize = 201;
+
+fn reduce_motion() -> bool {
+    unsafe {
+        let mut animate = BOOL(1);
+        let ok = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut animate as *mut BOOL as *mut c_void),
+            Default::default(),
+        );
+        ok.is_ok() && !animate.as_bool()
+    }
+}
+
+fn ease_out_cubic(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let u = 1.0 - t;
+    1.0 - u * u * u
+}
 
 pub fn is_open() -> bool {
     MODAL.lock().map(|guard| guard.is_some()).unwrap_or(false)
@@ -134,6 +160,7 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
         } else {
             None
         };
+        let animate = child_of_visible && !reduce_motion();
         let state = ModalState {
             hwnd: 0,
             title: title.to_string(),
@@ -146,6 +173,8 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             cancel,
             fonts,
             backdrop,
+            anim: if animate { 0.0 } else { 1.0 },
+            last_tick: Instant::now(),
         };
         if MODAL.lock().ok().as_mut().and_then(|guard| guard.replace(state)).is_some() {
             log::warn("已有一个 RECFrame 模态框未关闭");
@@ -200,6 +229,9 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
         }
         let _ = SetCursor(Some(cursor));
         let _ = ShowWindow(hwnd, SW_SHOW);
+        if animate {
+            let _ = SetTimer(Some(hwnd), MODAL_TIMER_ID, 16, None);
+        }
         // 新建子窗口默认可能落在原生 EDIT 等兄弟窗口下方，显式置顶，避免弹窗被输入框穿过去。
         if child_of_visible {
             let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -232,6 +264,30 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
 unsafe extern "system" fn modal_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_ERASEBKGND => LRESULT(1),
+        WM_TIMER => {
+            if wparam.0 == MODAL_TIMER_ID {
+                let mut done = true;
+                if let Ok(mut guard) = MODAL.lock() {
+                    if let Some(state) = guard.as_mut() {
+                        let now = Instant::now();
+                        let dt_s = now.saturating_duration_since(state.last_tick).as_secs_f32().clamp(0.004, 0.04);
+                        state.last_tick = now;
+                        let factor = 1.0 - (-24.0 * dt_s).exp();
+                        state.anim += (1.0 - state.anim) * factor;
+                        if state.anim >= 0.995 {
+                            state.anim = 1.0;
+                        } else {
+                            done = false;
+                        }
+                    }
+                }
+                if done {
+                    let _ = KillTimer(Some(hwnd), MODAL_TIMER_ID);
+                }
+                let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), None, false);
+            }
+            LRESULT(0)
+        }
         WM_PAINT => paint_modal(hwnd),
         WM_MOUSEMOVE => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
@@ -297,7 +353,10 @@ unsafe extern "system" fn modal_proc(hwnd: HWND, message: u32, wparam: WPARAM, l
             }
             LRESULT(0)
         }
-        WM_DESTROY => LRESULT(0),
+        WM_DESTROY => {
+            let _ = KillTimer(Some(hwnd), MODAL_TIMER_ID);
+            LRESULT(0)
+        }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
     }
 }
@@ -347,8 +406,9 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         return LRESULT(0);
     };
 
-    // 形状先全部画到 CPU 像素缓冲并刷进 DIB，再在 DIB 上写文字，避免 flush 把文字盖掉。
-    // 设置窗内弹窗铺当前设置页的压暗快照，背景不会变成一整片空白；托盘的独立弹窗仍用纯色压暗。
+    // 空间景深进场：底层页面按 1.0 -> 0.96 微缩并叠加 34% 暗色遮罩，卡片轻柔浮现。
+    let eased = ease_out_cubic(state.anim);
+    let dim_alpha = 0.34 * eased;
     let bg_ok = state
         .backdrop
         .as_ref()
@@ -356,11 +416,36 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         .unwrap_or(false);
     if bg_ok {
         let bg = state.backdrop.as_ref().unwrap();
-        for (dst, src) in canvas.surface.pixels.iter_mut().zip(bg.iter()) {
-            *dst = dim_pixel(*src, 0.38);
+        let bg_scale = 1.0 - 0.04 * eased;
+        let base_col = dim_pixel(ui::pack_opaque(ui::CANVAS), dim_alpha);
+        if (bg_scale - 1.0).abs() < 0.001 {
+            for (dst, src) in canvas.surface.pixels.iter_mut().zip(bg.iter()) {
+                *dst = dim_pixel(*src, dim_alpha);
+            }
+        } else {
+            let cx = w as f32 * 0.5;
+            let cy = h as f32 * 0.5;
+            let inv_scale = 1.0 / bg_scale;
+            for py in 0..h {
+                let sy = ((py as f32 - cy) * inv_scale + cy).round() as i32;
+                if sy < 0 || sy >= h {
+                    let row = (py * w) as usize;
+                    canvas.surface.pixels[row..row + w as usize].fill(base_col);
+                    continue;
+                }
+                for px in 0..w {
+                    let sx = ((px as f32 - cx) * inv_scale + cx).round() as i32;
+                    let dst = (py * w + px) as usize;
+                    if sx >= 0 && sx < w {
+                        canvas.surface.pixels[dst] = dim_pixel(bg[(sy * w + sx) as usize], dim_alpha);
+                    } else {
+                        canvas.surface.pixels[dst] = base_col;
+                    }
+                }
+            }
         }
     } else {
-        canvas.surface.fill(dim_color(ui::CANVAS, 0.38));
+        canvas.surface.fill(dim_color(ui::CANVAS, dim_alpha));
     }
 
     let pad = (24.0 * s).round() as i32;
@@ -383,18 +468,23 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         line_h = line_h.max((21.0 * s).round() as i32);
         body_h = (lines * line_h).max((40.0 * s).round() as i32);
     }
-    let header_h = pad + (38.0 * s).round() as i32;
+    let header_h = pad + (40.0 * s).round() as i32;
     let footer_h = (64.0 * s).round() as i32;
-    let card_h = (header_h + body_h + footer_h).clamp((196.0 * s).round() as i32, (h - 24).max(196));
-    let card_x = ((w - card_w) / 2).max(12);
-    let card_y = ((h - card_h) / 2).max(12);
+    let base_card_h = (header_h + body_h + footer_h).clamp((196.0 * s).round() as i32, (h - 24).max(196));
+    let card_scale = 0.94 + 0.06 * eased;
+    let scaled_w = (card_w as f32 * card_scale).round() as i32;
+    let scaled_h = (base_card_h as f32 * card_scale).round() as i32;
+    let dy = ((1.0 - eased) * 8.0 * s).round() as i32;
+    let card_x = ((w - scaled_w) / 2).max(12);
+    let card_y = (((h - scaled_h) / 2) + dy).max(12);
+    let card_h = scaled_h;
     let radius = 12.0 * s;
-    canvas.surface.fill_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, ui::CARD, 1.0);
-    canvas.surface.stroke_round_rect(card_x as f32, card_y as f32, card_w as f32, card_h as f32, radius, 1.0, ui::BORDER_STRONG, 1.0);
+    canvas.surface.fill_round_rect(card_x as f32, card_y as f32, scaled_w as f32, card_h as f32, radius, ui::CARD, eased);
+    canvas.surface.stroke_round_rect(card_x as f32, card_y as f32, scaled_w as f32, card_h as f32, radius, 1.0, ui::BORDER_STRONG, eased);
 
-    let button_h = (34.0 * s).round() as i32;
-    let button_y = card_y + card_h - (54.0 * s).round() as i32;
-    let gap = (10.0 * s).round() as i32;
+    let button_h = (36.0 * s).round() as i32;
+    let button_y = card_y + card_h - (52.0 * s).round() as i32;
+    let gap = (12.0 * s).round() as i32;
     let widths: Vec<i32> = state
         .actions
         .iter()
@@ -404,7 +494,7 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         })
         .collect();
     let total_w: i32 = widths.iter().sum::<i32>() + gap * (state.actions.len() as i32 - 1).max(0);
-    let mut bx = card_x + card_w - pad - total_w;
+    let mut bx = card_x + scaled_w - pad - total_w;
     let mut rects = Vec::with_capacity(state.actions.len());
     for (idx, (action, bw)) in state.actions.iter().zip(widths.iter().copied()).enumerate() {
         let hovered = state.hover == Some(idx);
@@ -420,7 +510,7 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
                     (rect.bottom - rect.top) as f32,
                     r,
                     if hovered { ui::PRIMARY_HOVER } else { ui::PRIMARY_BG },
-                    1.0,
+                    eased,
                 );
             }
             ModalRole::Secondary => {
@@ -431,7 +521,7 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
                     (rect.bottom - rect.top) as f32,
                     r,
                     if hovered { ui::HOVER } else { ui::CARD },
-                    1.0,
+                    eased,
                 );
                 canvas.surface.stroke_round_rect(
                     rect.left as f32 + 0.5,
@@ -441,7 +531,7 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
                     r,
                     1.0,
                     ui::BORDER_STRONG,
-                    1.0,
+                    eased,
                 );
             }
         }
@@ -450,40 +540,42 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
 
     canvas.flush_pixels();
 
-    let title_rect = RECT {
-        left: card_x + pad,
-        top: card_y + pad,
-        right: card_x + card_w - pad,
-        bottom: card_y + pad + (30.0 * s).round() as i32,
-    };
-    canvas.draw_text(
-        state.fonts.title,
-        &state.title,
-        title_rect,
-        ui::INK,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-    );
-    let body_top = card_y + header_h;
-    let body_bottom = (button_y - (14.0 * s).round() as i32).max(body_top + (20.0 * s).round() as i32);
-    canvas.draw_text(
-        state.fonts.body,
-        &state.body,
-        RECT { left: card_x + pad, top: body_top, right: card_x + card_w - pad, bottom: body_bottom },
-        ui::INK_MUTED,
-        DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX,
-    );
-    for (action, rect) in state.actions.iter().zip(rects.iter()) {
-        let color = match action.role {
-            ModalRole::Primary => ui::PRIMARY_TEXT,
-            ModalRole::Secondary => ui::INK,
+    if eased > 0.15 {
+        let title_rect = RECT {
+            left: card_x + pad,
+            top: card_y + pad,
+            right: card_x + scaled_w - pad,
+            bottom: card_y + pad + (32.0 * s).round() as i32,
         };
         canvas.draw_text(
-            state.fonts.button,
-            &action.label,
-            RECT { left: rect.left + (6.0 * s) as i32, top: rect.top, right: rect.right - (6.0 * s) as i32, bottom: rect.bottom },
-            color,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            state.fonts.title,
+            &state.title,
+            title_rect,
+            ui::INK,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
+        let body_top = card_y + header_h;
+        let body_bottom = (button_y - (16.0 * s).round() as i32).max(body_top + (20.0 * s).round() as i32);
+        canvas.draw_text(
+            state.fonts.body,
+            &state.body,
+            RECT { left: card_x + pad, top: body_top, right: card_x + scaled_w - pad, bottom: body_bottom },
+            ui::INK_MUTED,
+            DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX,
+        );
+        for (action, rect) in state.actions.iter().zip(rects.iter()) {
+            let color = match action.role {
+                ModalRole::Primary => ui::PRIMARY_TEXT,
+                ModalRole::Secondary => ui::INK,
+            };
+            canvas.draw_text(
+                state.fonts.button,
+                &action.label,
+                RECT { left: rect.left + (6.0 * s) as i32, top: rect.top, right: rect.right - (6.0 * s) as i32, bottom: rect.bottom },
+                color,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+        }
     }
     state.rects = rects;
     canvas.blit_to(hdc, 0, 0);

@@ -382,7 +382,12 @@ const MEM_DETAIL = {
     stage.classList.add("stage-locked");
   }
   function goGuide(i) {
+    const prev = guideIdx;
     guideIdx = Math.max(0, Math.min(guideSteps.length - 1, i));
+    const stage = $(".guide-stage");
+    if (stage && guideIdx !== prev) {
+      stage.dataset.dir = guideIdx > prev ? "next" : "prev";
+    }
     paintGuide();
   }
   guideSteps.forEach((btn, i) => btn.addEventListener("click", () => goGuide(i)));
@@ -773,7 +778,7 @@ const MEM_DETAIL = {
     mockHooks = {};
   }
 
-  function renderFeature(tab) {
+  function renderFeature(tab, animate = false) {
     cleanupFeature();
     activeTab = tab;
     const f = (lang === "en" ? FEATURES_EN : FEATURES)[tab] || FEATURES[tab];
@@ -800,6 +805,16 @@ const MEM_DETAIL = {
       initStylePickers(featureMock);
       initFeatureMock(tab);
       localizeMock(featureMock);
+      if (animate && !prefersReducedMotion()) {
+        featureMock.classList.remove("feature-stage-enter");
+        void featureMock.offsetWidth;
+        featureMock.classList.add("feature-stage-enter");
+        if (featureTitle) {
+          featureTitle.classList.remove("feature-stage-enter");
+          void featureTitle.offsetWidth;
+          featureTitle.classList.add("feature-stage-enter");
+        }
+      }
     }
   }
 
@@ -995,10 +1010,162 @@ const MEM_DETAIL = {
 
     if (tab === "size") {
       mockHooks.rustInfo = () => {
-        const d = $("#rust-dialog");
-        if (d && typeof d.showModal === "function" && !d.open) d.showModal();
+        openModal($("#rust-dialog"));
       };
     }
+  }
+
+  // ---------- 通用动效辅助：减弱动态偏好、共享滑动指示器、可打断手风琴、景深弹窗 ----------
+  const prefersReducedMotion = () =>
+    Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  let featureIndicator = null;
+  function initFeatureIndicator() {
+    const bar = $(".feature-tabs");
+    if (!bar) return;
+    featureIndicator = $(".ftab-indicator", bar);
+    if (!featureIndicator) {
+      featureIndicator = document.createElement("span");
+      featureIndicator.className = "ftab-indicator";
+      featureIndicator.setAttribute("aria-hidden", "true");
+      bar.prepend(featureIndicator);
+    }
+    bar.classList.add("has-indicator");
+    moveFeatureIndicator(false);
+  }
+
+  function moveFeatureIndicator(animate = true) {
+    const bar = $(".feature-tabs");
+    const active = $(".ftab.is-active", bar || document);
+    if (!bar || !featureIndicator || !active) return;
+    const prevTransition = featureIndicator.style.transition;
+    if (!animate || prefersReducedMotion()) {
+      featureIndicator.style.transition = "none";
+    }
+    featureIndicator.style.width = active.offsetWidth + "px";
+    featureIndicator.style.height = active.offsetHeight + "px";
+    featureIndicator.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
+    if (!animate || prefersReducedMotion()) {
+      void featureIndicator.offsetWidth;
+      featureIndicator.style.transition = prevTransition;
+    }
+  }
+
+  function initSmoothAccordions() {
+    const states = new WeakMap();
+    $$("details.faq-item, details.log-item").forEach((details) => {
+      const summary = $("summary", details);
+      const body = $(".faq-body, .log-body", details);
+      if (!summary || !body) return;
+      summary.addEventListener("click", (e) => {
+        if (prefersReducedMotion() || typeof details.animate !== "function") return;
+        e.preventDefault();
+        const prev = states.get(details);
+        const isCurrentlyClosing = prev ? prev.closing : false;
+        const startH = details.getBoundingClientRect().height;
+        if (prev) {
+          prev.token += 1;
+          try { prev.anim.cancel(); } catch (_) {}
+          try { if (prev.bodyAnim) prev.bodyAnim.cancel(); } catch (_) {}
+        }
+        const shouldOpen = isCurrentlyClosing || !details.open;
+        const token = (prev ? prev.token : 0) + 1;
+        details.style.overflow = "hidden";
+        if (shouldOpen) {
+          details.open = true;
+          const endH = details.scrollHeight;
+          const anim = details.animate(
+            [{ height: `${startH}px` }, { height: `${endH}px` }],
+            { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+          const bodyAnim = body.animate(
+            [
+              { opacity: 0, filter: "blur(4px)", transform: "translateY(-4px)" },
+              { opacity: 1, filter: "blur(0px)", transform: "translateY(0)" },
+            ],
+            { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+          states.set(details, { anim, bodyAnim, closing: false, token });
+          anim.onfinish = () => {
+            const cur = states.get(details);
+            if (!cur || cur.token !== token) return;
+            details.style.height = "";
+            details.style.overflow = "";
+            states.delete(details);
+          };
+        } else {
+          const endH = summary.getBoundingClientRect().height;
+          const anim = details.animate(
+            [{ height: `${startH}px` }, { height: `${endH}px` }],
+            { duration: 190, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+          const bodyAnim = body.animate(
+            [
+              { opacity: 1, filter: "blur(0px)" },
+              { opacity: 0, filter: "blur(3px)" },
+            ],
+            { duration: 150, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+          );
+          states.set(details, { anim, bodyAnim, closing: true, token });
+          anim.onfinish = () => {
+            const cur = states.get(details);
+            if (!cur || cur.token !== token) return;
+            details.open = false;
+            details.style.height = "";
+            details.style.overflow = "";
+            states.delete(details);
+          };
+        }
+      });
+    });
+  }
+
+  const syncModalBodyState = () => {
+    const anyOpen = $$("dialog").some((d) => d.open && !d.classList.contains("is-closing"));
+    document.body.classList.toggle("has-modal", anyOpen);
+  };
+
+  function openModal(d) {
+    if (!d || typeof d.showModal !== "function" || d.open) return;
+    d.classList.remove("is-closing");
+    d.showModal();
+    document.body.classList.add("has-modal");
+  }
+
+  function closeModal(d) {
+    if (!d || !d.open || d.classList.contains("is-closing")) return;
+    if (prefersReducedMotion()) {
+      d.close();
+      syncModalBodyState();
+      return;
+    }
+    d.classList.add("is-closing");
+    document.body.classList.remove("has-modal");
+    setTimeout(() => {
+      if (d.open) d.close();
+      d.classList.remove("is-closing");
+      syncModalBodyState();
+    }, 180);
+  }
+
+  function bindModalEnhancements(d) {
+    if (!d) return;
+    d.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeModal(d);
+    });
+    d.addEventListener("click", (e) => {
+      if (e.target === d) closeModal(d);
+    });
+    const form = $('form[method="dialog"]', d);
+    if (form) {
+      form.addEventListener("submit", (e) => {
+        if (prefersReducedMotion()) return;
+        e.preventDefault();
+        closeModal(d);
+      });
+    }
+    d.addEventListener("close", syncModalBodyState);
   }
 
   // 切页演示区高度固定：测量五个 mock 的自然高度，取最大值作为容器最小高度。
@@ -1022,7 +1189,8 @@ const MEM_DETAIL = {
       t.classList.toggle("is-active", on);
       t.setAttribute("aria-selected", on ? "true" : "false");
     });
-    renderFeature(next);
+    moveFeatureIndicator(true);
+    renderFeature(next, true);
   }));
 
   // ---------- 对比区 ----------
@@ -1335,16 +1503,18 @@ const MEM_DETAIL = {
 
   const rustBadge = $("#rust-badge");
   const rustDialog = $("#rust-dialog");
+  bindModalEnhancements(rustDialog);
   if (rustBadge && rustDialog && typeof rustDialog.showModal === "function") {
-    rustBadge.addEventListener("click", () => rustDialog.showModal());
+    rustBadge.addEventListener("click", () => openModal(rustDialog));
   }
 
   // ---------- 下载后提示：不阻断浏览器直接下载 ----------
   const dlg = $("#dl-dialog");
+  bindModalEnhancements(dlg);
   $$(".js-download").forEach((a) => {
     a.addEventListener("click", () => {
       if (!dlg || typeof dlg.showModal !== "function") return;
-      setTimeout(() => { if (!dlg.open) dlg.showModal(); }, 180);
+      setTimeout(() => openModal(dlg), 180);
     });
   });
 
@@ -1358,10 +1528,18 @@ const MEM_DETAIL = {
   renderCompare();
   initCompareDrag();
   equalizeMockHeights();
+  initFeatureIndicator();
+  initSmoothAccordions();
   fitGuideStage();
   syncHeaderOffset();
   loadDownloadCount();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitGuideStage(); syncHeaderOffset(); });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      fitGuideStage();
+      syncHeaderOffset();
+      moveFeatureIndicator(false);
+    });
+  }
 
   const langBtn = $("#lang-toggle");
   if (langBtn) langBtn.addEventListener("click", () => {
@@ -1374,6 +1552,7 @@ const MEM_DETAIL = {
     renderCompare();
     updateCompareScroll();
     equalizeMockHeights();
+    moveFeatureIndicator(false);
     fitGuideStage();
     syncHeaderOffset();
   });
@@ -1381,6 +1560,11 @@ const MEM_DETAIL = {
   let resizeTimer = 0;
   addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { equalizeMockHeights(); fitGuideStage(); syncHeaderOffset(); }, 160);
+    resizeTimer = setTimeout(() => {
+      equalizeMockHeights();
+      moveFeatureIndicator(false);
+      fitGuideStage();
+      syncHeaderOffset();
+    }, 160);
   });
 })();

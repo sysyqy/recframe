@@ -3897,3 +3897,208 @@ section[id] { scroll-margin-top: 0; }
   .feature-card .m-step { padding: 9px 8px; }
   .feature-card .m-step strong { font-size: 14px; letter-spacing: -0.02em; }
 }
+
+/* ============================================================
+   动效与 4px 间距规范升级（保留原版视觉与首屏/锚点齐平）
+   ============================================================ */
+
+/* 1) 4px 基准间距阶梯 + 消除 Double Padding / 死高度留白 */
+.feature-card {
+  padding: 32px;
+  gap: 32px;
+}
+.feature-copy h3 {
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 0 12px !important;
+}
+.feature-copy p {
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 0 16px !important;
+}
+.feature-actions {
+  min-height: 0;
+  margin-bottom: 0;
+}
+.feature-card .mock-stage {
+  padding: 24px;
+  gap: 16px;
+}
+details.faq-item summary {
+  padding: 16px 0;
+}
+.faq-body {
+  padding: 0 0 20px;
+}
+.dl-dialog,
+.info-dialog {
+  padding: 24px;
+}
+.dl-dialog h3,
+.info-dialog h3 {
+  margin: 0 0 8px;
+}
+.dl-dialog p,
+.info-dialog p {
+  margin: 0 0 16px;
+}
+.dl-dialog-actions {
+  gap: 12px;
+}
+@media (max-width: 940px) {
+  .feature-card {
+    padding: 24px 20px;
+    gap: 20px;
+  }
+  .feature-card .mock-stage {
+    padding: 20px;
+  }
+}
+
+/* 2) 共享滑动 Tab 指示器 */
+.feature-tabs.has-indicator {
+  position: relative;
+}
+.feature-tabs.has-indicator .ftab {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  border-color: transparent;
+}
+.feature-tabs.has-indicator .ftab.is-active {
+  background: transparent !important;
+  box-shadow: none;
+}
+.ftab-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--tab-active-bg);
+  pointer-events: none;
+  will-change: transform, width;
+  transition:
+    transform 0.26s var(--ease),
+    width 0.26s var(--ease),
+    height 0.26s var(--ease);
+}
+
+/* 3) 功能演示与快速入门语义化过渡 */
+@keyframes rec-blur-in {
+  from {
+    opacity: 0.35;
+    transform: translateY(4px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+.feature-stage-enter {
+  animation: rec-blur-in 0.2s var(--ease) both;
+}
+
+@keyframes rec-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes rec-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.guide-stage[data-dir="next"] .guide-pane.is-active {
+  animation: rec-slide-next 0.22s var(--ease) both;
+}
+.guide-stage[data-dir="prev"] .guide-pane.is-active {
+  animation: rec-slide-prev 0.22s var(--ease) both;
+}
+
+/* 4) 空间景深模态弹窗与克制触感反馈 */
+main {
+  transition: transform 0.26s var(--ease), filter 0.26s var(--ease);
+  transform-origin: center top;
+}
+body.has-modal main {
+  transform: scale(0.985);
+}
+
+.dl-dialog,
+.info-dialog {
+  opacity: 0;
+  transform: scale(0.95) translateY(8px);
+  transition:
+    opacity 0.22s var(--ease),
+    transform 0.24s var(--ease);
+}
+.dl-dialog[open]:not(.is-closing),
+.info-dialog[open]:not(.is-closing) {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+@starting-style {
+  .dl-dialog[open]:not(.is-closing),
+  .info-dialog[open]:not(.is-closing) {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+}
+.dl-dialog.is-closing,
+.info-dialog.is-closing {
+  opacity: 0;
+  transform: scale(0.96) translateY(6px);
+  pointer-events: none;
+}
+.dl-dialog::backdrop,
+.info-dialog::backdrop {
+  background: rgba(10, 12, 16, 0.34);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: opacity 0.22s var(--ease), background-color 0.22s var(--ease);
+}
+.dl-dialog.is-closing::backdrop,
+.info-dialog.is-closing::backdrop {
+  opacity: 0;
+}
+
+.btn:active,
+.tool-pill:active,
+.ftab:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main,
+  body.has-modal main,
+  .dl-dialog,
+  .info-dialog,
+  .ftab-indicator {
+    transition: none !important;
+    transform: none !important;
+  }
+  .feature-stage-enter,
+  .guide-stage[data-dir="next"] .guide-pane.is-active,
+  .guide-stage[data-dir="prev"] .guide-pane.is-active {
+    animation: none !important;
+  }
+  .btn:active,
+  .tool-pill:active,
+  .ftab:active {
+    transform: none !important;
+  }
+}

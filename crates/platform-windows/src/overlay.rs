@@ -586,8 +586,8 @@ impl Visual {
             return;
         }
         let secs = dt.as_secs_f32();
-        // 停止时放慢收束速度，让红框向中心收拢再淡出，时长约 0.6 秒。
-        let kp = if self.exiting { 6.5 } else { 17.0 };
+        // 进场约 150ms 瞬亮，停录约 280ms 利落收束，兼顾跟手感与克制节奏。
+        let kp = if self.exiting { 12.0 } else { 20.0 };
         let fp = 1.0 - (-kp * secs).exp();
         let fc = 1.0 - (-15.0 * secs).exp();
         self.progress += (self.target_progress - self.progress) * fp;
@@ -1019,13 +1019,13 @@ pub(crate) fn render_bar(
         OverlayMode::Countdown(seconds) => ("REC IN", format!("{seconds}")),
     };
 
-    let pad = (10.0 * s).round() as i32;
-    let gap = (6.0 * s).round() as i32;
+    let pad = (12.0 * s).round() as i32;
+    let gap = (8.0 * s).round() as i32;
     let dot = (7.0 * s).round() as i32;
 
     let (label_w, label_h) = gdi.measure(gdi.font_bold, label);
     let (val_w, val_h) = gdi.measure(gdi.font_mono, &value);
-    let div_gap = (7.0 * s).round() as i32;
+    let div_gap = (8.0 * s).round() as i32;
     let height = (24.0 * s).round() as i32;
     let width = pad + dot + gap + label_w + div_gap + 1 + div_gap + val_w + pad;
 
