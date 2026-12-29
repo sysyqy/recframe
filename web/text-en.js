@@ -1,4 +1,10 @@
 window.RECFRAME_TEXT_EN = {
+  "v0.6.4": "v0.6.4",
+  "设置页重构为即时生效、统一 8 px 栅格与三档字号对齐": "Settings rebuilt with instant apply, 8 px grid, and unified typography",
+  "移除左下角常驻「保存更改 / 已保存」按钮及关闭确认弹窗；所有开关、下拉选项、快捷键与目录修改立刻生效，仅在版本号上方轻显「已生效」1.2 秒后淡出。": "Removed the persistent bottom-left Save/Saved box and close prompt; all changes apply immediately with a subtle 1.2s toast above the version label.",
+  "重构为 784×560 严格 8 px 栅格（顶栏单中线、侧栏统一纵轴、44 px 行高、16 px 卡距、184 px 右控件列），字号收敛为 18 / 15 / 13 / 12 px。": "Rebuilt on a strict 784×560 8 px grid (shared header centerline, aligned sidebar axes, 44 px rows, 16 px card gaps, 184 px control column) with 18 / 15 / 13 / 12 px type scale.",
+  "未选中侧栏图标回归中性灰并移除红竖条；内嵌控件切换为浅暖灰面降噪；「声音与取景」顶排双卡 50/50 对称、分隔线水平齐平。": "Muted inactive sidebar icons and removed the red side bar; softened inset control fills; aligned the top 50/50 cards and inner dividers on Sound & Frame.",
+  "单文件 405.5 KB": "405.5 KB single exe",
   "v0.6.3": "v0.6.3",
   "单时钟真定帧消除 60 FPS 微卡顿，切窗红框零闪烁与弹窗不内缩": "Single-clock CFR pacing eliminates 60 FPS micro-stutter, flicker-free borders, and steady modals",
   "采集端改为高精等待定时器单时钟节拍与三缓冲最新帧暂存，实测 1080p60 连续录屏平均帧率精确 60/1、VFR 抖动归零。": "Rebuilt capture with a high-resolution waitable timer and triple-buffered latest-frame staging; 1080p60 recordings hit exact 60/1 avg FPS with zero VFR jitter.",
