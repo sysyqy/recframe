@@ -39,8 +39,8 @@ const AUDIO_GUARD: i64 = 500_000;
 const IDLE_FLUSH: Duration = Duration::from_millis(100);
 /// 两条音频包之间小于这个间隔就不补静音。
 const MIN_SILENCE: i64 = 100_000;
-/// 通道深度。小于分配器的样本上限，回调不会因为申请样本被卡住。
-const CHANNEL_DEPTH: usize = 16;
+/// 通道深度收紧至 6，降低录制峰值显存占用并保留足够异步编码缓冲。
+const CHANNEL_DEPTH: usize = 6;
 /// 剩余磁盘低于这个值时提前收尾，尽量保证文件能正常写完。
 const MIN_FREE_BYTES: u64 = 64 * 1024 * 1024;
 /// 每录制这么久看一眼磁盘剩余空间。
@@ -167,6 +167,7 @@ pub struct Recorder {
     paused: Arc<AtomicBool>,
     session: CaptureSession,
     sink: Option<Arc<FrameSink>>,
+    camera: Option<crate::camera::CameraFeed>,
     audio: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<Result<InnerSummary>>>,
     sender: Sender<Msg>,
@@ -264,6 +265,9 @@ impl Recorder {
             sink.close();
             counters = sink.counters();
             drop(sink);
+        }
+        if let Some(cam) = self.camera.take() {
+            cam.stop();
         }
         let _ = self.sender.send(Msg::Stop);
         let joined = match self.writer.take() {
@@ -443,6 +447,13 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     let bitrate_bps = settings.bitrate.target_bps_for(settings.codec, width, height, fps);
     let quality_vbr = settings.bitrate.is_quality_vbr();
     let mut source = SampleSource::new(&device, item.frame_width, item.frame_height, item.source_rect, width, height, fps)?;
+    let camera_feed = if settings.camera_enabled {
+        let feed = crate::camera::CameraFeed::start(settings.camera_device.clone(), settings.camera_mirror);
+        source.enable_camera_pip(feed.shared_frame(), settings.clone());
+        Some(feed)
+    } else {
+        None
+    };
     let (mut sender, mut receiver) = mpsc::channel::<Msg>();
     let (ready_sender, ready_receiver) = mpsc::sync_channel::<Result<()>>(1);
     let mut in_flight_video = Arc::new(AtomicUsize::new(0));
@@ -483,6 +494,9 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
                     fps,
                     false,
                 )?;
+                if let Some(cam) = camera_feed.as_ref() {
+                    source.enable_camera_pip(cam.shared_frame(), settings.clone());
+                }
                 let pair = mpsc::channel::<Msg>();
                 sender = pair.0;
                 receiver = pair.1;
@@ -620,6 +634,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
         paused,
         session,
         sink: Some(sink),
+        camera: camera_feed,
         audio,
         writer: Some(writer),
         sender,

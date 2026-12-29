@@ -903,19 +903,19 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         ensure_hold_hook(new_settings.hold_stop_ms != 0);
     }
     log::info(format!(
-        "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，边框录入成片={}，时间码录入成片={}，提示音={:?}，复制视频文件={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
+        "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={}，目标={}，倒计时={}秒，开机启动={}，边框={}({})，边框录入成片={}，时间码录入成片={}，提示音={}，复制视频文件={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
         new_settings.output_dir.display(),
         new_settings.fps.describe(),
         new_settings.resolution.describe(),
-        new_settings.codec,
+        new_settings.codec.describe(),
         new_settings.target.describe(),
         new_settings.countdown_seconds,
         new_settings.autostart,
         new_settings.show_border,
-        new_settings.border_width,
+        new_settings.border_width.describe(),
         new_settings.record_border,
         new_settings.record_control_bar,
-        new_settings.sound_style,
+        new_settings.sound_style.describe(),
         new_settings.copy_path,
         new_settings.notify_saved,
         new_settings.hold_stop_ms,

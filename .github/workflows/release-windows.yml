@@ -42,7 +42,7 @@ jobs:
 
       - name: Build release binary
         env:
-          RUSTFLAGS: "-Z location-detail=none"
+          RUSTFLAGS: "-Z location-detail=none -Z fmt-debug=none -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE"
         run: cargo build --release --locked -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size
 
       - name: Package zip, raw exe, update manifest and checksums

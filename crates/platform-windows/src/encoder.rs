@@ -173,8 +173,8 @@ impl Encoder {
                 }
                 Err(err) => {
                     log::info(format!(
-                        "写入器配置不可用（{:?}，硬件编码{}，{}，声音{}）：{err}",
-                        config.codec,
+                        "写入器配置不可用（{}，硬件编码{}，{}，声音{}）：{err}",
+                        config.codec.describe(),
                         if config.hardware { "开" } else { "关" },
                         if request.input_nv12 { "NV12" } else { "RGB32" },
                         config.audio.map(AacBitrate::describe).unwrap_or("关")
@@ -301,7 +301,7 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
         writer
             .SetInputMediaType(video_stream, &video_input, None::<&IMFAttributes>)
             .map_err(fail("设置画面输入类型"))?;
-        configure_encoder(&writer, video_stream, config.codec, keyframe_spacing, bitrate);
+        configure_encoder(&writer, video_stream, config.codec, keyframe_spacing, bitrate, request.quality_vbr);
         log_pipeline(&writer, video_stream, "画面");
 
         let audio_stream = match config.audio {
@@ -438,6 +438,7 @@ unsafe fn configure_encoder(
     codec: VideoCodec,
     keyframe_frames: u32,
     bitrate_bps: u32,
+    quality_vbr: bool,
 ) {
     let Ok(ex) = writer.cast::<IMFSinkWriterEx>() else {
         return;
@@ -454,19 +455,24 @@ unsafe fn configure_encoder(
             continue;
         };
         set_u32_prop(&api, &CODECAPI_AVEncVideoMaxKeyframeDistance, keyframe_frames);
-        set_u32_prop(&api, &CODECAPI_AVEncCommonQualityVsSpeed, 70);
-        set_bool_prop(&api, &CODECAPI_AVEncCommonLowLatency, true);
+        // 显式关闭 B 帧避免重排微卡顿，同时提高画质权重档（80）改善同体积下的文字与细节清晰度。
+        set_u32_prop(&api, &CODECAPI_AVEncMPVDefaultBPictureCount, 0);
+        set_u32_prop(&api, &CODECAPI_AVEncCommonQualityVsSpeed, 80);
         if codec == VideoCodec::H264 {
             set_bool_prop(&api, &CODECAPI_AVEncH264CABACEnable, true);
         }
-        // 智能画质与固定码率都把目标码率真正下发给编码器。
-        // 之前智能画质走 Quality 模式，Q80 会把 1080p60 推到 47 Mbps 以上，70 秒就 416 MB。
+        // 智能画质允许 2.0× 动态峰值码率（静止桌面省体积、动态画面不糊）；固定码率收敛在 1.25×。
         set_u32_prop(
             &api,
             &CODECAPI_AVEncCommonRateControlMode,
             eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32,
         );
         set_u32_prop(&api, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps);
-        set_u32_prop(&api, &CODECAPI_AVEncCommonMaxBitRate, bitrate_bps.saturating_mul(3) / 2);
+        let max_bps = if quality_vbr {
+            bitrate_bps.saturating_mul(2)
+        } else {
+            bitrate_bps.saturating_mul(5) / 4
+        };
+        set_u32_prop(&api, &CODECAPI_AVEncCommonMaxBitRate, max_bps);
     }
 }

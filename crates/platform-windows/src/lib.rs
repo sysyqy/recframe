@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod autostart;
+pub mod camera;
 pub mod capture;
 pub mod diagnostics;
 pub mod encoder;

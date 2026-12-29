@@ -27,7 +27,8 @@ use windows::Win32::Graphics::Direct3D::{
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_DEFAULT, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_COLOR_SPACE,
+    D3D11_USAGE_DEFAULT, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_CAPS,
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE,
     D3D11_VIDEO_PROCESSOR_CONTENT_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
     D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_STREAM,
     D3D11_VPIV_DIMENSION_TEXTURE2D, D3D11_VPOV_DIMENSION_TEXTURE2D, ID3D11Device, ID3D11DeviceContext,
@@ -59,8 +60,8 @@ const POOL_BUFFERS: i32 = 3;
 const PHASE_GRACE_US: u64 = 2_000;
 /// 调度抖动后单轮最多连续补追的槽位数，防止雪崩堆积。
 const MAX_CATCHUP_PER_TICK: u32 = 2;
-/// 样本纹理池固定容量，高于写入通道深度以适配异步硬件编码器。
-const POOL_SLOTS: usize = 18;
+/// 样本纹理池固定容量，收紧至 8 降低录制峰值显存与共享内存。
+const POOL_SLOTS: usize = 8;
 /// DXGI_ADAPTER_DESC1.Flags 里的软件显卡标记。
 const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2;
 
@@ -276,7 +277,18 @@ struct Processor {
     processor: ID3D11VideoProcessor,
 }
 
-/// 给帧回调用的样本来源：维护固定容量的纹理池，支持 GPU BGRA → NV12 转换与裁剪缩放。
+struct CameraPipState {
+    feed: Arc<Mutex<crate::camera::CameraFrame>>,
+    settings: recframe_core::settings::Settings,
+    texture: Option<Threaded<ID3D11Texture2D>>,
+    input_view: Option<Threaded<ID3D11VideoProcessorInputView>>,
+    tex_w: u32,
+    tex_h: u32,
+    last_seq: u64,
+    supported: bool,
+}
+
+/// 给帧回调用的样本来源：维护固定容量的纹理池，支持 GPU BGRA → NV12 转换、裁剪缩放与可选摄像头画中画。
 pub struct SampleSource {
     context: Threaded<ID3D11DeviceContext>,
     device: Threaded<ID3D11Device>,
@@ -287,6 +299,7 @@ pub struct SampleSource {
     allocated: usize,
     cached_output: Option<Threaded<ID3D11Texture2D>>,
     last_processor_rect: Option<RECT>,
+    camera_pip: Option<CameraPipState>,
     pub nv12: bool,
     pub width: u32,
     pub height: u32,
@@ -344,6 +357,7 @@ impl SampleSource {
             allocated: 0,
             cached_output: None,
             last_processor_rect: None,
+            camera_pip: None,
             nv12: false,
             width: output_width,
             height: output_height,
@@ -433,6 +447,48 @@ impl SampleSource {
             );
             Ok(Processor { enumerator, processor })
         }
+    }
+
+    /// 启用单 Pass GPU 摄像头画中画合成（仅在驱动支持 MaxStreamStates >= 2 时生效）。
+    pub fn enable_camera_pip(
+        &mut self,
+        feed: Arc<Mutex<crate::camera::CameraFrame>>,
+        settings: recframe_core::settings::Settings,
+    ) {
+        let Some(processor) = self.processor.as_ref() else {
+            log::info("当前为纯直拷模式，跳过摄像头画中画合成");
+            return;
+        };
+        let supported = unsafe {
+            let mut caps = D3D11_VIDEO_PROCESSOR_CAPS::default();
+            processor.0.enumerator.GetVideoProcessorCaps(&mut caps).is_ok() && caps.MaxStreamStates >= 2
+        };
+        if !supported {
+            log::info("显卡视频处理器不支持双流合成，摄像头画中画已降级关闭");
+            return;
+        }
+        self.camera_pip = Some(CameraPipState {
+            feed,
+            settings,
+            texture: None,
+            input_view: None,
+            tex_w: 0,
+            tex_h: 0,
+            last_seq: 0,
+            supported: true,
+        });
+    }
+
+    /// 检查摄像头是否有更新帧，确保桌面静止时画中画依然流畅更新。
+    pub fn has_new_camera_frame(&self) -> bool {
+        let Some(cam) = self.camera_pip.as_ref() else { return false };
+        if !cam.supported {
+            return false;
+        }
+        cam.feed
+            .lock()
+            .map(|g| g.seq != cam.last_seq && g.seq > 0 && g.width > 0 && g.height > 0)
+            .unwrap_or(false)
     }
 
     pub fn set_source_rect(&mut self, rect: RECT) -> Result<()> {
@@ -602,11 +658,130 @@ impl SampleSource {
                 stream.OutputIndex = 0;
                 stream.InputFrameOrField = 0;
                 stream.pInputSurface = std::mem::ManuallyDrop::new(Some(input_view));
-                let result = self
-                    .video_context
-                    .0
-                    .VideoProcessorBlt(&processor.0.processor, output_view, 0, std::slice::from_ref(&stream))
-                    .map_err(fail("处理画面"));
+
+                // 可选 Stream 1：把摄像头画中画在同一次 VideoProcessorBlt 内烧录进成片。
+                let mut cam_stream_opt: Option<D3D11_VIDEO_PROCESSOR_STREAM> = None;
+                if let Some(cam) = self.camera_pip.as_mut() {
+                    if cam.supported {
+                        if let Ok(guard) = cam.feed.lock() {
+                            if guard.seq != cam.last_seq
+                                && guard.width > 0
+                                && guard.height > 0
+                                && guard.pixels.len() == (guard.width as usize) * (guard.height as usize)
+                            {
+                                let need_tex = cam.texture.is_none()
+                                    || cam.tex_w != guard.width
+                                    || cam.tex_h != guard.height;
+                                if need_tex {
+                                    let desc = D3D11_TEXTURE2D_DESC {
+                                        Width: guard.width,
+                                        Height: guard.height,
+                                        MipLevels: 1,
+                                        ArraySize: 1,
+                                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                                        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                                        Usage: D3D11_USAGE_DEFAULT,
+                                        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                                        CPUAccessFlags: 0,
+                                        MiscFlags: 0,
+                                    };
+                                    let mut tex: Option<ID3D11Texture2D> = None;
+                                    if self.device.0.CreateTexture2D(&desc, None, Some(&mut tex)).is_ok() {
+                                        if let Some(t) = tex {
+                                            if let Ok(res) = t.cast::<ID3D11Resource>() {
+                                                let mut iv: Option<ID3D11VideoProcessorInputView> = None;
+                                                if self
+                                                    .video_device
+                                                    .0
+                                                    .CreateVideoProcessorInputView(
+                                                        &res,
+                                                        &processor.0.enumerator,
+                                                        &view_desc,
+                                                        Some(&mut iv),
+                                                    )
+                                                    .is_ok()
+                                                {
+                                                    cam.input_view = iv.map(Threaded);
+                                                    cam.texture = Some(Threaded(t));
+                                                    cam.tex_w = guard.width;
+                                                    cam.tex_h = guard.height;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if let Some(t) = cam.texture.as_ref() {
+                                    if let Ok(res) = t.0.cast::<ID3D11Resource>() {
+                                        self.context.0.UpdateSubresource(
+                                            &res,
+                                            0,
+                                            None,
+                                            guard.pixels.as_ptr() as *const c_void,
+                                            guard.width * 4,
+                                            0,
+                                        );
+                                        cam.last_seq = guard.seq;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(iv) = cam.input_view.as_ref() {
+                            if let Some(layout) = recframe_core::camera_pip::camera_pip_layout(
+                                self.width,
+                                self.height,
+                                cam.tex_w,
+                                cam.tex_h,
+                                &cam.settings,
+                            ) {
+                                let cam_src = RECT {
+                                    left: 0,
+                                    top: 0,
+                                    right: cam.tex_w as i32,
+                                    bottom: cam.tex_h as i32,
+                                };
+                                let cam_dst = RECT {
+                                    left: layout.x as i32,
+                                    top: layout.y as i32,
+                                    right: (layout.x + layout.w) as i32,
+                                    bottom: (layout.y + layout.h) as i32,
+                                };
+                                let cam_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 2 << 4 };
+                                self.video_context.0.VideoProcessorSetStreamSourceRect(&processor.0.processor, 1, true, Some(&cam_src));
+                                self.video_context.0.VideoProcessorSetStreamDestRect(&processor.0.processor, 1, true, Some(&cam_dst));
+                                self.video_context.0.VideoProcessorSetStreamColorSpace(&processor.0.processor, 1, &cam_cs);
+                                self.video_context.0.VideoProcessorSetStreamAutoProcessingMode(&processor.0.processor, 1, false);
+                                let mut s1 = D3D11_VIDEO_PROCESSOR_STREAM::default();
+                                s1.Enable = BOOL(1);
+                                s1.OutputIndex = 0;
+                                s1.InputFrameOrField = 0;
+                                s1.pInputSurface = std::mem::ManuallyDrop::new(Some(iv.0.clone()));
+                                cam_stream_opt = Some(s1);
+                            }
+                        }
+                    }
+                }
+
+                let result = if let Some(s1) = cam_stream_opt.as_mut() {
+                    let pair = [
+                        std::ptr::read(&stream),
+                        std::ptr::read(s1),
+                    ];
+                    let res = self
+                        .video_context
+                        .0
+                        .VideoProcessorBlt(&processor.0.processor, output_view, 0, &pair)
+                        .map_err(fail("合成画面与摄像头"));
+                    std::mem::forget(pair);
+                    res
+                } else {
+                    self.video_context
+                        .0
+                        .VideoProcessorBlt(&processor.0.processor, output_view, 0, std::slice::from_ref(&stream))
+                        .map_err(fail("处理画面"))
+                };
+                if let Some(s1) = cam_stream_opt.as_mut() {
+                    std::mem::ManuallyDrop::drop(&mut s1.pInputSurface);
+                }
                 std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
                 result?;
             }
@@ -1133,8 +1308,9 @@ fn run_pacer(
         };
 
         let emit_res = {
+            let cam_updated = source.has_new_camera_frame();
             let Ok(guard) = latest.lock() else { break };
-            if guard.seq != last_encoded_seq {
+            if guard.seq != last_encoded_seq || cam_updated {
                 if let Some(tex) = guard.texture.as_ref() {
                     let res = source.copy_frame(slot_buf.target(), &tex.0);
                     let next_seq = guard.seq;
