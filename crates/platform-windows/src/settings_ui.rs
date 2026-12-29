@@ -1463,7 +1463,7 @@ fn minimize_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: boo
     let cy = f.y as f32 + f.h as f32 * 0.5;
     let arm = 5.4f32;
     let color = if hovered || pressed { ui::INK } else { ui::INK_MUTED };
-    let t = (1.6 * s).max(1.4);
+    let t = (1.6 * s).max(1.5);
     sf.stroke_segment((cx - arm) * s, cy * s, (cx + arm) * s, cy * s, t, color, 1.0);
 }
 
@@ -1475,7 +1475,7 @@ fn close_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, 
     let cy = f.y as f32 + f.h as f32 * 0.5;
     let arm = 5.2f32;
     let color = if hovered || pressed { ui::ACCENT_DEEP } else { ui::INK_MUTED };
-    let t = (1.8 * s).max(1.5);
+    let t = (1.6 * s).max(1.5);
     sf.stroke_segment((cx - arm) * s, (cy - arm) * s, (cx + arm) * s, (cy + arm) * s, t, color, 1.0);
     sf.stroke_segment((cx + arm) * s, (cy - arm) * s, (cx - arm) * s, (cy + arm) * s, t, color, 1.0);
 }
@@ -1498,38 +1498,38 @@ fn draw_nav_icon(sf: &mut ui::Surface, index: usize, f: Frame, s: f32, color: (u
         0 => {
             // 常规：三行滑杆
             for (y, knob) in [(4.0_f32, 5.2_f32), (8.0, 10.8), (12.0, 6.4)] {
-                seg(sf, 1.5, y, knob - 2.6, y, 1.5);
-                seg(sf, knob + 2.6, y, 14.5, y, 1.5);
+                seg(sf, 1.5, y, knob - 2.6, y, 1.55);
+                seg(sf, knob + 2.6, y, 14.5, y, 1.55);
                 dot(sf, knob, y, 1.9);
             }
         }
         1 => {
             // 快捷键：小键盘轮廓 + 按键点
             let (x, y) = p(1.2, 2.6);
-            sf.stroke_round_rect(x, y, 13.6 * s, 10.8 * s, 2.4 * s, 1.5 * s, color, alpha);
+            sf.stroke_round_rect(x, y, 13.6 * s, 10.8 * s, 2.4 * s, 1.55 * s, color, alpha);
             for (kx, ky) in [(4.3, 5.8), (7.4, 5.8), (10.5, 5.8), (5.2, 9.6), (10.9, 9.6)] {
                 dot(sf, kx, ky, 1.0);
             }
-            seg(sf, 6.8, 9.6, 9.3, 9.6, 1.3);
+            seg(sf, 6.8, 9.6, 9.3, 9.6, 1.55);
         }
         2 => {
             // 画面：播放三角
             let (x, y) = p(1.6, 2.6);
-            sf.stroke_round_rect(x, y, 12.8 * s, 10.8 * s, 2.3 * s, 1.5 * s, color, alpha);
-            seg(sf, 6.2, 5.3, 6.2, 10.7, 1.7);
-            seg(sf, 6.2, 5.3, 10.9, 8.0, 1.7);
-            seg(sf, 10.9, 8.0, 6.2, 10.7, 1.7);
+            sf.stroke_round_rect(x, y, 12.8 * s, 10.8 * s, 2.3 * s, 1.55 * s, color, alpha);
+            seg(sf, 6.2, 5.3, 6.2, 10.7, 1.55);
+            seg(sf, 6.2, 5.3, 10.9, 8.0, 1.55);
+            seg(sf, 10.9, 8.0, 6.2, 10.7, 1.55);
         }
         _ => {
             // 声音与取景：四角取景框 + 中心点
-            seg(sf, 2.0, 6.2, 2.0, 2.2, 1.6);
-            seg(sf, 2.0, 2.2, 6.2, 2.2, 1.6);
-            seg(sf, 9.8, 2.2, 14.0, 2.2, 1.6);
-            seg(sf, 14.0, 2.2, 14.0, 6.2, 1.6);
-            seg(sf, 14.0, 9.8, 14.0, 13.8, 1.6);
-            seg(sf, 14.0, 13.8, 9.8, 13.8, 1.6);
-            seg(sf, 6.2, 13.8, 2.0, 13.8, 1.6);
-            seg(sf, 2.0, 13.8, 2.0, 9.8, 1.6);
+            seg(sf, 2.0, 6.2, 2.0, 2.2, 1.55);
+            seg(sf, 2.0, 2.2, 6.2, 2.2, 1.55);
+            seg(sf, 9.8, 2.2, 14.0, 2.2, 1.55);
+            seg(sf, 14.0, 2.2, 14.0, 6.2, 1.55);
+            seg(sf, 14.0, 9.8, 14.0, 13.8, 1.55);
+            seg(sf, 14.0, 13.8, 9.8, 13.8, 1.55);
+            seg(sf, 6.2, 13.8, 2.0, 13.8, 1.55);
+            seg(sf, 2.0, 13.8, 2.0, 9.8, 1.55);
             dot(sf, 8.0, 8.0, 1.5);
         }
     }
@@ -1629,6 +1629,7 @@ struct View<'a> {
     dropdown_highlight: usize,
     capture_slot: Option<i32>,
     focus_edit: Option<i32>,
+    #[allow(dead_code)]
     dirty: bool,
     save_anim: f32,
     egg_anim: f32,
