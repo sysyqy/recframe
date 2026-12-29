@@ -32,6 +32,7 @@ pub const CANVAS: (u8, u8, u8) = (250, 249, 245);
 pub const SIDEBAR: (u8, u8, u8) = (243, 240, 232);
 pub const CARD: (u8, u8, u8) = (255, 255, 255);
 pub const CARD_ALT: (u8, u8, u8) = (251, 250, 246);
+pub const CONTROL_BG: (u8, u8, u8) = (246, 244, 238);
 pub const INPUT: (u8, u8, u8) = (255, 255, 255);
 pub const INPUT_DISABLED: (u8, u8, u8) = (241, 238, 230);
 pub const BORDER: (u8, u8, u8) = (230, 225, 213);

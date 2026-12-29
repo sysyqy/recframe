@@ -37,7 +37,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, GetClientRect, GetDlgItem, GetSystemMetrics, GetWindowTextLengthW,
     GetWindowTextW, IsDialogMessageW, LoadCursorW, RegisterClassExW, SendMessageW, SetCursor,
-    SetForegroundWindow, SetTimer, KillTimer, SetWindowPos, SetWindowTextW, ShowWindow, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, EN_CHANGE,
+    SetForegroundWindow, SetTimer, KillTimer, SetWindowPos, SetWindowTextW, ShowWindow, EN_CHANGE,
     EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, HTCAPTION, HTCLIENT, IDC_ARROW, IDC_HAND, MSG,
     SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_MINIMIZE, SW_SHOW, SW_SHOWNORMAL, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND,
@@ -70,14 +70,30 @@ const WM_SETFONT: u32 = 0x0030;
 const EC_LEFTMARGIN: usize = 0x0001;
 const EC_RIGHTMARGIN: usize = 0x0002;
 
-pub(crate) const WIN_W: i32 = 780;
+pub(crate) const WIN_W: i32 = 784;
 pub(crate) const WIN_H: i32 = 560;
-pub(crate) const CONTENT_X: i32 = 190;
-const PAD_R: i32 = 14;
+const SIDEBAR_W: i32 = 176;
+pub(crate) const CONTENT_X: i32 = 200;
+const OUTER_PAD: i32 = 24;
+const PAD: i32 = 16;
+const CARD_GAP: i32 = 16;
 const ROW_H: i32 = 44;
-const PAGE3_AUDIO_CARD_Y: i32 = 386;
-const PAGE3_MIC_ROW_Y: i32 = 430;
-const PAGE2_CURSOR_ROW_H: i32 = 44;
+const CTRL_H: i32 = 28;
+const CTRL_W: i32 = 184;
+const BTN_W: i32 = 80;
+const TOGGLE_W: i32 = 36;
+const TOGGLE_H: i32 = 20;
+const TOP_CARD_Y: i32 = 64;
+const PAGE3_TOP_H: i32 = 176;
+const PAGE3_LEFT_W: i32 = 272;
+const PAGE3_RIGHT_X: i32 = 488;
+const PAGE3_RIGHT_W: i32 = 272;
+const PAGE3_DIVIDER_Y: i32 = 196;
+const PAGE3_SOUND_Y: i32 = 256;
+const PAGE3_AUDIO_CARD_Y: i32 = 316;
+const PAGE3_MIC_ROW_Y: i32 = 360;
+const PAGE3_MIC_DEVICE_Y: i32 = 404;
+const ES_CENTER: u32 = 0x0001;
 
 pub(crate) fn hold_stop_label(ms: u32) -> String {
     recframe_core::settings::hold_stop_label(ms)
@@ -104,7 +120,8 @@ pub(crate) fn border_preview_px(width: BorderWidth, scale: f32) -> f32 {
 }
 
 const TIMER_UI_ANIM: usize = 101;
-const SAVE_ANIM_MS: f32 = 160.0;
+const TIMER_SAVED_TOAST: usize = 102;
+const TOAST_HOLD_MS: u32 = 1200;
 const EGG_ANIM_MS: f32 = 350.0;
 
 const TOGGLE_IDS: [i32; 14] = [
@@ -171,14 +188,6 @@ fn move_toward(v: f32, target: f32, step: f32) -> f32 {
     }
 }
 
-fn settle_save_anim(dirty: bool, reduced_motion: bool, current: f32) -> f32 {
-    if reduced_motion {
-        if dirty { 1.0 } else { 0.0 }
-    } else {
-        current
-    }
-}
-
 fn ease_out_cubic(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     let u = 1.0 - t;
@@ -219,7 +228,6 @@ const ID_AUTO_CLEAN: i32 = 1603;
 const ID_COPY_PATH: i32 = 1605;
 const ID_NOTIFY_SAVED: i32 = 1606;
 const ID_AUTO_UPDATE: i32 = 1607;
-const ID_SAVE: i32 = 1;
 
 const EDIT_IDS: [i32; 5] = [
     ID_DIR_EDIT,
@@ -399,11 +407,9 @@ impl DraftState {
 struct Resources {
     font_brand: HFONT,
     font_title: HFONT,
-    font_group: HFONT,
     font_body: HFONT,
-    font_sub: HFONT,
-    font_btn: HFONT,
-    font_nav_active: HFONT,
+    font_body_semi: HFONT,
+    font_caption: HFONT,
     brush_input: HBRUSH,
     brush_input_disabled: HBRUSH,
     brush_bg: HBRUSH,
@@ -415,14 +421,12 @@ impl Resources {
     fn new(dpi: i32) -> Self {
         unsafe {
             Self {
-                font_brand: ui::make_font_face_cleartype(dpi, 16.0, 600, ui::FONT_READER),
-                font_title: ui::make_font_face_cleartype(dpi, 20.0, 600, ui::FONT_SERIF),
-                font_group: ui::make_font_face_cleartype(dpi, 12.0, 600, ui::FONT_SERIF),
-                font_body: ui::make_font_face_cleartype(dpi, 14.0, 400, ui::FONT_SERIF),
-                font_sub: ui::make_font_face_cleartype(dpi, 12.0, 400, ui::FONT_SERIF),
-                font_btn: ui::make_font_face_cleartype(dpi, 13.0, 500, ui::FONT_SERIF),
-                font_nav_active: ui::make_font_face_cleartype(dpi, 14.0, 600, ui::FONT_SERIF),
-                brush_input: CreateSolidBrush(ui::colorref(ui::INPUT)),
+                font_brand: ui::make_font_face_cleartype(dpi, 15.0, 600, ui::FONT_READER),
+                font_title: ui::make_font_face_cleartype(dpi, 18.0, 600, ui::FONT_SERIF),
+                font_body: ui::make_font_face_cleartype(dpi, 13.0, 400, ui::FONT_SERIF),
+                font_body_semi: ui::make_font_face_cleartype(dpi, 13.0, 600, ui::FONT_SERIF),
+                font_caption: ui::make_font_face_cleartype(dpi, 12.0, 400, ui::FONT_SERIF),
+                brush_input: CreateSolidBrush(ui::colorref(ui::CONTROL_BG)),
                 brush_input_disabled: CreateSolidBrush(ui::colorref(ui::INPUT_DISABLED)),
                 brush_bg: CreateSolidBrush(ui::colorref(ui::CANVAS)),
                 icon_small: ui::create_brand_icon(GetSystemMetrics(SM_CXSMICON).max(16), ui::ACCENT, false),
@@ -438,11 +442,9 @@ impl Drop for Resources {
             for font in [
                 self.font_brand,
                 self.font_title,
-                self.font_group,
                 self.font_body,
-                self.font_sub,
-                self.font_btn,
-                self.font_nav_active,
+                self.font_body_semi,
+                self.font_caption,
             ] {
                 if !font.0.is_null() {
                     let _ = DeleteObject(HGDIOBJ(font.0));
@@ -468,7 +470,6 @@ enum Action {
     Minimize,
     Close,
     Nav(usize),
-    Save,
     Dropdown(i32),
     Toggle(i32),
     Edit(i32),
@@ -502,9 +503,9 @@ struct UiState {
     focus_edit: Option<i32>,
     capture_slot: Option<i32>,
     last_brand_click: Option<std::time::Instant>,
-    dirty: bool,
     suppress_change: bool,
-    save_anim: f32,
+    saved_toast_alpha: f32,
+    saved_toast_fading: bool,
     egg_anim: f32,
     nav_y_anim: f32,
     toggle_anims: [f32; 14],
@@ -549,8 +550,7 @@ pub(crate) fn modal_backdrop(w: i32, h: i32) -> Option<Vec<u32>> {
         dropdown_highlight: 0,
         capture_slot: None,
         focus_edit: None,
-        dirty: st.dirty,
-        save_anim: st.save_anim,
+        saved_toast_alpha: 0.0,
         egg_anim: 0.0,
         nav_y_anim: st.nav_y_anim,
         toggle_anims: st.toggle_anims,
@@ -650,67 +650,80 @@ impl Frame {
 }
 
 fn content_right(w: i32) -> i32 {
-    w - 22
+    w - OUTER_PAD
 }
 
 fn brand_rect() -> Frame {
-    Frame::new(12, 18, 144, 36)
+    Frame::new(12, 16, 152, 32)
 }
 
 fn nav_rect(index: usize) -> Frame {
-    Frame::new(10, 74 + index as i32 * 38, 148, 34)
+    Frame::new(12, TOP_CARD_Y + index as i32 * 40, 152, 36)
 }
 
 fn minimize_rect(w: i32) -> Frame {
-    Frame::new(w - 80, 12, 32, 32)
+    Frame::new(content_right(w) - 72, 16, 32, 32)
 }
 
 fn close_rect(w: i32) -> Frame {
-    Frame::new(w - 44, 12, 32, 32)
+    Frame::new(content_right(w) - 32, 16, 32, 32)
 }
 
-fn save_rect(h: i32) -> Frame {
-    Frame::new(12, h - 70, 144, 34)
+fn toast_rect(h: i32) -> Frame {
+    Frame::new(16, h - 56, 144, 18)
+}
+
+fn version_rect(h: i32) -> Frame {
+    Frame::new(16, h - 32, 144, 18)
 }
 
 fn toggle_zone(right: i32, row_y: i32, row_h: i32) -> Frame {
-    Frame::new(right - 52, row_y + (row_h - 30) / 2, 52, 30)
+    Frame::new(right - 44, row_y + (row_h - 32) / 2, 44, 32)
 }
 
 fn small_button_before_toggle(right: i32, row_y: i32, w: i32) -> Frame {
-    Frame::new(right - 52 - 10 - w, row_y + (ROW_H - 28) / 2, w, 28)
+    Frame::new(right - TOGGLE_W - 12 - w, row_y + (ROW_H - CTRL_H) / 2, w, CTRL_H)
 }
 
 fn page0_browse_rect() -> Frame {
-    let right = content_right(WIN_W) - PAD_R;
-    Frame::new(right - 76, 88, 76, 28)
+    let right = content_right(WIN_W) - PAD;
+    Frame::new(right - BTN_W, TOP_CARD_Y + 8, BTN_W, CTRL_H)
 }
 
 fn page0_dir_field() -> Frame {
     let browse = page0_browse_rect();
-    Frame::new(310, 88, browse.x - 12 - 310, 28)
+    Frame::new(320, TOP_CARD_Y + 8, browse.x - 8 - 320, CTRL_H)
 }
 
-/// 快捷键整组显示在一个捕获按钮里，修饰键不再单独摆在外面。
+/// 快捷键整组显示在一个捕获按钮里，与下方右侧下拉框严格同宽对齐。
 fn page1_key_rect(row_y: i32) -> Frame {
-    let right = content_right(WIN_W) - PAD_R;
-    Frame::new(right - 240, row_y + 8, 240, 28)
+    let right = content_right(WIN_W) - PAD;
+    Frame::new(right - CTRL_W, row_y + 8, CTRL_W, CTRL_H)
+}
+
+fn page1_card2_y(has_hint: bool) -> i32 {
+    if has_hint {
+        192
+    } else {
+        TOP_CARD_Y + 88 + CARD_GAP
+    }
+}
+
+fn page1_countdown_edit(card2_y: i32) -> Frame {
+    let right = content_right(WIN_W) - PAD;
+    Frame::new(right - TOGGLE_W - 12 - 16 - 4 - 48, card2_y + 8, 48, CTRL_H)
+}
+
+fn page1_hold_dropdown(w: i32, card2_y: i32) -> Frame {
+    Frame::new(content_right(w) - PAD - CTRL_W, card2_y + ROW_H + 8, CTRL_W, CTRL_H)
 }
 
 fn page2_target_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 180, 76 + 8, 180, 28)
-}
-
-fn page1_countdown_edit() -> Frame {
-    Frame::new(558, 208, 48, 28)
-}
-
-fn page1_hold_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 130, 252, 130, 28)
+    Frame::new(content_right(w) - PAD - CTRL_W, TOP_CARD_Y + 8, CTRL_W, CTRL_H)
 }
 
 fn page2_row_y(i: i32) -> i32 {
-    180 + i * 44
+    168 + i * ROW_H
 }
 
 fn volume_hint_for(draft: &DraftState, source_w: u32, source_h: u32, source_hz: u32) -> String {
@@ -745,67 +758,67 @@ fn volume_hint_for(draft: &DraftState, source_w: u32, source_h: u32, source_hz: 
 }
 
 fn page2_fps_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(0) + 8, 180, 28)
+    Frame::new(content_right(w) - PAD - CTRL_W, page2_row_y(0) + 8, CTRL_W, CTRL_H)
 }
 
 fn page2_res_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(1) + 8, 180, 28)
+    Frame::new(content_right(w) - PAD - CTRL_W, page2_row_y(1) + 8, CTRL_W, CTRL_H)
 }
 
 fn page2_custom_w() -> Frame {
-    let right = content_right(WIN_W) - PAD_R;
-    Frame::new(right - 64 - 18 - 64, page2_row_y(2) + 8, 64, 28)
+    let right = content_right(WIN_W) - PAD;
+    Frame::new(right - CTRL_W, page2_row_y(2) + 8, 80, CTRL_H)
 }
 
 fn page2_custom_h() -> Frame {
-    let right = content_right(WIN_W) - PAD_R;
-    Frame::new(right - 64, page2_row_y(2) + 8, 64, 28)
+    let right = content_right(WIN_W) - PAD;
+    Frame::new(right - 80, page2_row_y(2) + 8, 80, CTRL_H)
 }
 
 fn page2_codec_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(3) + 8, 180, 28)
+    Frame::new(content_right(w) - PAD - CTRL_W, page2_row_y(3) + 8, CTRL_W, CTRL_H)
 }
 
 fn page2_bitrate_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(4) + 8, 180, 28)
+    Frame::new(content_right(w) - PAD - CTRL_W, page2_row_y(4) + 8, CTRL_W, CTRL_H)
 }
 
 fn page2_bitrate_edit() -> Frame {
-    let right = content_right(WIN_W) - PAD_R;
-    Frame::new(right - 180 - 12 - 40 - 52, page2_row_y(4) + 8, 52, 28)
+    let right = content_right(WIN_W) - PAD;
+    Frame::new(right - CTRL_W - 8 - 36 - 4 - 52, page2_row_y(4) + 8, 52, CTRL_H)
 }
 
 fn page3_border_dropdown() -> Frame {
-    Frame::new(306, 266, 170, 28)
+    Frame::new(CONTENT_X + PAGE3_LEFT_W - PAD - 148, PAGE3_DIVIDER_Y + 8, 148, CTRL_H)
 }
 
-// 声音与取景页右侧四个开关等距排在一张 230 高的卡片内，和左侧预览卡上下对齐。
+// 声音与取景页右侧四个开关严格 44px 等距排在 176px 卡片内，第 3 条分隔线与左侧卡片 y=196 齐平。
 fn page3_toggle_row(index: i32) -> i32 {
-    88 + index * 52
+    TOP_CARD_Y + index * ROW_H
 }
 
 fn page3_toggle_h() -> i32 {
-    52
+    ROW_H
 }
 
 fn page3_sound_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 184, 332, 184, 28)
+    Frame::new(content_right(w) - PAD - CTRL_W, PAGE3_SOUND_Y + 8, CTRL_W, CTRL_H)
 }
 
 fn page3_mic_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 184, 482, 184, 28)
+    Frame::new(content_right(w) - PAD - CTRL_W, PAGE3_MIC_DEVICE_Y + 8, CTRL_W, CTRL_H)
 }
 
 fn edit_inner(field: Frame) -> Frame {
-    // 原生单行 EDIT 的文字贴控件顶部排，不是按整框垂直居中；把控件收矮并略往下挪，让文字基线和标签、按钮对齐。
-    let edit_h = 20.min(field.h);
-    let edit_y = field.y + ((field.h - edit_h) / 2).max(0) + 2;
-    Frame::new(field.x + 6, edit_y, (field.w - 12).max(10), edit_h)
+    // 原生单行 EDIT 文字贴控件顶缘；13px 字体下收高到 18px 并下移，与同行标签/按钮同一基线。
+    let edit_h = 18.min(field.h);
+    let edit_y = field.y + ((field.h - edit_h) / 2).max(0) + 1;
+    Frame::new(field.x + 8, edit_y, (field.w - 16).max(10), edit_h)
 }
 
-fn dropdown_rect(page: usize, id: i32, w: i32) -> Option<Frame> {
+fn dropdown_rect(page: usize, id: i32, w: i32, has_key_hint: bool) -> Option<Frame> {
     match (page, id) {
-        (1, ID_HOLD_STOP) => Some(page1_hold_dropdown(w)),
+        (1, ID_HOLD_STOP) => Some(page1_hold_dropdown(w, page1_card2_y(has_key_hint))),
         (2, ID_TARGET_MOUSE) => Some(page2_target_dropdown(w)),
         (2, ID_FPS) => Some(page2_fps_dropdown(w)),
         (2, ID_RESOLUTION) => Some(page2_res_dropdown(w)),
@@ -876,43 +889,40 @@ fn toggle_draft(draft: &mut DraftState, id: i32) -> bool {
 
 fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
     let w = st.logical_w;
-    let h = st.logical_h;
-    let right = content_right(w) - PAD_R;
-    let mut z = Vec::with_capacity(48);
+    let right = content_right(w) - PAD;
+    let has_hint = !st.draft.key_hint.is_empty();
+    let mut z = Vec::with_capacity(40);
     z.push((minimize_rect(w), Action::Minimize));
     z.push((close_rect(w), Action::Close));
     z.push((brand_rect(), Action::Brand));
     for i in 0..4 {
         z.push((nav_rect(i), Action::Nav(i)));
     }
-    if st.dirty {
-        z.push((save_rect(h), Action::Save));
-    }
 
     match st.page {
         0 => {
             z.push((page0_dir_field(), Action::Edit(ID_DIR_EDIT)));
             z.push((page0_browse_rect(), Action::Browse));
-            let card2 = 152;
+            let card2 = TOP_CARD_Y + ROW_H + CARD_GAP;
             z.push((toggle_zone(right, card2, ROW_H), Action::Toggle(ID_AUTOSTART)));
-            z.push((small_button_before_toggle(right, card2 + ROW_H, 84), Action::CheckUpdate));
+            z.push((small_button_before_toggle(right, card2 + ROW_H, BTN_W), Action::CheckUpdate));
             z.push((toggle_zone(right, card2 + ROW_H, ROW_H), Action::Toggle(ID_AUTO_UPDATE)));
-            let card3 = 264;
+            let card3 = card2 + 88 + CARD_GAP;
             z.push((toggle_zone(right, card3, ROW_H), Action::Toggle(ID_TRIM)));
-            z.push((small_button_before_toggle(right, card3 + ROW_H, 84), Action::CleanCache));
+            z.push((small_button_before_toggle(right, card3 + ROW_H, BTN_W), Action::CleanCache));
             z.push((toggle_zone(right, card3 + ROW_H, ROW_H), Action::Toggle(ID_AUTO_CLEAN)));
             z.push((toggle_zone(right, card3 + 2 * ROW_H, ROW_H), Action::Toggle(ID_COPY_PATH)));
             z.push((toggle_zone(right, card3 + 3 * ROW_H, ROW_H), Action::Toggle(ID_NOTIFY_SAVED)));
         }
         1 => {
-            // 修饰键由按键录制时一并捕获；胶囊仅作只读展示，不再作为可点击开关。
-            z.push((page1_key_rect(76), Action::KeyCapture(ID_CAPTURE_START)));
-            z.push((page1_key_rect(120), Action::KeyCapture(ID_CAPTURE_PAUSE)));
+            z.push((page1_key_rect(TOP_CARD_Y), Action::KeyCapture(ID_CAPTURE_START)));
+            z.push((page1_key_rect(TOP_CARD_Y + ROW_H), Action::KeyCapture(ID_CAPTURE_PAUSE)));
+            let card2 = page1_card2_y(has_hint);
             if st.draft.countdown_on {
-                z.push((page1_countdown_edit(), Action::Edit(ID_COUNTDOWN_EDIT)));
+                z.push((page1_countdown_edit(card2), Action::Edit(ID_COUNTDOWN_EDIT)));
             }
-            z.push((toggle_zone(right, 200, ROW_H), Action::Toggle(ID_COUNTDOWN)));
-            z.push((page1_hold_dropdown(w), Action::Dropdown(ID_HOLD_STOP)));
+            z.push((toggle_zone(right, card2, ROW_H), Action::Toggle(ID_COUNTDOWN)));
+            z.push((page1_hold_dropdown(w, card2), Action::Dropdown(ID_HOLD_STOP)));
         }
         2 => {
             z.push((page2_target_dropdown(w), Action::Dropdown(ID_TARGET_MOUSE)));
@@ -927,10 +937,10 @@ fn hit_zones(st: &UiState) -> Vec<(Frame, Action)> {
             if st.draft.bitrate_custom() {
                 z.push((page2_bitrate_edit(), Action::Edit(ID_CUSTOM_BITRATE)));
             }
-            z.push((toggle_zone(right, page2_row_y(5), PAGE2_CURSOR_ROW_H), Action::Toggle(ID_RECORD_CURSOR)));
+            z.push((toggle_zone(right, page2_row_y(5), ROW_H), Action::Toggle(ID_RECORD_CURSOR)));
         }
         _ => {
-            let r_right = 502 + 256 - PAD_R;
+            let r_right = PAGE3_RIGHT_X + PAGE3_RIGHT_W - PAD;
             for (row, id) in [
                 (page3_toggle_row(0), ID_SHOW_BORDER),
                 (page3_toggle_row(1), ID_RECORD_BORDER),
@@ -1026,9 +1036,12 @@ pub fn open(owner: HWND, current: &Settings) {
         let res = Resources::new(dpi);
         ui::set_window_icons(hwnd, res.icon_small, res.icon_big);
 
-        // 仅保留输入控件为原生 EDIT（去边框，外壳完全由画布绘制）。
-        let edit_style = WS_CHILD | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
+        // 仅保留输入控件为原生 EDIT（去边框，外壳完全由画布绘制；数字输入框居中对齐）。
         for id in EDIT_IDS {
+            let centered = id != ID_DIR_EDIT;
+            let edit_style = WS_CHILD
+                | WS_TABSTOP
+                | WINDOW_STYLE(ES_AUTOHSCROLL as u32 | if centered { ES_CENTER } else { 0 });
             if let Ok(edit) = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 windows::core::w!("EDIT"),
@@ -1044,12 +1057,9 @@ pub fn open(owner: HWND, current: &Settings) {
                 None,
             ) {
                 SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(EC_LEFTMARGIN | EC_RIGHTMARGIN)), Some(LPARAM(0)));
-                SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(1)), Some(LPARAM(0)));
-                SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(1 << 16)), Some(LPARAM(0)));
                 SendMessageW(edit, WM_SETFONT, Some(WPARAM(res.font_body.0 as usize)), Some(LPARAM(0)));
             }
         }
-        let _ = SendMessageW(hwnd, DM_SETDEFID, Some(WPARAM(ID_SAVE as usize)), Some(LPARAM(0)));
         let mics = audio::microphones();
         let mut mic_ids = vec![String::new()];
         let mut mic_names = vec!["系统默认麦克风".to_string()];
@@ -1091,9 +1101,9 @@ pub fn open(owner: HWND, current: &Settings) {
                 focus_edit: None,
                 capture_slot: None,
                 last_brand_click: None,
-                dirty: false,
                 suppress_change: true,
-                save_anim: 0.0,
+                saved_toast_alpha: 0.0,
+                saved_toast_fading: false,
                 egg_anim: 0.0,
                 nav_y_anim: nav_rect(0).y as f32,
                 toggle_anims,
@@ -1108,7 +1118,6 @@ pub fn open(owner: HWND, current: &Settings) {
         if let Ok(mut guard) = UI.lock() {
             if let Some(st) = guard.as_mut() {
                 st.suppress_change = false;
-                st.dirty = false;
             }
         }
         sync_edit_controls(hwnd);
@@ -1309,7 +1318,6 @@ fn selected_dropdown_index(st: &UiState, id: i32) -> usize {
 }
 
 fn edit_specs(st: &UiState) -> Vec<(i32, Frame, bool)> {
-    let w = st.logical_w;
     let mut out = Vec::new();
     if st.open_dropdown.is_some() {
         return out;
@@ -1317,7 +1325,8 @@ fn edit_specs(st: &UiState) -> Vec<(i32, Frame, bool)> {
     match st.page {
         0 => out.push((ID_DIR_EDIT, edit_inner(page0_dir_field()), true)),
         1 => {
-            out.push((ID_COUNTDOWN_EDIT, edit_inner(page1_countdown_edit()), st.draft.countdown_on));
+            let card2 = page1_card2_y(!st.draft.key_hint.is_empty());
+            out.push((ID_COUNTDOWN_EDIT, edit_inner(page1_countdown_edit(card2)), st.draft.countdown_on));
         }
         2 => {
             let custom_res = st.draft.resolution_custom();
@@ -1329,7 +1338,6 @@ fn edit_specs(st: &UiState) -> Vec<(i32, Frame, bool)> {
         }
         _ => {}
     }
-    let _ = w;
     out
 }
 
@@ -1394,8 +1402,14 @@ fn divider_shape(sf: &mut Surface, x: i32, y: i32, w: i32, s: f32) {
 }
 
 fn field_shape(sf: &mut Surface, f: Frame, focused: bool, enabled: bool, s: f32) {
-    let bg = if enabled { ui::INPUT } else { ui::INPUT_DISABLED };
-    let border = if focused && enabled { ui::ACCENT } else if enabled { ui::BORDER_STRONG } else { ui::BORDER };
+    let bg = if enabled { ui::CONTROL_BG } else { ui::INPUT_DISABLED };
+    let border = if focused && enabled {
+        ui::ACCENT
+    } else if enabled {
+        ui::BORDER
+    } else {
+        ui::DIVIDER
+    };
     let thickness = if focused && enabled { 1.5 } else { 1.0 };
     fill_round(sf, f, 8, bg, 1.0, s);
     stroke_round(sf, f, 8, thickness, border, 1.0, s);
@@ -1415,23 +1429,19 @@ fn secondary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bo
     } else if pressed {
         ui::SELECTED_BG
     } else if hovered {
-        ui::CARD_ALT
+        ui::HOVER
     } else {
-        ui::INPUT
+        ui::CONTROL_BG
+    };
+    let border = if pressed {
+        ui::ACCENT
+    } else if hovered {
+        ui::BORDER_STRONG
+    } else {
+        ui::BORDER
     };
     fill_round(sf, f, 8, bg, 1.0, s);
-    stroke_round(sf, f, 8, 1.0, ui::BORDER_STRONG, 1.0, s);
-}
-
-fn primary_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, alpha: f32, s: f32) {
-    let bg = if pressed {
-        ui::PRIMARY_PRESSED
-    } else if hovered {
-        ui::PRIMARY_HOVER
-    } else {
-        ui::PRIMARY_BG
-    };
-    fill_round(sf, f, 8, bg, alpha.clamp(0.0, 1.0), s);
+    stroke_round(sf, f, 8, 1.0, border, 1.0, s);
 }
 
 fn toggle_shape(
@@ -1445,8 +1455,8 @@ fn toggle_shape(
     anim: f32,
     s: f32,
 ) {
-    let track_w = 38;
-    let track_h = 22;
+    let track_w = TOGGLE_W;
+    let track_h = TOGGLE_H;
     let tx = right - track_w;
     let ty = row_y + (row_h - track_h) / 2;
     let t = if enabled { anim.clamp(0.0, 1.0) } else if checked { 1.0 } else { 0.0 };
@@ -1458,14 +1468,14 @@ fn toggle_shape(
     } else {
         ui::INPUT_DISABLED
     };
-    fill_round(sf, Frame::new(tx, ty, track_w, track_h), 11, color, 1.0, s);
+    fill_round(sf, Frame::new(tx, ty, track_w, track_h), track_h / 2, color, 1.0, s);
     let knob_r = 8.0;
-    let kx_off = tx as f32 + 3.0 + knob_r;
-    let kx_on = tx as f32 + track_w as f32 - 3.0 - knob_r;
+    let kx_off = tx as f32 + 2.0 + knob_r;
+    let kx_on = tx as f32 + track_w as f32 - 2.0 - knob_r;
     let kx = kx_off + (kx_on - kx_off) * t;
     let ky = ty as f32 + track_h as f32 * 0.5;
-    sf.fill_circle((kx - 0.4) * s, (ky + 0.7) * s, (knob_r + 0.4) * s, ui::INK_SUB, 0.16);
-    sf.fill_circle(kx * s, ky * s, knob_r * s, if enabled { ui::INPUT } else { ui::INPUT_DISABLED }, 1.0);
+    sf.fill_circle((kx - 0.3) * s, (ky + 0.6) * s, (knob_r + 0.2) * s, ui::INK_SUB, 0.14);
+    sf.fill_circle(kx * s, ky * s, knob_r * s, if enabled { ui::INPUT } else { ui::CARD_ALT }, 1.0);
 }
 
 fn minimize_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, s: f32) {
@@ -1494,8 +1504,8 @@ fn close_button_shape(sf: &mut Surface, f: Frame, hovered: bool, pressed: bool, 
 }
 
 fn draw_nav_icon(sf: &mut ui::Surface, index: usize, f: Frame, s: f32, color: (u8, u8, u8), alpha: f32) {
-    // 16x16 逻辑网格，全部用矢量几何绘制，125%/150% 缩放下不会像位图那样发糊。
-    let ox = f.x as f32 + 11.0;
+    // 16x16 逻辑网格，中心严格落在 x = 32（f.x + 20），与侧栏顶部品牌图标同一中轴。
+    let ox = f.x as f32 + 12.0;
     let oy = f.y as f32 + (f.h as f32 - 16.0) * 0.5;
     let p = |x: f32, y: f32| -> (f32, f32) { ((ox + x) * s, (oy + y) * s) };
     let seg = |sf: &mut ui::Surface, x0: f32, y0: f32, x1: f32, y1: f32, th: f32| {
@@ -1642,9 +1652,7 @@ struct View<'a> {
     dropdown_highlight: usize,
     capture_slot: Option<i32>,
     focus_edit: Option<i32>,
-    #[allow(dead_code)]
-    dirty: bool,
-    save_anim: f32,
+    saved_toast_alpha: f32,
     egg_anim: f32,
     nav_y_anim: f32,
     toggle_anims: [f32; 14],
@@ -1661,31 +1669,33 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
     let s = scale.max(1.0);
     let lw = (canvas.surface.width as f32 / s).round() as i32;
     let lh = (canvas.surface.height as f32 / s).round() as i32;
-    let right = content_right(lw) - PAD_R;
+    let right = content_right(lw) - PAD;
     let cw = content_right(lw) - CONTENT_X;
     let page = view.page;
+    let has_key_hint = !draft.key_hint.is_empty();
+    let p1_card2 = page1_card2_y(has_key_hint);
     {
         let sf = &mut canvas.surface;
         sf.fill(ui::CANVAS);
-        sf.fill_rect(0.0, 0.0, px(168, s), px(lh, s), ui::SIDEBAR, 1.0);
-        sf.fill_rect(px(167, s), 0.0, (1.0 * s).max(1.0), px(lh, s), ui::DIVIDER, 1.0);
+        sf.fill_rect(0.0, 0.0, px(SIDEBAR_W, s), px(lh, s), ui::SIDEBAR, 1.0);
+        sf.fill_rect(px(SIDEBAR_W - 1, s), 0.0, (1.0 * s).max(1.0), px(lh, s), ui::DIVIDER, 1.0);
 
-        // 侧栏品牌图标（品牌朱红）：图标与 RECFrame 文字垂直居中对齐。
-        let icon_x = (18.0 * s).round() as i32;
-        let icon_y = (22.0 * s).round() as i32;
-        draw_brand_pixels(sf, icon_x, icon_y, (28.0 * s).round().max(16.0) as i32);
+        // 侧栏品牌图标 24×24：中心严格位于 (32, 32)，与导航图标中轴、顶栏主标题/按钮中线对齐。
+        let icon_x = (20.0 * s).round() as i32;
+        let icon_y = (20.0 * s).round() as i32;
+        draw_brand_pixels(sf, icon_x, icon_y, (24.0 * s).round().max(16.0) as i32);
         if view.egg_anim > 0.002 {
-            fill_round(sf, brand_rect(), 10, ui::ACCENT, 0.12 * view.egg_anim, s);
+            fill_round(sf, brand_rect(), 8, ui::ACCENT, 0.10 * view.egg_anim, s);
             sf.fill_circle(
-                px(icon_x + 24, s),
-                px(icon_y + 4, s),
+                px(44, s),
+                px(20, s),
                 2.5 * s,
                 ui::ACCENT,
                 view.egg_anim,
             );
         }
 
-        // 共享元素侧栏选中指示器：随 nav_y_anim 平滑滑动，支持连点中途反向。
+        // 共享元素侧栏选中底块：无突兀红竖条，仅干净柔和底色随 nav_y_anim 平滑滑动。
         let active_nav = nav_rect(page);
         let ind_y = view.nav_y_anim;
         sf.fill_round_rect(
@@ -1697,15 +1707,6 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             ui::SELECTED_BG,
             1.0,
         );
-        sf.fill_round_rect(
-            px(active_nav.x + 3, s),
-            (ind_y + 8.0) * s,
-            px(3, s),
-            px(active_nav.h - 16, s),
-            1.0 * s,
-            ui::ACCENT,
-            1.0,
-        );
 
         for i in 0..4 {
             let f = nav_rect(i);
@@ -1714,36 +1715,14 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             let pressed = view.pressed == Some(Action::Nav(i));
             if !active {
                 if pressed {
-                    fill_round(sf, f, 8, ui::SELECTED_BG, 0.72, s);
+                    fill_round(sf, f, 8, ui::SELECTED_BG, 0.65, s);
                 } else if hovered {
                     fill_round(sf, f, 8, ui::HOVER, 1.0, s);
                 }
             }
-            draw_nav_icon(sf, i, f, s, if active { ui::ACCENT } else { ui::ACCENT_DEEP }, if active { 1.0 } else { 0.78 });
-        }
-
-        // 底部保存按钮：按 save_anim 丝滑交叉过渡「已保存」↔「保存更改」。
-        let save_a = ease_out_cubic(view.save_anim);
-        let base = save_rect(lh);
-        if save_a < 0.99 {
-            fill_round(sf, base, 8, ui::HOVER, 0.9 * (1.0 - save_a), s);
-            stroke_round(sf, base, 8, 1.0, ui::BORDER, 1.0 - save_a, s);
-        }
-        if save_a > 0.01 {
-            let sv = Frame::new(
-                base.x,
-                base.y + ((1.0 - save_a) * 4.0).round() as i32,
-                base.w,
-                base.h,
-            );
-            primary_button_shape(
-                sf,
-                sv,
-                view.hover == Some(Action::Save),
-                view.pressed == Some(Action::Save),
-                save_a,
-                s,
-            );
+            // 仅当前选中项使用品牌红，未选中图标统一退回中性灰降低视觉噪声。
+            let icon_color = if active { ui::ACCENT } else { ui::INK_MUTED };
+            draw_nav_icon(sf, i, f, s, icon_color, 1.0);
         }
 
         minimize_button_shape(
@@ -1763,7 +1742,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
 
         match page {
             0 => {
-                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 52), s);
+                card_shape(sf, Frame::new(CONTENT_X, TOP_CARD_Y, cw, ROW_H), s);
                 field_shape(sf, page0_dir_field(), view.focus_edit == Some(ID_DIR_EDIT), true, s);
                 secondary_button_shape(
                     sf,
@@ -1775,62 +1754,66 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 );
 
                 let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
-                card_shape(sf, Frame::new(CONTENT_X, 152, cw, 88), s);
-                divider_shape(sf, CONTENT_X + PAD_R, 196, cw - PAD_R * 2, s);
-                toggle_shape(sf, right, 152, ROW_H, draft.autostart, view.hover == Some(Action::Toggle(ID_AUTOSTART)), true, ta(ID_AUTOSTART), s);
+                let card2 = TOP_CARD_Y + ROW_H + CARD_GAP;
+                card_shape(sf, Frame::new(CONTENT_X, card2, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD, card2 + ROW_H, cw - PAD * 2, s);
+                toggle_shape(sf, right, card2, ROW_H, draft.autostart, view.hover == Some(Action::Toggle(ID_AUTOSTART)), true, ta(ID_AUTOSTART), s);
                 secondary_button_shape(
                     sf,
-                    small_button_before_toggle(right, 196, 84),
+                    small_button_before_toggle(right, card2 + ROW_H, BTN_W),
                     view.hover == Some(Action::CheckUpdate),
                     view.pressed == Some(Action::CheckUpdate),
                     true,
                     s,
                 );
-                toggle_shape(sf, right, 196, ROW_H, draft.auto_update, view.hover == Some(Action::Toggle(ID_AUTO_UPDATE)), true, ta(ID_AUTO_UPDATE), s);
+                toggle_shape(sf, right, card2 + ROW_H, ROW_H, draft.auto_update, view.hover == Some(Action::Toggle(ID_AUTO_UPDATE)), true, ta(ID_AUTO_UPDATE), s);
 
-                card_shape(sf, Frame::new(CONTENT_X, 264, cw, 176), s);
-                for y in [308, 352, 396] {
-                    divider_shape(sf, CONTENT_X + PAD_R, y, cw - PAD_R * 2, s);
+                let card3 = card2 + 88 + CARD_GAP;
+                card_shape(sf, Frame::new(CONTENT_X, card3, cw, 176), s);
+                for i in 1..4 {
+                    divider_shape(sf, CONTENT_X + PAD, card3 + i * ROW_H, cw - PAD * 2, s);
                 }
-                toggle_shape(sf, right, 264, ROW_H, draft.trim_memory, view.hover == Some(Action::Toggle(ID_TRIM)), true, ta(ID_TRIM), s);
+                toggle_shape(sf, right, card3, ROW_H, draft.trim_memory, view.hover == Some(Action::Toggle(ID_TRIM)), true, ta(ID_TRIM), s);
                 secondary_button_shape(
                     sf,
-                    small_button_before_toggle(right, 308, 84),
+                    small_button_before_toggle(right, card3 + ROW_H, BTN_W),
                     view.hover == Some(Action::CleanCache),
                     view.pressed == Some(Action::CleanCache),
                     true,
                     s,
                 );
-                toggle_shape(sf, right, 308, ROW_H, draft.auto_clean_cache, view.hover == Some(Action::Toggle(ID_AUTO_CLEAN)), true, ta(ID_AUTO_CLEAN), s);
-                toggle_shape(sf, right, 352, ROW_H, draft.copy_path, view.hover == Some(Action::Toggle(ID_COPY_PATH)), true, ta(ID_COPY_PATH), s);
-                toggle_shape(sf, right, 396, ROW_H, draft.notify_saved, view.hover == Some(Action::Toggle(ID_NOTIFY_SAVED)), true, ta(ID_NOTIFY_SAVED), s);
+                toggle_shape(sf, right, card3 + ROW_H, ROW_H, draft.auto_clean_cache, view.hover == Some(Action::Toggle(ID_AUTO_CLEAN)), true, ta(ID_AUTO_CLEAN), s);
+                toggle_shape(sf, right, card3 + 2 * ROW_H, ROW_H, draft.copy_path, view.hover == Some(Action::Toggle(ID_COPY_PATH)), true, ta(ID_COPY_PATH), s);
+                toggle_shape(sf, right, card3 + 3 * ROW_H, ROW_H, draft.notify_saved, view.hover == Some(Action::Toggle(ID_NOTIFY_SAVED)), true, ta(ID_NOTIFY_SAVED), s);
             }
             1 => {
                 let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
-                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 88), s);
-                divider_shape(sf, CONTENT_X + PAD_R, 120, cw - PAD_R * 2, s);
-                for row_y in [76, 120] {
-                    let cap = if row_y == 76 { ID_CAPTURE_START } else { ID_CAPTURE_PAUSE };
-                    let active = view.capture_slot == Some(cap) || view.hover == Some(Action::KeyCapture(cap));
-                    secondary_button_shape(sf, page1_key_rect(row_y), active, false, true, s);
+                card_shape(sf, Frame::new(CONTENT_X, TOP_CARD_Y, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD, TOP_CARD_Y + ROW_H, cw - PAD * 2, s);
+                for row_y in [TOP_CARD_Y, TOP_CARD_Y + ROW_H] {
+                    let cap = if row_y == TOP_CARD_Y { ID_CAPTURE_START } else { ID_CAPTURE_PAUSE };
+                    let active = view.capture_slot == Some(cap);
+                    let hovered = view.hover == Some(Action::KeyCapture(cap));
+                    secondary_button_shape(sf, page1_key_rect(row_y), hovered, active, true, s);
                 }
-                card_shape(sf, Frame::new(CONTENT_X, 200, cw, 88), s);
-                divider_shape(sf, CONTENT_X + PAD_R, 244, cw - PAD_R * 2, s);
-                toggle_shape(sf, right, 200, ROW_H, draft.countdown_on, view.hover == Some(Action::Toggle(ID_COUNTDOWN)), true, ta(ID_COUNTDOWN), s);
-                field_shape(sf, page1_countdown_edit(), view.focus_edit == Some(ID_COUNTDOWN_EDIT), draft.countdown_on, s);
-                field_shape(sf, page1_hold_dropdown(lw), view.open_dropdown == Some(ID_HOLD_STOP), true, s);
-                dd_arrow_shape(sf, page1_hold_dropdown(lw), true, s);
+                card_shape(sf, Frame::new(CONTENT_X, p1_card2, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD, p1_card2 + ROW_H, cw - PAD * 2, s);
+                toggle_shape(sf, right, p1_card2, ROW_H, draft.countdown_on, view.hover == Some(Action::Toggle(ID_COUNTDOWN)), true, ta(ID_COUNTDOWN), s);
+                field_shape(sf, page1_countdown_edit(p1_card2), view.focus_edit == Some(ID_COUNTDOWN_EDIT), draft.countdown_on, s);
+                let hold_dd = page1_hold_dropdown(lw, p1_card2);
+                field_shape(sf, hold_dd, view.open_dropdown == Some(ID_HOLD_STOP), true, s);
+                dd_arrow_shape(sf, hold_dd, true, s);
             }
             2 => {
                 let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
-                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 88), s);
-                divider_shape(sf, CONTENT_X + PAD_R, 120, cw - PAD_R * 2, s);
+                card_shape(sf, Frame::new(CONTENT_X, TOP_CARD_Y, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD, TOP_CARD_Y + ROW_H, cw - PAD * 2, s);
                 field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
                 dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
 
-                card_shape(sf, Frame::new(CONTENT_X, 180, cw, 264), s);
+                card_shape(sf, Frame::new(CONTENT_X, 168, cw, 264), s);
                 for i in 1..=5 {
-                    divider_shape(sf, CONTENT_X + PAD_R, page2_row_y(i), cw - PAD_R * 2, s);
+                    divider_shape(sf, CONTENT_X + PAD, page2_row_y(i), cw - PAD * 2, s);
                 }
                 field_shape(sf, page2_fps_dropdown(lw), view.open_dropdown == Some(ID_FPS), true, s);
                 dd_arrow_shape(sf, page2_fps_dropdown(lw), true, s);
@@ -1846,22 +1829,21 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 if draft.bitrate_custom() {
                     field_shape(sf, page2_bitrate_edit(), view.focus_edit == Some(ID_CUSTOM_BITRATE), true, s);
                 }
-                toggle_shape(sf, right, page2_row_y(5), PAGE2_CURSOR_ROW_H, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, ta(ID_RECORD_CURSOR), s);
+                toggle_shape(sf, right, page2_row_y(5), ROW_H, draft.record_cursor, view.hover == Some(Action::Toggle(ID_RECORD_CURSOR)), true, ta(ID_RECORD_CURSOR), s);
             }
             _ => {
                 let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
-                card_shape(sf, Frame::new(CONTENT_X, 76, 300, 230), s);
-                preview_scene_shape(sf, Frame::new(204, 92, 272, 153), draft, s);
-                divider_shape(sf, 204, 255, 272, s);
+                // 顶排左右双卡严格 50/50 对称（272 + 16 + 272 = 560），内部分隔线同落 y = 196。
+                card_shape(sf, Frame::new(CONTENT_X, TOP_CARD_Y, PAGE3_LEFT_W, PAGE3_TOP_H), s);
+                preview_scene_shape(sf, Frame::new(CONTENT_X + 32, 72, 208, 117), draft, s);
+                divider_shape(sf, CONTENT_X + PAD, PAGE3_DIVIDER_Y, PAGE3_LEFT_W - PAD * 2, s);
                 field_shape(sf, page3_border_dropdown(), view.open_dropdown == Some(ID_BORDER_WIDTH), true, s);
                 dd_arrow_shape(sf, page3_border_dropdown(), true, s);
 
-                let rx = 502;
-                let r_right = rx + 256 - PAD_R;
-                card_shape(sf, Frame::new(rx, 76, 256, 230), s);
+                let r_right = PAGE3_RIGHT_X + PAGE3_RIGHT_W - PAD;
+                card_shape(sf, Frame::new(PAGE3_RIGHT_X, TOP_CARD_Y, PAGE3_RIGHT_W, PAGE3_TOP_H), s);
                 for i in 1..=3 {
-                    let y = page3_toggle_row(i);
-                    divider_shape(sf, rx + PAD_R, y, 256 - PAD_R * 2, s);
+                    divider_shape(sf, PAGE3_RIGHT_X + PAD, page3_toggle_row(i), PAGE3_RIGHT_W - PAD * 2, s);
                 }
                 let t = |id: i32| view.hover == Some(Action::Toggle(id));
                 for (row, id) in [
@@ -1875,13 +1857,13 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                     toggle_shape(sf, r_right, row, page3_toggle_h(), checked, t(id), enabled, ta(id), s);
                 }
 
-                card_shape(sf, Frame::new(CONTENT_X, 318, cw, 56), s);
+                card_shape(sf, Frame::new(CONTENT_X, PAGE3_SOUND_Y, cw, ROW_H), s);
                 field_shape(sf, page3_sound_dropdown(lw), view.open_dropdown == Some(ID_SOUND_STYLE), true, s);
                 dd_arrow_shape(sf, page3_sound_dropdown(lw), true, s);
 
-                card_shape(sf, Frame::new(CONTENT_X, PAGE3_AUDIO_CARD_Y, cw, 148), s);
-                divider_shape(sf, CONTENT_X + PAD_R, PAGE3_MIC_ROW_Y, cw - PAD_R * 2, s);
-                divider_shape(sf, CONTENT_X + PAD_R, 474, cw - PAD_R * 2, s);
+                card_shape(sf, Frame::new(CONTENT_X, PAGE3_AUDIO_CARD_Y, cw, 132), s);
+                divider_shape(sf, CONTENT_X + PAD, PAGE3_MIC_ROW_Y, cw - PAD * 2, s);
+                divider_shape(sf, CONTENT_X + PAD, PAGE3_MIC_DEVICE_Y, cw - PAD * 2, s);
                 toggle_shape(sf, right, PAGE3_AUDIO_CARD_Y, ROW_H, draft.record_system_audio, view.hover == Some(Action::Toggle(ID_SOUND_SYSTEM)), true, ta(ID_SOUND_SYSTEM), s);
                 toggle_shape(sf, right, PAGE3_MIC_ROW_Y, ROW_H, draft.record_microphone, view.hover == Some(Action::Toggle(ID_MIC)), true, ta(ID_MIC), s);
                 field_shape(sf, page3_mic_dropdown(lw), view.open_dropdown == Some(ID_MIC_DEVICE), draft.record_microphone, s);
@@ -1899,17 +1881,17 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
     }
     canvas.flush_pixels();
 
-    let close = minimize_rect(lw);
+    let min_btn = minimize_rect(lw);
     let title = match page {
         0 => "常规",
         1 => "快捷键与计时",
         2 => "画面",
         _ => "声音与取景",
     };
-    draw_label(canvas, res.font_title, title, Frame::new(CONTENT_X, 12, close.x - CONTENT_X - 12, 28), ui::INK, s);
+    draw_label(canvas, res.font_title, title, Frame::new(CONTENT_X, 16, min_btn.x - CONTENT_X - 12, 32), ui::INK, s);
 
-    // 侧栏文字：只保留 RECFrame，不再重复写“录屏软件”。
-    draw_label(canvas, res.font_brand, "RECFrame", Frame::new(54, 22, 106, 30), ui::INK, s);
+    // 侧栏文字与顶栏统一 y=32 中线、x=52 左轴。
+    draw_label(canvas, res.font_brand, "RECFrame", Frame::new(52, 16, 112, 32), ui::INK, s);
     let nav_names = ["常规", "快捷键与计时", "画面", "声音与取景"];
     for i in 0..4 {
         let f = nav_rect(i);
@@ -1917,63 +1899,63 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         let color = if active { ui::INK } else { ui::INK_MUTED };
         draw_label(
             canvas,
-            if active { res.font_nav_active } else { res.font_btn },
+            if active { res.font_body_semi } else { res.font_body },
             nav_names[i],
-            Frame::new(f.x + 33, f.y, f.w - 36, f.h),
+            Frame::new(52, f.y, f.right() - 60, f.h),
             color,
             s,
         );
     }
-    let save_a = ease_out_cubic(view.save_anim);
-    if save_a >= 0.5 {
-        let base = save_rect(lh);
-        let sv = Frame::new(base.x, base.y + ((1.0 - save_a) * 4.0).round() as i32, base.w, base.h);
-        draw_centered(canvas, res.font_btn, "保存更改", sv, ui::PRIMARY_TEXT, s);
-    } else {
-        draw_centered(canvas, res.font_sub, "已保存", save_rect(lh), ui::INK_SUB, s);
+
+    // 左下角仅留版本号；刚修改生效时在上方短暂淡显「已生效」，1.2s 后自动淡出消失。
+    if view.saved_toast_alpha > 0.01 {
+        let tc = lerp_rgb(ui::SIDEBAR, ui::INK_MUTED, view.saved_toast_alpha.clamp(0.0, 1.0));
+        draw_centered(canvas, res.font_caption, "已生效", toast_rect(lh), tc, s);
     }
     draw_centered(
         canvas,
-        res.font_sub,
+        res.font_caption,
         &format!("v{}", env!("CARGO_PKG_VERSION")),
-        Frame::new(4, lh - 27, 160, 15),
+        version_rect(lh),
         ui::INK_SUB,
         s,
     );
 
     match page {
         0 => {
-            draw_label(canvas, res.font_body, "保存目录", Frame::new(CONTENT_X + PAD_R, 88, 96, 28), ui::INK, s);
+            let card2 = TOP_CARD_Y + ROW_H + CARD_GAP;
+            let card3 = card2 + 88 + CARD_GAP;
+            draw_label(canvas, res.font_body, "保存目录", Frame::new(CONTENT_X + PAD, TOP_CARD_Y, 96, ROW_H), ui::INK, s);
             if let Some(p) = view.preview {
-                draw_label(canvas, res.font_body, &p.dir, Frame::new(318, 92, 274, 20), ui::INK, s);
+                let df = page0_dir_field();
+                draw_label(canvas, res.font_body, &p.dir, Frame::new(df.x + 8, df.y, df.w - 16, df.h), ui::INK, s);
             }
-            draw_centered(canvas, res.font_btn, "浏览…", page0_browse_rect(), ui::INK, s);
+            draw_centered(canvas, res.font_body, "浏览…", page0_browse_rect(), ui::INK, s);
 
-            draw_label(canvas, res.font_body, "开机自动启动", Frame::new(CONTENT_X + PAD_R, 152, 330, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "自动安装普通更新", Frame::new(CONTENT_X + PAD_R, 196, 300, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "开机自动启动", Frame::new(CONTENT_X + PAD, card2, 330, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "自动安装普通更新", Frame::new(CONTENT_X + PAD, card2 + ROW_H, 300, ROW_H), ui::INK, s);
             let checking = crate::tray::update_check_in_progress();
             draw_centered(
                 canvas,
-                res.font_btn,
+                res.font_body,
                 if checking { "检查中…" } else { "检查更新" },
-                small_button_before_toggle(right, 196, 84),
+                small_button_before_toggle(right, card2 + ROW_H, BTN_W),
                 if checking { ui::INK_SUB } else { ui::INK },
                 s,
             );
 
-            draw_label(canvas, res.font_body, "录制后自动释放闲置内存", Frame::new(CONTENT_X + PAD_R, 264, 350, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "录制后自动清理临时缓存", Frame::new(CONTENT_X + PAD_R, 308, 320, ROW_H), ui::INK, s);
-            draw_centered(canvas, res.font_btn, "清理缓存", small_button_before_toggle(right, 308, 84), ui::INK, s);
-            draw_label(canvas, res.font_body, "录完把视频复制到剪贴板", Frame::new(CONTENT_X + PAD_R, 352, 350, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "保存后弹出 Windows 通知", Frame::new(CONTENT_X + PAD_R, 396, 350, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制后自动释放闲置内存", Frame::new(CONTENT_X + PAD, card3, 350, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制后自动清理临时缓存", Frame::new(CONTENT_X + PAD, card3 + ROW_H, 320, ROW_H), ui::INK, s);
+            draw_centered(canvas, res.font_body, "清理缓存", small_button_before_toggle(right, card3 + ROW_H, BTN_W), ui::INK, s);
+            draw_label(canvas, res.font_body, "录完把视频复制到剪贴板", Frame::new(CONTENT_X + PAD, card3 + 2 * ROW_H, 350, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "保存后弹出 Windows 通知", Frame::new(CONTENT_X + PAD, card3 + 3 * ROW_H, 350, ROW_H), ui::INK, s);
         }
         1 => {
-
-            draw_label(canvas, res.font_body, "开始 / 结束", Frame::new(CONTENT_X + PAD_R, 76, 190, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "暂停 / 继续", Frame::new(CONTENT_X + PAD_R, 120, 190, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "开始 / 结束", Frame::new(CONTENT_X + PAD, TOP_CARD_Y, 190, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "暂停 / 继续", Frame::new(CONTENT_X + PAD, TOP_CARD_Y + ROW_H, 190, ROW_H), ui::INK, s);
             let key_rows = [
-                (76, ID_CAPTURE_START, draft.start_mods, draft.start_key),
-                (120, ID_CAPTURE_PAUSE, draft.pause_mods, draft.pause_key),
+                (TOP_CARD_Y, ID_CAPTURE_START, draft.start_mods, draft.start_key),
+                (TOP_CARD_Y + ROW_H, ID_CAPTURE_PAUSE, draft.pause_mods, draft.pause_key),
             ];
             for (row_y, cap_id, mods, key) in key_rows {
                 let capturing = view.capture_slot == Some(cap_id);
@@ -1981,14 +1963,14 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 let label = if capturing { "按下按键…".to_string() } else { combo.describe() };
                 draw_centered(
                     canvas,
-                    res.font_btn,
+                    res.font_body_semi,
                     &label,
                     page1_key_rect(row_y),
                     if capturing { ui::ACCENT_DEEP } else { ui::INK },
                     s,
                 );
             }
-            if !draft.key_hint.is_empty() {
+            if has_key_hint {
                 let color = if draft.key_hint.starts_with("冲突") || draft.key_hint.starts_with("快捷键") {
                     ui::ACCENT_DEEP
                 } else {
@@ -1996,43 +1978,44 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 };
                 draw_wrapped(
                     canvas,
-                    res.font_sub,
+                    res.font_caption,
                     &draft.key_hint,
-                    Frame::new(CONTENT_X + PAD_R, 166, cw - PAD_R * 2, 32),
+                    Frame::new(CONTENT_X + PAD, 160, cw - PAD * 2, 24),
                     color,
                     s,
                 );
             }
-            draw_label(canvas, res.font_body, "开始前倒计时", Frame::new(CONTENT_X + PAD_R, 200, 260, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "开始前倒计时", Frame::new(CONTENT_X + PAD, p1_card2, 260, ROW_H), ui::INK, s);
             let cd_color = if draft.countdown_on { ui::INK } else { ui::INK_DISABLED };
+            let cd = page1_countdown_edit(p1_card2);
             if let Some(p) = view.preview {
-                draw_label(canvas, res.font_body, &p.countdown, Frame::new(564, 208, 36, 28), cd_color, s);
+                draw_centered(canvas, res.font_body, &p.countdown, cd, cd_color, s);
             }
-            draw_label(canvas, res.font_sub, "秒", Frame::new(608, 208, 18, 28), cd_color, s);
-            draw_label(canvas, res.font_body, "停止键长按确认", Frame::new(CONTENT_X + PAD_R, 244, 260, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "秒", Frame::new(cd.right() + 4, p1_card2, 16, ROW_H), cd_color, s);
+            draw_label(canvas, res.font_body, "停止键长按确认", Frame::new(CONTENT_X + PAD, p1_card2 + ROW_H, 260, ROW_H), ui::INK, s);
         }
         2 => {
-            draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD_R, 76, 180, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "上次目标", Frame::new(CONTENT_X + PAD_R, 120, 120, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD, TOP_CARD_Y, 180, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "上次目标", Frame::new(CONTENT_X + PAD, TOP_CARD_Y + ROW_H, 120, ROW_H), ui::INK, s);
             let last_desc = draft
                 .last_target_text
                 .strip_prefix("上次目标：")
                 .unwrap_or(&draft.last_target_text);
             canvas.draw_text(
-                res.font_sub,
+                res.font_body,
                 last_desc,
-                text_rect(Frame::new(CONTENT_X + PAD_R + 100, 120, cw - PAD_R * 2 - 100, ROW_H), s),
+                text_rect(Frame::new(CONTENT_X + PAD + 100, TOP_CARD_Y + ROW_H, cw - PAD * 2 - 100, ROW_H), s),
                 ui::INK_SUB,
                 DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
-            draw_label(canvas, res.font_body, "帧率", Frame::new(CONTENT_X + PAD_R, page2_row_y(0), 200, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "分辨率", Frame::new(CONTENT_X + PAD_R, page2_row_y(1), 200, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "帧率", Frame::new(CONTENT_X + PAD, page2_row_y(0), 200, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "分辨率", Frame::new(CONTENT_X + PAD, page2_row_y(1), 200, ROW_H), ui::INK, s);
             let res_on = draft.resolution_custom();
             draw_label(
                 canvas,
                 res.font_body,
                 "自定义上限",
-                Frame::new(CONTENT_X + PAD_R, page2_row_y(2), 220, ROW_H),
+                Frame::new(CONTENT_X + PAD, page2_row_y(2), 220, ROW_H),
                 if res_on { ui::INK } else { ui::INK_DISABLED },
                 s,
             );
@@ -2042,37 +2025,38 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 canvas,
                 res.font_body,
                 "×",
-                Frame::new(cw_f.right(), page2_row_y(2) + 8, ch_f.x - cw_f.right(), 28),
+                Frame::new(cw_f.right(), page2_row_y(2) + 8, ch_f.x - cw_f.right(), CTRL_H),
                 if res_on { ui::INK_MUTED } else { ui::INK_DISABLED },
                 s,
             );
             if let Some(p) = view.preview {
                 let c = if res_on { ui::INK } else { ui::INK_DISABLED };
-                draw_label(canvas, res.font_body, &p.custom_w, Frame::new(cw_f.x + 6, cw_f.y + 4, cw_f.w - 12, 20), c, s);
-                draw_label(canvas, res.font_body, &p.custom_h, Frame::new(ch_f.x + 6, ch_f.y + 4, ch_f.w - 12, 20), c, s);
+                draw_centered(canvas, res.font_body, &p.custom_w, cw_f, c, s);
+                draw_centered(canvas, res.font_body, &p.custom_h, ch_f, c, s);
             }
-            draw_label(canvas, res.font_body, "视频编码", Frame::new(CONTENT_X + PAD_R, page2_row_y(3), 200, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "视频码率", Frame::new(CONTENT_X + PAD_R, page2_row_y(4), 90, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "视频编码", Frame::new(CONTENT_X + PAD, page2_row_y(3), 200, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "视频码率", Frame::new(CONTENT_X + PAD, page2_row_y(4), 68, ROW_H), ui::INK, s);
+            let hint_right = if draft.bitrate_custom() { page2_bitrate_edit().x - 8 } else { content_right(lw) - PAD - CTRL_W - 12 };
             draw_label(
                 canvas,
-                res.font_sub,
+                res.font_caption,
                 &volume_hint_for(draft, view.source_w, view.source_h, view.source_hz),
-                Frame::new(CONTENT_X + PAD_R + 72, page2_row_y(4), 178, ROW_H),
+                Frame::new(CONTENT_X + PAD + 68, page2_row_y(4), (hint_right - (CONTENT_X + PAD + 68)).max(40), ROW_H),
                 ui::INK_SUB,
                 s,
             );
             if draft.bitrate_custom() {
                 let be = page2_bitrate_edit();
-                draw_label(canvas, res.font_sub, "Mbps", Frame::new(be.right() + 4, be.y, 40, 28), ui::INK_MUTED, s);
+                draw_label(canvas, res.font_body, "Mbps", Frame::new(be.right() + 4, page2_row_y(4), 36, ROW_H), ui::INK_MUTED, s);
                 if let Some(p) = view.preview {
-                    draw_label(canvas, res.font_body, &p.custom_bitrate, Frame::new(be.x + 6, be.y + 4, be.w - 12, 20), ui::INK, s);
+                    draw_centered(canvas, res.font_body, &p.custom_bitrate, be, ui::INK, s);
                 }
             }
-            draw_label(canvas, res.font_body, "录制鼠标光标", Frame::new(CONTENT_X + PAD_R, page2_row_y(5), 320, PAGE2_CURSOR_ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制鼠标光标", Frame::new(CONTENT_X + PAD, page2_row_y(5), 320, ROW_H), ui::INK, s);
         }
         _ => {
-            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 266, 96, 28), ui::INK, s);
-            let row_label = |i: i32| Frame::new(516, page3_toggle_row(i), 172, page3_toggle_h());
+            draw_label(canvas, res.font_body, "边框粗细", Frame::new(CONTENT_X + PAD, PAGE3_DIVIDER_Y, 68, ROW_H), ui::INK, s);
+            let row_label = |i: i32| Frame::new(PAGE3_RIGHT_X + PAD, page3_toggle_row(i), 192, page3_toggle_h());
             let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
             let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
             draw_label(canvas, res.font_body, "显示取景红框与时间码", row_label(0), ui::INK, s);
@@ -2093,14 +2077,14 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
                 s,
             );
             draw_label(canvas, res.font_body, "播放录制提示音", row_label(3), ui::INK, s);
-            draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD_R, 332, 240, 28), ui::INK, s);
-            draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD_R, 386, 360, ROW_H), ui::INK, s);
-            draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD_R, 430, 320, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "提示音风格", Frame::new(CONTENT_X + PAD, PAGE3_SOUND_Y, 240, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制系统声音", Frame::new(CONTENT_X + PAD, PAGE3_AUDIO_CARD_Y, 360, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制麦克风", Frame::new(CONTENT_X + PAD, PAGE3_MIC_ROW_Y, 320, ROW_H), ui::INK, s);
             draw_label(
                 canvas,
                 res.font_body,
                 "麦克风设备",
-                Frame::new(CONTENT_X + PAD_R, 474, 280, ROW_H),
+                Frame::new(CONTENT_X + PAD, PAGE3_MIC_DEVICE_Y, 280, ROW_H),
                 if draft.record_microphone { ui::INK } else { ui::INK_DISABLED },
                 s,
             );
@@ -2115,7 +2099,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         _ => &[],
     };
     for &id in dd_ids {
-        if let Some(f) = dropdown_rect(page, id, lw) {
+        if let Some(f) = dropdown_rect(page, id, lw, has_key_hint) {
             let enabled = match id {
                 ID_MIC_DEVICE => draft.record_microphone,
                 _ => true,
@@ -2124,7 +2108,7 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             canvas.draw_text(
                 res.font_body,
                 &value,
-                text_rect(Frame::new(f.x + 10, f.y, f.w - 28, f.h), s),
+                text_rect(Frame::new(f.x + 12, f.y, f.w - 32, f.h), s),
                 if enabled { ui::INK } else { ui::INK_DISABLED },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
@@ -2194,7 +2178,7 @@ fn popup_item_rect(list: Frame, index: usize) -> Frame {
 }
 
 fn dropdown_geometry(st: &UiState, id: i32) -> Option<(Frame, Frame)> {
-    let field = dropdown_rect(st.page, id, st.logical_w)?;
+    let field = dropdown_rect(st.page, id, st.logical_w, !st.draft.key_hint.is_empty())?;
     let count = dropdown_options(st, id).len();
     if count == 0 {
         return None;
@@ -2211,7 +2195,7 @@ fn draw_dropdown_popup(
     anim: f32,
     s: f32,
 ) {
-    let Some(field) = dropdown_rect(page, id, st.logical_w) else { return };
+    let Some(field) = dropdown_rect(page, id, st.logical_w, !st.draft.key_hint.is_empty()) else { return };
     let options = dropdown_options(st, id);
     if options.is_empty() {
         return;
@@ -2226,10 +2210,9 @@ fn draw_dropdown_popup(
     canvas.read_back_pixels();
     {
         let sf = &mut canvas.surface;
-        fill_round(sf, Frame::new(list.x + 2, list.y + 4, list.w, list.h), 12, (20, 20, 19), 0.10 * a, s);
-        fill_round(sf, Frame::new(list.x + 1, list.y + 7, list.w, list.h), 12, (20, 20, 19), 0.06 * a, s);
+        fill_round(sf, Frame::new(list.x, list.y + 3, list.w, list.h), 12, (20, 20, 19), 0.08 * a, s);
         fill_round(sf, list, 12, ui::INPUT, a, s);
-        stroke_round(sf, list, 12, 1.0, ui::BORDER_STRONG, a, s);
+        stroke_round(sf, list, 12, 1.0, ui::BORDER, a, s);
         let selected = selected_dropdown_index(st, id);
         for i in 0..options.len() {
             if i == highlight || i == selected {
@@ -2253,7 +2236,7 @@ fn draw_dropdown_popup(
             canvas.draw_text(
                 st.res.font_body,
                 text,
-                text_rect(Frame::new(item.x + 6, item.y, item.w - 12, item.h), s),
+                text_rect(Frame::new(item.x + 8, item.y, item.w - 16, item.h), s),
                 if i == selected { ui::ACCENT_DEEP } else { ui::INK },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
@@ -2279,34 +2262,43 @@ unsafe fn refresh_after_change(hwnd: HWND) {
             }
         }
     }
-    refresh_dirty(hwnd);
     sync_edit_controls(hwnd);
     invalidate(hwnd);
 }
 
-unsafe fn refresh_dirty(hwnd: HWND) {
-    let new_dirty = is_dirty(hwnd);
-    if let Ok(mut g) = UI.lock() {
-        if let Some(st) = g.as_mut() {
-            st.dirty = new_dirty;
-            let reduced = reduce_motion();
-            st.save_anim = settle_save_anim(new_dirty, reduced, st.save_anim);
-            if !reduced {
-                let _ = SetTimer(Some(hwnd), TIMER_UI_ANIM, 16, None);
-            }
+unsafe fn show_saved_toast(hwnd: HWND) {
+    let reduced = reduce_motion();
+    let toast_rect_px = {
+        let Ok(mut g) = UI.lock() else { return };
+        let Some(st) = g.as_mut() else { return };
+        st.saved_toast_alpha = 1.0;
+        st.saved_toast_fading = false;
+        let r = toast_rect(st.logical_h);
+        let s = st.scale.max(1.0);
+        RECT {
+            left: ((r.x - 2) as f32 * s).floor() as i32,
+            top: ((r.y - 2) as f32 * s).floor() as i32,
+            right: ((r.right() + 2) as f32 * s).ceil() as i32,
+            bottom: ((r.bottom() + 2) as f32 * s).ceil() as i32,
         }
+    };
+    let _ = SetTimer(Some(hwnd), TIMER_SAVED_TOAST, TOAST_HOLD_MS, None);
+    let _ = InvalidateRect(Some(hwnd), Some(&toast_rect_px), false);
+    if !reduced {
+        let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
+        start_ui_anim(hwnd);
     }
 }
 
 unsafe fn invalidate_anim(hwnd: HWND, logical_h: i32, scale: f32) {
     let s = scale.max(1.0);
-    let save = save_rect(logical_h);
+    let toast = toast_rect(logical_h);
     let brand = brand_rect();
-    let sr = RECT {
-        left: ((save.x - 2) as f32 * s).floor() as i32,
-        top: ((save.y - 8) as f32 * s).floor() as i32,
-        right: ((save.right() + 2) as f32 * s).ceil() as i32,
-        bottom: ((save.bottom() + 4) as f32 * s).ceil() as i32,
+    let tr = RECT {
+        left: ((toast.x - 2) as f32 * s).floor() as i32,
+        top: ((toast.y - 2) as f32 * s).floor() as i32,
+        right: ((toast.right() + 2) as f32 * s).ceil() as i32,
+        bottom: ((toast.bottom() + 2) as f32 * s).ceil() as i32,
     };
     let br = RECT {
         left: ((brand.x - 2) as f32 * s).floor() as i32,
@@ -2314,7 +2306,7 @@ unsafe fn invalidate_anim(hwnd: HWND, logical_h: i32, scale: f32) {
         right: ((brand.right() + 2) as f32 * s).ceil() as i32,
         bottom: ((brand.bottom() + 2) as f32 * s).ceil() as i32,
     };
-    let _ = InvalidateRect(Some(hwnd), Some(&sr as *const RECT), false);
+    let _ = InvalidateRect(Some(hwnd), Some(&tr as *const RECT), false);
     let _ = InvalidateRect(Some(hwnd), Some(&br as *const RECT), false);
 }
 
@@ -2324,11 +2316,14 @@ unsafe fn start_ui_anim(hwnd: HWND) {
         if let Some(st) = g.as_mut() {
             st.last_anim_tick = std::time::Instant::now();
             if reduced {
-                st.save_anim = if st.dirty { 1.0 } else { 0.0 };
                 st.nav_y_anim = nav_rect(st.page).y as f32;
                 st.toggle_anims = toggle_anims_from_draft(&st.draft);
                 st.dropdown_anim = if st.open_dropdown.is_some() { 1.0 } else { 0.0 };
                 st.egg_anim = 0.0;
+                if st.saved_toast_fading {
+                    st.saved_toast_alpha = 0.0;
+                    st.saved_toast_fading = false;
+                }
                 return;
             }
         }
@@ -2348,13 +2343,14 @@ unsafe fn anim_step(hwnd: HWND) {
             let dt_s = now.saturating_duration_since(st.last_anim_tick).as_secs_f32().clamp(0.004, 0.04);
             st.last_anim_tick = now;
 
-            let target = if st.dirty { 1.0 } else { 0.0 };
-            let step = 16.0 / SAVE_ANIM_MS;
-            if (st.save_anim - target).abs() > 0.002 {
-                st.save_anim = move_toward(st.save_anim, target, step);
-                settled = false;
-            } else {
-                st.save_anim = target;
+            if st.saved_toast_fading {
+                st.saved_toast_alpha = damp(st.saved_toast_alpha, 0.0, 12.0, dt_s);
+                if st.saved_toast_alpha <= 0.02 {
+                    st.saved_toast_alpha = 0.0;
+                    st.saved_toast_fading = false;
+                } else {
+                    settled = false;
+                }
             }
             if st.egg_anim > 0.002 {
                 st.egg_anim = move_toward(st.egg_anim, 0.0, 16.0 / EGG_ANIM_MS);
@@ -2434,7 +2430,10 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
         Action::Minimize => {
             let _ = ShowWindow(hwnd, SW_MINIMIZE);
         }
-        Action::Close => confirm_close(hwnd),
+        Action::Close => {
+            commit_settings(hwnd, false);
+            close(hwnd);
+        }
         Action::Brand => {
             let mut open = false;
             let now = std::time::Instant::now();
@@ -2464,11 +2463,6 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
             }
         }
         Action::Nav(idx) => switch_page(hwnd, idx),
-        Action::Save => {
-            if is_dirty(hwnd) {
-                save(hwnd);
-            }
-        }
         Action::Dropdown(id) => {
             let (highlight, count) = {
                 let Ok(g) = UI.lock() else { return };
@@ -2498,6 +2492,7 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
             if changed {
                 start_ui_anim(hwnd);
                 refresh_after_change(hwnd);
+                commit_settings(hwnd, true);
             }
         }
         Action::Edit(id) => {
@@ -2519,8 +2514,10 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
             invalidate(hwnd);
         }
         Action::Browse => {
-            browse(hwnd);
-            refresh_after_change(hwnd);
+            if browse(hwnd) {
+                refresh_after_change(hwnd);
+                commit_settings(hwnd, true);
+            }
         }
         Action::CleanCache => clean_cache_now(hwnd),
         Action::CheckUpdate => {
@@ -2581,6 +2578,7 @@ unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
         sound::play_async_style(Cue::Start, style);
     }
     refresh_after_change(hwnd);
+    commit_settings(hwnd, true);
     let _ = SetFocus(Some(hwnd));
 }
 
@@ -2621,33 +2619,37 @@ unsafe fn switch_page(hwnd: HWND, new_page: usize) {
     if !changed {
         return;
     }
+    commit_settings(hwnd, false);
     sync_edit_controls(hwnd);
     let _ = SetFocus(Some(hwnd));
     start_ui_anim(hwnd);
     invalidate(hwnd);
 }
 
-unsafe fn browse(hwnd: HWND) {
+unsafe fn browse(hwnd: HWND) -> bool {
     let result: windows::core::Result<IFileOpenDialog> =
         CoCreateInstance(&FileOpenDialog, None::<&windows::core::IUnknown>, CLSCTX_ALL);
-    let Ok(dialog) = result else { return };
+    let Ok(dialog) = result else { return false };
     if let Ok(options) = dialog.GetOptions() {
         let _ = dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
     }
     if dialog.Show(Some(hwnd)).is_err() {
-        return;
+        return false;
     }
+    let mut picked = false;
     if let Ok(item) = dialog.GetResult() {
         let item: IShellItem = item;
         if let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) {
             if !name.0.is_null() {
                 if let Ok(text) = name.to_string() {
                     set_edit_text(hwnd, ID_DIR_EDIT, &text);
+                    picked = true;
                 }
                 CoTaskMemFree(Some(name.0 as *const c_void));
             }
         }
     }
+    picked
 }
 
 unsafe fn clean_cache_now(hwnd: HWND) {
@@ -2673,10 +2675,6 @@ unsafe fn clean_cache_now(hwnd: HWND) {
 
 unsafe fn collect(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
     collect_with_checks(hwnd, current, true)
-}
-
-unsafe fn collect_for_dirty(hwnd: HWND, current: &Settings) -> Result<Settings, String> {
-    collect_with_checks(hwnd, current, false)
 }
 
 unsafe fn collect_with_checks(hwnd: HWND, current: &Settings, verify: bool) -> Result<Settings, String> {
@@ -2801,55 +2799,44 @@ unsafe fn collect_with_checks(hwnd: HWND, current: &Settings, verify: bool) -> R
     Ok(settings)
 }
 
-unsafe fn is_dirty(hwnd: HWND) -> bool {
-    let Some(current) = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.current.clone())) else {
-        return false;
-    };
-    match collect_for_dirty(hwnd, &current) {
-        Ok(settings) => settings.serialize() != current.serialize(),
-        Err(_) => true,
-    }
-}
-
-unsafe fn save(hwnd: HWND) {
+/// 改动即刻生效并落盘；无变化时静默跳过，写目录不可写等异常按需提示并回滚输入框。
+unsafe fn commit_settings(hwnd: HWND, interactive_error: bool) {
     let Some(current) = UI.lock().ok().and_then(|g| g.as_ref().map(|s| s.current.clone())) else {
         return;
     };
     let settings = match collect(hwnd, &current) {
         Ok(settings) => settings,
         Err(message) => {
-            show_error(hwnd, "还不能保存", &message);
+            if interactive_error {
+                show_error(hwnd, "未能生效", &message);
+                if message.contains("保存目录") {
+                    set_edit_text(hwnd, ID_DIR_EDIT, &current.output_dir.to_string_lossy());
+                }
+            } else if message.contains("保存目录") {
+                set_edit_text(hwnd, ID_DIR_EDIT, &current.output_dir.to_string_lossy());
+            }
             return;
         }
     };
-    if settings.output_dir != current.output_dir {
-        let actions = [ModalAction::new("取消", ModalRole::Secondary), ModalAction::new("保存", ModalRole::Primary)];
-        let body = format!("保存目录改为\n{}？", settings.output_dir.display());
-        let choice = modal::show(hwnd, "更改保存目录", &body, &actions, 1, 0);
-        if choice != 1 {
-            log::info("用户取消更改保存目录，设置未保存");
-            return;
-        }
+    if settings.serialize() == current.serialize() {
+        return;
     }
     match crate::tray::apply_ui_settings(settings.clone()) {
         Ok(()) => {
             crate::diagnostics::note_event("settings-saved", Some(&settings.output_dir));
-            log::info("设置已保存并生效");
-            // 保存后留在设置窗内，刷新基准状态回到「已保存」，方便继续调整其他项。
             if let Ok(mut g) = UI.lock() {
                 if let Some(st) = g.as_mut() {
                     st.current = settings.clone();
                     st.draft.update_hints(&st.current);
-                    st.dirty = false;
-                    if reduce_motion() {
-                        st.save_anim = 0.0;
-                    }
                 }
             }
-            start_ui_anim(hwnd);
-            invalidate(hwnd);
+            show_saved_toast(hwnd);
         }
-        Err(message) => show_error(hwnd, "设置没有保存", &message),
+        Err(message) => {
+            if interactive_error {
+                show_error(hwnd, "设置未能生效", &message);
+            }
+        }
     }
 }
 
@@ -2861,24 +2848,6 @@ unsafe fn show_error(hwnd: HWND, title: &str, message: &str) {
 unsafe fn show_info(hwnd: HWND, title: &str, message: &str) {
     let actions = [ModalAction::new("知道了", ModalRole::Secondary)];
     let _ = modal::show(hwnd, title, message, &actions, 0, 0);
-}
-
-unsafe fn confirm_close(hwnd: HWND) {
-    if !is_dirty(hwnd) {
-        close(hwnd);
-        return;
-    }
-    let actions = [
-        ModalAction::new("不保存", ModalRole::Secondary),
-        ModalAction::new("取消", ModalRole::Secondary),
-        ModalAction::new("保存", ModalRole::Primary),
-    ];
-    let choice = modal::show(hwnd, "保存更改？", "你对设置做了改动，还没有保存。", &actions, 2, 1);
-    if choice == 2 {
-        save(hwnd);
-    } else if choice == 0 {
-        close(hwnd);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3060,6 +3029,14 @@ unsafe fn handle_capture_key(hwnd: HWND, msg: u32, wparam: WPARAM) {
     };
     if accepted {
         refresh_after_change(hwnd);
+        let no_conflict = UI
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|st| st.draft.key_hint.is_empty()))
+            .unwrap_or(false);
+        if no_conflict {
+            commit_settings(hwnd, false);
+        }
     }
 }
 
@@ -3098,11 +3075,28 @@ fn modifiers_now() -> u32 {
 
 unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
-        DM_GETDEFID => return LRESULT(((DC_HASDEFID << 16) | (ID_SAVE as u32)) as isize),
         WM_ERASEBKGND => return LRESULT(1),
         WM_TIMER => {
             match wparam.0 {
                 TIMER_UI_ANIM => anim_step(hwnd),
+                TIMER_SAVED_TOAST => {
+                    let _ = KillTimer(Some(hwnd), TIMER_SAVED_TOAST);
+                    if let Ok(mut g) = UI.lock() {
+                        if let Some(st) = g.as_mut() {
+                            if reduce_motion() {
+                                st.saved_toast_alpha = 0.0;
+                                st.saved_toast_fading = false;
+                            } else {
+                                st.saved_toast_fading = true;
+                            }
+                        }
+                    }
+                    if reduce_motion() {
+                        invalidate(hwnd);
+                    } else {
+                        start_ui_anim(hwnd);
+                    }
+                }
                 _ => {}
             }
             return LRESULT(0);
@@ -3130,8 +3124,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                                 dropdown_highlight: st.dropdown_highlight,
                                 capture_slot: st.capture_slot,
                                 focus_edit: st.focus_edit,
-                                dirty: st.dirty,
-                                save_anim: st.save_anim,
+                                saved_toast_alpha: st.saved_toast_alpha,
                                 egg_anim: st.egg_anim,
                                 nav_y_anim: st.nav_y_anim,
                                 toggle_anims: st.toggle_anims,
@@ -3158,7 +3151,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let hdc = HDC(wparam.0 as *mut c_void);
             let ctrl = HWND(lparam.0 as *mut c_void);
             let enabled = IsWindowEnabled(ctrl).as_bool();
-            let (bk, fg) = if enabled { (ui::INPUT, ui::INK) } else { (ui::INPUT_DISABLED, ui::INK_DISABLED) };
+            let (bk, fg) = if enabled { (ui::CONTROL_BG, ui::INK) } else { (ui::INPUT_DISABLED, ui::INK_DISABLED) };
             SetBkColor(hdc, ui::colorref(bk));
             SetTextColor(hdc, ui::colorref(fg));
             if let Ok(g) = UI.lock() {
@@ -3172,7 +3165,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             let hdc = HDC(wparam.0 as *mut c_void);
             let ctrl = HWND(lparam.0 as *mut c_void);
             let enabled = IsWindowEnabled(ctrl).as_bool();
-            let (bk, fg) = if enabled { (ui::INPUT, ui::INK) } else { (ui::INPUT_DISABLED, ui::INK_DISABLED) };
+            let (bk, fg) = if enabled { (ui::CONTROL_BG, ui::INK) } else { (ui::INPUT_DISABLED, ui::INK_DISABLED) };
             SetBkColor(hdc, ui::colorref(bk));
             SetTextColor(hdc, ui::colorref(fg));
             if let Ok(g) = UI.lock() {
@@ -3298,7 +3291,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                     .and_then(|id| dropdown_geometry(st, id))
                     .map(|(_, list)| list.contains(lx, ly))
                     .unwrap_or(false);
-                (44.0 * st.scale, brand, minimize, close, popup_hit)
+                (48.0 * st.scale, brand, minimize, close, popup_hit)
             };
             if brand || minimize || close || popup_hit {
                 return LRESULT(HTCLIENT as isize);
@@ -3372,26 +3365,27 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                         }
                     }
                 }
+                if code == EN_KILLFOCUS {
+                    commit_settings(hwnd, false);
+                }
                 invalidate(hwnd);
                 return LRESULT(0);
             }
-            if id == ID_SAVE && code == 0 {
-                if is_dirty(hwnd) {
-                    save(hwnd);
-                } else {
-                    confirm_close(hwnd);
-                }
+            if id == 1 && code == 0 {
+                commit_settings(hwnd, true);
+                let _ = SetFocus(Some(hwnd));
                 return LRESULT(0);
             }
             if id == 2 && code == 0 {
-                // IDCANCEL（Esc 经 IsDialogMessageW 转发）：无弹层和按键捕获时关闭设置窗。
+                // IDCANCEL（Esc 经 IsDialogMessageW 转发）：无弹层和按键捕获时直接提交并关闭设置窗。
                 let busy = UI
                     .lock()
                     .ok()
                     .and_then(|g| g.as_ref().map(|s| s.open_dropdown.is_some() || s.capture_slot.is_some()))
                     .unwrap_or(false);
                 if !busy {
-                    confirm_close(hwnd);
+                    commit_settings(hwnd, false);
+                    close(hwnd);
                 }
                 return LRESULT(0);
             }
@@ -3410,7 +3404,8 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                 handle_capture_key(hwnd, message, wparam);
                 return LRESULT(0);
             } else if (wparam.0 & 0xFF) as u16 == VK_ESCAPE.0 {
-                confirm_close(hwnd);
+                commit_settings(hwnd, false);
+                close(hwnd);
                 return LRESULT(0);
             }
         }
@@ -3430,11 +3425,13 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             return LRESULT(0);
         }
         WM_CLOSE => {
-            confirm_close(hwnd);
+            commit_settings(hwnd, false);
+            close(hwnd);
             return LRESULT(0);
         }
         WM_DESTROY => {
             let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
+            let _ = KillTimer(Some(hwnd), TIMER_SAVED_TOAST);
             if let Ok(mut buffer) = BACKBUFFER.lock() {
                 buffer.0 = None;
             }
@@ -3507,8 +3504,7 @@ mod tests {
             dropdown_highlight: 0,
             capture_slot: None,
             focus_edit: None,
-            dirty: false,
-            save_anim: 1.0,
+            saved_toast_alpha: 0.0,
             egg_anim: 0.0,
             nav_y_anim: nav_rect(page).y as f32,
             toggle_anims: toggle_anims_from_draft(&draft),
@@ -3656,8 +3652,7 @@ mod tests {
                     dropdown_highlight: 0,
                     capture_slot: None,
                     focus_edit: None,
-                    dirty: false,
-                    save_anim: 1.0,
+                    saved_toast_alpha: 0.0,
                     egg_anim: 0.0,
                     nav_y_anim: nav_rect(page).y as f32,
                     toggle_anims: toggle_anims_from_draft(&draft),
@@ -3696,12 +3691,12 @@ mod tests {
                 countdown: draft.countdown_secs.to_string(),
             };
             let cases: Vec<(String, ViewStatePatch)> = vec![
-                (String::from("hover_toggle_autostart"), ViewStatePatch { hover: Some(Action::Toggle(ID_AUTOSTART)), pressed: None, open: None, focus: None, dirty: false, save_anim: 1.0, thumb: false }),
-                (String::from("pressed_toggle_autostart"), ViewStatePatch { hover: None, pressed: Some(Action::Toggle(ID_AUTOSTART)), open: None, focus: None, dirty: false, save_anim: 1.0, thumb: false }),
-                (String::from("dropdown_open_target"), ViewStatePatch { hover: None, pressed: None, open: Some(ID_TARGET_MOUSE), focus: None, dirty: true, save_anim: 1.0, thumb: false }),
-                (String::from("focus_directory_edit"), ViewStatePatch { hover: None, pressed: None, open: None, focus: Some(ID_DIR_EDIT), dirty: true, save_anim: 1.0, thumb: false }),
-                (String::from("toggle_autostart_off"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: false }),
-                (String::from("toggle_autostart_on"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: false }),
+                (String::from("hover_toggle_autostart"), ViewStatePatch { hover: Some(Action::Toggle(ID_AUTOSTART)), pressed: None, open: None, focus: None, toast_alpha: 0.0 }),
+                (String::from("pressed_toggle_autostart"), ViewStatePatch { hover: None, pressed: Some(Action::Toggle(ID_AUTOSTART)), open: None, focus: None, toast_alpha: 0.0 }),
+                (String::from("dropdown_open_target"), ViewStatePatch { hover: None, pressed: None, open: Some(ID_TARGET_MOUSE), focus: None, toast_alpha: 0.0 }),
+                (String::from("focus_directory_edit"), ViewStatePatch { hover: None, pressed: None, open: None, focus: Some(ID_DIR_EDIT), toast_alpha: 1.0 }),
+                (String::from("toggle_autostart_off"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, toast_alpha: 1.0 }),
+                (String::from("toggle_autostart_on"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, toast_alpha: 1.0 }),
             ];
             for (label, patch) in cases {
                 let page = if label.contains("target") { 2 } else { 0 };
@@ -3715,8 +3710,7 @@ mod tests {
                     dropdown_highlight: 1,
                     capture_slot: None,
                     focus_edit: patch.focus,
-                    dirty: patch.dirty,
-                    save_anim: patch.save_anim,
+                    saved_toast_alpha: patch.toast_alpha,
                     egg_anim: 0.0,
                     nav_y_anim: nav_rect(page).y as f32,
                     toggle_anims: toggle_anims_from_draft(&draft),
@@ -3763,8 +3757,7 @@ mod tests {
                     dropdown_highlight: 0,
                     capture_slot: None,
                     focus_edit: None,
-                    dirty: true,
-                    save_anim,
+                    saved_toast_alpha: save_anim,
                     egg_anim: 0.0,
                     nav_y_anim: nav_rect(0).y as f32,
                     toggle_anims: toggle_anims_from_draft(&draft),
@@ -3807,10 +3800,7 @@ mod tests {
         pressed: Option<Action>,
         open: Option<i32>,
         focus: Option<i32>,
-        dirty: bool,
-        save_anim: f32,
-        #[allow(dead_code)]
-        thumb: bool,
+        toast_alpha: f32,
     }
 
     #[test]
@@ -3855,11 +3845,11 @@ mod tests {
 
     #[test]
     fn settings_window_clamps_to_work_area() {
-        assert_eq!(clamped_settings_size(1920, 1080, 1.0), (780, 560));
-        assert_eq!(clamped_settings_size(1920, 1040, 1.25), (780, 560));
-        assert_eq!(clamped_settings_size(1366, 700, 1.25), (780, 528));
+        assert_eq!(clamped_settings_size(1920, 1080, 1.0), (WIN_W, WIN_H));
+        assert_eq!(clamped_settings_size(1920, 1040, 1.25), (WIN_W, WIN_H));
+        assert_eq!(clamped_settings_size(1366, 700, 1.25), (WIN_W, 528));
         let (w, h) = clamped_settings_size(800, 600, 1.0);
-        assert!(w <= 780 && h <= 560 && w >= 500 && h >= 400);
+        assert!(w <= WIN_W && h <= WIN_H && w >= 500 && h >= 400);
     }
 
     #[test]
@@ -3923,10 +3913,12 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_settle_is_immediate_target() {
-        assert_eq!(settle_save_anim(true, true, 0.0), 1.0);
-        assert_eq!(settle_save_anim(false, true, 1.0), 0.0);
-        assert_eq!(settle_save_anim(true, false, 0.4), 0.4);
+    fn toast_alpha_damps_to_zero() {
+        let mut a = 1.0f32;
+        for _ in 0..40 {
+            a = damp(a, 0.0, 12.0, 0.016);
+        }
+        assert!(a < 0.02);
     }
 
     #[test]
@@ -3942,11 +3934,20 @@ mod tests {
     fn compact_layout_rects_stay_inside_window() {
         let min = minimize_rect(WIN_W);
         let close = close_rect(WIN_W);
-        assert_eq!(close.right(), WIN_W - 12);
-        assert!(min.right() < close.x);
-        assert!(brand_rect().right() <= 168);
-        assert!(nav_rect(3).bottom() < save_rect(WIN_H).y);
-        assert!(save_rect(WIN_H).bottom() < WIN_H - 27);
+        // 顶栏严格共享 y=32 中线，右按钮与卡片右缘对齐。
+        assert_eq!(close.right(), content_right(WIN_W));
+        assert_eq!(close.y + close.h / 2, 32);
+        assert_eq!(min.y + min.h / 2, 32);
+        assert_eq!(brand_rect().y + brand_rect().h / 2, 32);
+        assert_eq!(close.x - min.right(), 8);
+        assert!(brand_rect().right() <= SIDEBAR_W);
+        assert!(nav_rect(0).y == TOP_CARD_Y);
+        assert!(nav_rect(3).bottom() < toast_rect(WIN_H).y);
+        assert!(toast_rect(WIN_H).bottom() < version_rect(WIN_H).y);
+        // 所有导航图标中轴严格位于 x=32。
+        for i in 0..4 {
+            assert_eq!(nav_rect(i).x + 12 + 8, 32);
+        }
         for (id, page) in [
             (ID_FPS, 2),
             (ID_RESOLUTION, 2),
@@ -3958,44 +3959,44 @@ mod tests {
             (ID_BORDER_WIDTH, 3),
             (ID_SOUND_STYLE, 3),
         ] {
-            if let Some(f) = dropdown_rect(page, id, WIN_W) {
-                assert!(f.right() <= WIN_W - 22 - PAD_R);
+            if let Some(f) = dropdown_rect(page, id, WIN_W, false) {
+                assert!(f.right() <= content_right(WIN_W) - PAD);
                 assert!(f.x >= CONTENT_X);
             }
         }
     }
-
 
     #[test]
     fn page0_dir_row_fills_card_to_right_edge() {
         let field = page0_dir_field();
         let browse = page0_browse_rect();
         let card_right = content_right(WIN_W);
-        assert_eq!(browse.right(), card_right - PAD_R);
-        assert_eq!(browse.x - field.right(), 12);
-        assert_eq!(field.right(), browse.x - 12);
-        assert!(field.x > CONTENT_X + PAD_R);
+        assert_eq!(browse.right(), card_right - PAD);
+        assert_eq!(browse.x - field.right(), 8);
+        assert!(field.x > CONTENT_X + PAD);
         assert_eq!(field.y, browse.y);
     }
 
     #[test]
     fn page1_shortcut_is_one_combo_slot_without_external_modifiers() {
-        for row_y in [76, 120] {
+        for row_y in [TOP_CARD_Y, TOP_CARD_Y + ROW_H] {
             let key = page1_key_rect(row_y);
-            let label = Frame::new(CONTENT_X + PAD_R, row_y, 190, ROW_H);
+            let label = Frame::new(CONTENT_X + PAD, row_y, 190, ROW_H);
             assert_eq!(key.y, row_y + 8);
-            assert_eq!(key.h, 28);
-            assert!(key.w >= 220, "combo slot too narrow: {}", key.w);
-            assert!(key.right() <= content_right(WIN_W) - PAD_R);
+            assert_eq!(key.h, CTRL_H);
+            assert_eq!(key.w, CTRL_W);
+            assert_eq!(key.right(), content_right(WIN_W) - PAD);
             assert!(label.right() < key.x);
         }
+        assert_eq!(page1_card2_y(false), TOP_CARD_Y + 88 + CARD_GAP);
+        assert!(page1_card2_y(true) > page1_card2_y(false));
     }
 
     #[test]
     fn page2_dropdowns_align_and_fit_cards() {
-        let right = content_right(WIN_W) - PAD_R;
-        let card1 = Frame::new(CONTENT_X, 76, content_right(WIN_W) - CONTENT_X, 88);
-        let card2 = Frame::new(CONTENT_X, 180, content_right(WIN_W) - CONTENT_X, 264);
+        let right = content_right(WIN_W) - PAD;
+        let card1 = Frame::new(CONTENT_X, TOP_CARD_Y, content_right(WIN_W) - CONTENT_X, 88);
+        let card2 = Frame::new(CONTENT_X, 168, content_right(WIN_W) - CONTENT_X, 264);
         let dd_t = page2_target_dropdown(WIN_W);
         let dd_f = page2_fps_dropdown(WIN_W);
         let dd_r = page2_res_dropdown(WIN_W);
@@ -4004,14 +4005,14 @@ mod tests {
 
         for dd in [dd_t, dd_f, dd_r, dd_c, dd_b] {
             assert_eq!(dd.right(), right);
-            assert_eq!(dd.w, 180);
-            assert_eq!(dd.h, 28);
+            assert_eq!(dd.w, CTRL_W);
+            assert_eq!(dd.h, CTRL_H);
         }
-        assert!(dd_t.y >= card1.y + 8 && dd_t.bottom() + 8 <= card1.y + ROW_H);
-        assert!(card2.y > card1.bottom());
+        assert_eq!(card2.y - card1.bottom(), CARD_GAP);
+        assert_eq!(page2_custom_w().x, right - CTRL_W);
         assert_eq!(page2_custom_h().right(), right);
-        assert!(page2_custom_w().right() < page2_custom_h().x);
-        assert_eq!(page2_row_y(5) + PAGE2_CURSOR_ROW_H, card2.bottom());
+        assert_eq!(page2_custom_h().right() - page2_custom_w().x, CTRL_W);
+        assert_eq!(page2_row_y(5) + ROW_H, card2.bottom());
         assert!(card2.bottom() + 20 <= WIN_H);
     }
 
@@ -4057,39 +4058,35 @@ mod tests {
             .max()
             .unwrap_or(0);
 
-        let scene = Frame::new(204, 92, 272, 153);
-        let left = Frame::new(CONTENT_X, 76, 300, 230);
+        let scene = Frame::new(CONTENT_X + 32, 72, 208, 117);
+        let left = Frame::new(CONTENT_X, TOP_CARD_Y, PAGE3_LEFT_W, PAGE3_TOP_H);
         let border_row = page3_border_dropdown();
-        let right = Frame::new(502, 76, 256, 230);
-        let label = Frame::new(right.x + PAD_R, page3_toggle_row(0) + 4, 168, ROW_H);
-        let track = Frame::new(right.right() - PAD_R - 38, page3_toggle_row(0) + (page3_toggle_h() - 22) / 2, 38, 22);
-        let sound = Frame::new(CONTENT_X, 318, content_right(WIN_W) - CONTENT_X, 56);
+        let right = Frame::new(PAGE3_RIGHT_X, TOP_CARD_Y, PAGE3_RIGHT_W, PAGE3_TOP_H);
+        let label = Frame::new(right.x + PAD, page3_toggle_row(0), 192, ROW_H);
+        let track = Frame::new(right.right() - PAD - TOGGLE_W, page3_toggle_row(0) + (ROW_H - TOGGLE_H) / 2, TOGGLE_W, TOGGLE_H);
+        let sound = Frame::new(CONTENT_X, PAGE3_SOUND_Y, content_right(WIN_W) - CONTENT_X, ROW_H);
         let sound_row = page3_sound_dropdown(WIN_W);
-        let mic = Frame::new(CONTENT_X, 386, content_right(WIN_W) - CONTENT_X, 148);
+        let mic = Frame::new(CONTENT_X, PAGE3_AUDIO_CARD_Y, content_right(WIN_W) - CONTENT_X, 132);
         let mic_row = page3_mic_dropdown(WIN_W);
 
         assert_eq!(scene.w * 9, scene.h * 16);
-        assert!(scene.h > 108);
-        assert!(scene.w * scene.h > 258 * 108);
-        assert!(left.right() <= right.x);
-        assert!(right.right() <= content_right(WIN_W));
-        assert!(left.bottom() <= WIN_H - 20);
-        assert!(border_row.bottom() + 10 <= left.bottom(), "border row touches card bottom");
+        assert_eq!(left.w, right.w);
+        assert_eq!(right.x - left.right(), CARD_GAP);
+        assert_eq!(right.right(), content_right(WIN_W));
+        assert_eq!(page3_toggle_row(3), PAGE3_DIVIDER_Y);
+        assert_eq!(sound.y - left.bottom(), CARD_GAP);
+        assert_eq!(mic.y - sound.bottom(), CARD_GAP);
+        assert!(border_row.bottom() + 8 <= left.bottom());
         assert!(measured <= label.w, "measured={}, label_w={}", measured, label.w);
-        assert!(label.w >= 152, "fallback-safe label_w={}", label.w);
         assert!(label.right() + 8 <= track.x);
-        assert!(right.bottom() == 306);
         for i in 0..4 {
             let row = page3_toggle_row(i);
-            let row_label = Frame::new(right.x + PAD_R, row + 4, 168, ROW_H);
-            let row_track = Frame::new(right.right() - PAD_R - 38, row + (page3_toggle_h() - 22) / 2, 38, 22);
             assert!(row >= right.y && row + page3_toggle_h() <= right.bottom(), "row {i} outside card");
-            assert!(row_label.right() + 8 <= row_track.x, "row {i} label overlaps toggle");
         }
-        assert!(sound.y > left.bottom());
-        assert!(sound_row.y >= sound.y + 10 && sound_row.bottom() + 10 <= sound.bottom());
-        assert!(mic.y > sound.bottom());
-        assert!(mic_row.bottom() + 16 <= mic.bottom());
+        assert_eq!(sound_row.w, CTRL_W);
+        assert_eq!(mic_row.w, CTRL_W);
+        assert_eq!(sound_row.right(), content_right(WIN_W) - PAD);
+        assert_eq!(mic_row.right(), content_right(WIN_W) - PAD);
         assert!(mic.bottom() + 20 <= WIN_H);
     }
 
@@ -4099,10 +4096,9 @@ mod tests {
         let edit = edit_inner(field);
         let top = edit.y - field.y;
         let bottom = field.bottom() - edit.bottom();
-        // 原生单行 EDIT 的文字贴控件顶部排；控件中心比字段中心低 2px，文字才和标签、按钮同一基线。
         assert_eq!(top, 6);
-        assert_eq!(bottom, 2);
-        assert_eq!(edit.h, 20);
+        assert_eq!(bottom, 4);
+        assert_eq!(edit.h, 18);
         assert!(edit.bottom() <= field.bottom());
     }
 
@@ -4110,26 +4106,15 @@ mod tests {
     fn layout_holds_at_common_logical_dpi_scales() {
         for scale in [1.0f32, 1.25, 1.5] {
             let scale_i = |v: i32| (v as f32 * scale).round() as i32;
-            let scene_logical = Frame::new(204, 92, 272, 153);
+            let scene_logical = Frame::new(CONTENT_X + 32, 72, 208, 117);
             let scene = Frame::new(scale_i(scene_logical.x), scale_i(scene_logical.y), scale_i(scene_logical.w), scale_i(scene_logical.h));
-            let left = Frame::new(scale_i(CONTENT_X), scale_i(76), scale_i(300), scale_i(230));
-            let right = Frame::new(scale_i(502), scale_i(76), scale_i(256), scale_i(230));
-            let row_y = page3_toggle_row(0);
-            let label = Frame::new(right.x + scale_i(PAD_R), scale_i(row_y + 4), scale_i(168), scale_i(ROW_H));
-            let track = Frame::new(
-                right.right() - scale_i(PAD_R) - scale_i(38),
-                scale_i(row_y) + (scale_i(page3_toggle_h()) - scale_i(22)) / 2,
-                scale_i(38),
-                scale_i(22),
-            );
-
+            let left = Frame::new(scale_i(CONTENT_X), scale_i(TOP_CARD_Y), scale_i(PAGE3_LEFT_W), scale_i(PAGE3_TOP_H));
+            let right = Frame::new(scale_i(PAGE3_RIGHT_X), scale_i(TOP_CARD_Y), scale_i(PAGE3_RIGHT_W), scale_i(PAGE3_TOP_H));
             assert_eq!(scene_logical.w * 9, scene_logical.h * 16);
             assert!(i32::abs(scene.w * 9 - scene.h * 16) <= 16, "scale {scale}");
             assert!(left.right() <= right.x, "scale {scale}");
             assert!(right.right() <= scale_i(content_right(WIN_W)), "scale {scale}");
-            assert!(label.right() + scale_i(8) <= track.x, "scale {scale}");
-            assert!(scene.right() <= right.x || scene.bottom() <= left.y, "scale {scale}");
-            assert!(scene.bottom() + scale_i(8) <= scale_i(258), "scale {scale}");
+            assert!(scene.bottom() <= scale_i(PAGE3_DIVIDER_Y), "scale {scale}");
         }
     }
 
@@ -4168,8 +4153,7 @@ mod tests {
                 dropdown_highlight: 1,
                 capture_slot: None,
                 focus_edit: None,
-                dirty: true,
-                save_anim: 1.0,
+                saved_toast_alpha: 0.0,
                 egg_anim: 0.0,
                 nav_y_anim: nav_rect(2).y as f32,
                 toggle_anims: toggle_anims_from_draft(&draft),
@@ -4201,9 +4185,9 @@ mod tests {
                 focus_edit: None,
                 capture_slot: None,
                 last_brand_click: None,
-                dirty: true,
                 suppress_change: false,
-                save_anim: 1.0,
+                saved_toast_alpha: 0.0,
+                saved_toast_fading: false,
                 egg_anim: 0.0,
                 nav_y_anim: nav_rect(2).y as f32,
                 toggle_anims,
@@ -4267,9 +4251,9 @@ mod tests {
             focus_edit: None,
             capture_slot: None,
             last_brand_click: None,
-            dirty: false,
             suppress_change: false,
-            save_anim: 0.0,
+            saved_toast_alpha: 0.0,
+            saved_toast_fading: false,
             egg_anim: 0.0,
             nav_y_anim: nav_rect(page).y as f32,
             toggle_anims,
@@ -4315,7 +4299,7 @@ mod tests {
         draft.record_microphone = false;
         let st = make_test_ui_state(3, draft);
         let zones = hit_zones(&st);
-        let right = content_right(WIN_W) - PAD_R;
+        let right = content_right(WIN_W) - PAD;
         let sys_zone = zones.iter().find(|(_, a)| *a == Action::Toggle(ID_SOUND_SYSTEM)).unwrap().0;
         let mic_zone = zones.iter().find(|(_, a)| *a == Action::Toggle(ID_MIC)).unwrap().0;
         assert_eq!(sys_zone, toggle_zone(right, PAGE3_AUDIO_CARD_Y, ROW_H));

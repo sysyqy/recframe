@@ -841,33 +841,42 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
         };
         (app.hwnd.0, app.registered_start, app.registered_pause, app.settings.clone())
     };
-    unregister_all(hwnd);
-    let (start_ok, pause_ok, errors) = register_hotkeys(hwnd, &new_settings);
-    if !errors.is_empty() {
+    let hotkeys_changed = new_settings.start_stop != old_settings.start_stop
+        || new_settings.pause_resume != old_settings.pause_resume
+        || old_start.is_none()
+        || old_pause.is_none();
+    let (start_ok, pause_ok) = if hotkeys_changed {
         unregister_all(hwnd);
-        let mut restored_start = None;
-        let mut restored_pause = None;
-        unsafe {
-            if let Some(combo) = old_start {
-                if RegisterHotKey(Some(hwnd), HOTKEY_START, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok() {
-                    restored_start = Some(combo);
+        let (s_ok, p_ok, errors) = register_hotkeys(hwnd, &new_settings);
+        if !errors.is_empty() {
+            unregister_all(hwnd);
+            let mut restored_start = None;
+            let mut restored_pause = None;
+            unsafe {
+                if let Some(combo) = old_start {
+                    if RegisterHotKey(Some(hwnd), HOTKEY_START, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok() {
+                        restored_start = Some(combo);
+                    }
+                }
+                if let Some(combo) = old_pause {
+                    if RegisterHotKey(Some(hwnd), HOTKEY_PAUSE, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok() {
+                        restored_pause = Some(combo);
+                    }
                 }
             }
-            if let Some(combo) = old_pause {
-                if RegisterHotKey(Some(hwnd), HOTKEY_PAUSE, HOT_KEY_MODIFIERS(combo.modifiers), combo.key).is_ok() {
-                    restored_pause = Some(combo);
+            if let Ok(mut guard) = APP.lock() {
+                if let Some(app) = guard.as_mut() {
+                    app.registered_start = restored_start;
+                    app.registered_pause = restored_pause;
                 }
             }
+            return Err(errors.join("\n"));
         }
-        if let Ok(mut guard) = APP.lock() {
-            if let Some(app) = guard.as_mut() {
-                app.registered_start = restored_start;
-                app.registered_pause = restored_pause;
-            }
-        }
-        return Err(errors.join("\n"));
-    }
-    if !isolated_test_env() {
+        (s_ok, p_ok)
+    } else {
+        (old_start, old_pause)
+    };
+    if !isolated_test_env() && new_settings.autostart != old_settings.autostart {
         if let Err(err) = autostart::reconcile(new_settings.autostart) {
             log::error(format!("开机启动项设置失败：{err}"));
             return Err(format!("开机启动项设置失败：{err}"));
@@ -890,7 +899,9 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
     } else {
         None
     };
-    ensure_hold_hook(new_settings.hold_stop_ms != 0);
+    if new_settings.hold_stop_ms != old_settings.hold_stop_ms {
+        ensure_hold_hook(new_settings.hold_stop_ms != 0);
+    }
     log::info(format!(
         "设置已更新：保存目录={}，帧率={}，分辨率={}，编码={:?}，目标={}，倒计时={}秒，开机启动={}，边框={}({:?})，边框录入成片={}，时间码录入成片={}，提示音={:?}，复制视频文件={}，保存通知={}，长按停止={}ms，自动更新={}，摄像头={}",
         new_settings.output_dir.display(),
@@ -914,7 +925,7 @@ pub fn apply_ui_settings(new_settings: Settings) -> std::result::Result<(), Stri
     if new_settings.auto_update && !old_settings.auto_update {
         spawn_update_check(hwnd);
     }
-    if state_after == Some(RecordingState::Idle) {
+    if state_after == Some(RecordingState::Idle) && hotkeys_changed {
         update_tray_state(hwnd, RecordingState::Idle, "RECFrame");
     }
     Ok(())
