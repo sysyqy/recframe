@@ -1,4 +1,11 @@
 window.RECFRAME_TEXT_EN = {
+  "v0.6.2": "v0.6.2",
+  "设置页 ClearType 锐化与重排对齐，移除卡顿缩略图并接入丝滑阻尼动效": "Sharper ClearType Settings, aligned layout, remove laggy thumbnail, smooth damped motion",
+  "设置页与弹窗全面切换为 ClearType 子像素渲染并规整为整数像素字号，消除文字模糊感。": "Switched Settings and modals to ClearType subpixel rendering with crisp integer pixel font sizes.",
+  "移除「画面」页每 3 秒抓屏的伪实时缩略图定时器，消除切页与悬停卡顿；统一「画面」与「声音与取景」下拉框宽度、44px 行高与右缘对齐。": "Removed the 3-second pseudo-live thumbnail timer on the Picture page to eliminate UI stutter; unified dropdown widths, 44 px rows, and right-edge alignment.",
+  "智能画质码率上限提升至 120 Mbps，体积估算实时标出输出分辨率、帧率与屏幕上限；单击左上角图标即刻响应。": "Raised Smart Quality bitrate cap to 120 Mbps with live resolution, FPS, and screen-cap size estimates; made top-left logo click respond immediately.",
+  "侧栏导航、开关滑块、保存按钮与设置窗弹窗接入可打断指数阻尼与空间景深过渡，优化 60 FPS 动画渲染速度。": "Added interruptible damped motion to sidebar nav, toggles, save bar, and depth-scaled modal dialogs, and accelerated 60 FPS rounded-rect painting.",
+  "单文件 403.0 KB": "403.0 KB single exe",
   "v0.6.1": "v0.6.1",
   "修复暂停恢复音画同步、设置页命中偏移与时间码复现": "Fix pause/resume A/V sync, Settings hit zone, and timer re-show",
   "修复暂停后再继续时重复扣除暂停时长导致的视频丢帧与音画不同步。": "Fixed dropped frames and A/V drift caused by subtracting pause duration twice after resume.",
