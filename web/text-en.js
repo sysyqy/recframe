@@ -1,4 +1,10 @@
 window.RECFRAME_TEXT_EN = {
+  "v0.6.5": "v0.6.5",
+  "支持侧边栏折叠与摄像头画中画，修复下拉丢字并压缩运行缓存": "Collapsible sidebar, camera PiP, dropdown edit fix, and tighter buffers",
+  "设置页左上角新增侧边栏折叠按钮，可在 176 px 与 64 px 之间平滑切换，图标保持对齐纵轴且内容卡片同步展宽。": "Added a sidebar collapse button in the Settings header that smoothly animates between 176 px and 64 px while keeping icons aligned and widening content cards.",
+  "修复展开下拉菜单时隐藏不重叠输入框（如自定义分辨率、自定义码率与倒计时）的问题；新增「摄像头」设置页，接入 Media Foundation 与 GPU 双流画中画合成。": "Fixed dropdown menus hiding non-overlapping inputs (custom resolution, bitrate, countdown); added a Camera page powered by Media Foundation and single-pass GPU dual-stream PiP.",
+  "缩减采集帧池（18→8）与编码通道深度（16→6），关闭强制低延迟并显式无 B 帧优化画质与体积，实测 1080p60 平均帧率精确 60/1、VFR 抖动归零。": "Shrank capture pool (18→8) and encoder queue (16→6), turned off forced low-latency with explicit zero B-frames for better quality-per-MB, keeping exact 60/1 avg FPS and zero VFR jitter at 1080p60.",
+  "单文件 426.0 KB": "426.0 KB single exe",
   "v0.6.4": "v0.6.4",
   "设置页重构为即时生效、统一 8 px 栅格与三档字号对齐": "Settings rebuilt with instant apply, 8 px grid, and unified typography",
   "移除左下角常驻「保存更改 / 已保存」按钮及关闭确认弹窗；所有开关、下拉选项、快捷键与目录修改立刻生效，仅在版本号上方轻显「已生效」1.2 秒后淡出。": "Removed the persistent bottom-left Save/Saved box and close prompt; all changes apply immediately with a subtle 1.2s toast above the version label.",
