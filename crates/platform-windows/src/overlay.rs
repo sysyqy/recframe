@@ -1,53 +1,77 @@
 //! 录制边框与迷你 Tally 时间码：4 条独立超薄直角纯色窗口 + 1 个紧凑时间码药丸。
 //!
 //! 严格还原 Sony 相机/电影机「强调显示录制」的纯粹长方形红框：
-//! - 4 条边通过 SetWindowPos + SetLayeredWindowAttributes 绘制，0 全屏像素缓冲（省 99.9%+ 内存）；
-//! - 展开、暂停变色、收束全部使用可实时打断的指数阻尼动画，任意时刻按热键都会从当前状态平滑转向；
+//! - 4 条边通过持久 UpdateLayeredWindow 位图表面提交给 DWM，切窗时绝不触发 WM_PAINT 闪空；
+//! - 覆盖层线程使用 MsgWaitForMultipleObjectsEx 即时响应 Win32 消息与控制命令；
+//! - 仅当外部可见置顶窗口真正压到红框上方时，用 DeferWindowPos 原子抬升，消除定期重排闪烁；
 //! - 默认用 SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) 排除在成片之外；排除失败则自动隐藏。
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use recframe_core::log;
 use windows::core::{BOOL, PCWSTR};
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DeleteDC, DeleteObject,
-    DrawTextW, EndPaint, FillRect, GetDC, InvalidateRect, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
+    DrawTextW, GetDC, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
     AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
     DIB_RGB_COLORS, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, HDC, HFONT, HGDIOBJ,
-    PAINTSTRUCT, TRANSPARENT,
+    TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{CreateEventW, SetEvent, INFINITE};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, PeekMessageW, RegisterClassExW, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
-    UpdateLayeredWindow, HWND_TOPMOST, LWA_ALPHA, MSG, PM_REMOVE, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE,
-    WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    BeginDeferWindowPos, CreateWindowExW, DefWindowProcW, DeferWindowPos, DestroyWindow, DispatchMessageW,
+    EndDeferWindowPos, GetWindow, GetWindowRect, IsWindowVisible, MsgWaitForMultipleObjectsEx, PeekMessageW,
+    RegisterClassExW, SetWindowDisplayAffinity, ShowWindow, SystemParametersInfoW,
+    TranslateMessage, UpdateLayeredWindow, GW_HWNDPREV, HWND_TOPMOST, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE,
+    QS_ALLINPUT, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOREDRAW,
+    SWP_NOSENDCHANGING, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE,
+    WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::ui;
 
 const EDGE_CLASS: &str = "RECFrameEdge";
 const BAR_CLASS: &str = "RECFrameBarOverlay";
+const RAISE_CHECK_INTERVAL: Duration = Duration::from_millis(400);
 
 /// Sony 电影机/α 系列纯正录制红。
 const REC_COLOR: (u8, u8, u8) = (232, 36, 44);
 const PAUSE_COLOR: (u8, u8, u8) = ui::PAUSE;
 const COUNT_COLOR: (u8, u8, u8) = ui::COUNT;
 
-/// 4 条直角边共享的当前 COLORREF（BGR），仅在颜色变化时原子更新并触发重绘。
-static EDGE_COLORREF: AtomicU32 = AtomicU32::new(rgb_to_colorref(REC_COLOR));
+/// 用于即时唤醒覆盖层消息循环的自动重置 Win32 事件。
+struct WakeEvent(isize);
 
-const fn rgb_to_colorref(c: (u8, u8, u8)) -> u32 {
-    ((c.2 as u32) << 16) | ((c.1 as u32) << 8) | (c.0 as u32)
+impl WakeEvent {
+    fn new() -> Option<Self> {
+        unsafe { CreateEventW(None, false, false, None).ok().map(|h| Self(h.0 as isize)) }
+    }
+
+    fn handle(&self) -> HANDLE {
+        HANDLE(self.0 as *mut c_void)
+    }
+
+    fn signal(&self) {
+        unsafe {
+            let _ = SetEvent(self.handle());
+        }
+    }
+}
+
+impl Drop for WakeEvent {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.handle());
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,23 +100,29 @@ enum OverlayCommand {
     Hide,
 }
 
-/// 发给覆盖层线程的句柄；待机时阻塞等待，0 CPU 占用。
+/// 发给覆盖层线程的句柄；待机时阻塞等待事件与消息，0 CPU 占用。
 pub struct Overlay {
     tx: Mutex<Sender<OverlayCommand>>,
+    wake: Option<Arc<WakeEvent>>,
 }
 
 impl Overlay {
     pub fn spawn() -> Self {
         let (tx, rx) = mpsc::channel();
+        let wake = WakeEvent::new().map(Arc::new);
+        let worker_wake = wake.clone();
         let _ = thread::Builder::new()
             .name("recframe-overlay".to_string())
-            .spawn(move || run(rx));
-        Self { tx: Mutex::new(tx) }
+            .spawn(move || run(rx, worker_wake));
+        Self { tx: Mutex::new(tx), wake }
     }
 
     pub fn show(&self, spec: ShowSpec) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(OverlayCommand::Show(spec));
+        }
+        if let Some(wake) = self.wake.as_ref() {
+            wake.signal();
         }
     }
 
@@ -100,11 +130,17 @@ impl Overlay {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(OverlayCommand::Mode(mode));
         }
+        if let Some(wake) = self.wake.as_ref() {
+            wake.signal();
+        }
     }
 
     pub fn hide(&self) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(OverlayCommand::Hide);
+        }
+        if let Some(wake) = self.wake.as_ref() {
+            wake.signal();
         }
     }
 }
@@ -625,68 +661,136 @@ impl Visual {
     }
 }
 
-fn update_edges(w: Windows, rect: &RECT, progress: f32, alpha: f32, color: (u8, u8, u8), scale: f32, border_px: f32) {
+fn rects_overlap(a: &RECT, b: &RECT) -> bool {
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+fn fill_solid_premul(canvas: &mut Canvas, width: i32, height: i32, color: (u8, u8, u8), alpha: f32) {
+    let w = width.max(1);
+    let h = height.max(1);
+    let au = (alpha.clamp(0.0, 1.0) * 245.0).round().clamp(0.0, 255.0) as u32;
+    let factor = au as f32 / 255.0;
+    let r = (color.0 as f32 * factor).round().clamp(0.0, 255.0) as u32;
+    let g = (color.1 as f32 * factor).round().clamp(0.0, 255.0) as u32;
+    let b = (color.2 as f32 * factor).round().clamp(0.0, 255.0) as u32;
+    let px = (au << 24) | (r << 16) | (g << 8) | b;
+    canvas.resize(w, h);
+    canvas.pixels.fill(px);
+}
+
+fn edge_visual_changed(
+    last_progress: f32,
+    last_alpha: f32,
+    last_color: (u8, u8, u8),
+    last_rect: Option<RECT>,
+    progress: f32,
+    alpha: f32,
+    color: (u8, u8, u8),
+    rect: RECT,
+) -> bool {
+    last_progress.is_nan()
+        || (progress - last_progress).abs() > 0.002
+        || (alpha - last_alpha).abs() > 0.004
+        || color != last_color
+        || last_rect != Some(rect)
+}
+
+fn update_edges(
+    w: Windows,
+    edge_surfaces: &mut [LayeredSurface; 4],
+    edge_canvas: &mut Canvas,
+    rect: &RECT,
+    progress: f32,
+    alpha: f32,
+    color: (u8, u8, u8),
+    scale: f32,
+    border_px: f32,
+) {
     let total_w = (rect.right - rect.left).max(4);
     let total_h = (rect.bottom - rect.top).max(4);
     let p = progress.clamp(0.0, 1.0);
     let t = ((border_px.max(1.0) * scale) * (0.55 + 0.45 * p)).round().clamp(2.0, 14.0) as i32;
-    // 几何始终是整屏边框：进入动画只动透明度和厚度，四边不再向中心缩成小方框。
-    let cur_w = total_w;
-    let cur_h = total_h;
-    let off_x = 0;
-    let off_y = 0;
 
-    let alpha_u8 = (alpha.clamp(0.0, 1.0) * 245.0).round() as u8;
-    let cr = rgb_to_colorref(color);
-    let color_changed = EDGE_COLORREF.swap(cr, Ordering::Relaxed) != cr;
+    // 0=上边，1=右边，2=下边，3=左边（严格直角长方形纯色边，经由 UpdateLayeredWindow 原子提交给 DWM）。
+    fill_solid_premul(edge_canvas, total_w, t, color, alpha);
+    edge_surfaces[0].present(w.edges[0], rect.left, rect.top, edge_canvas);
+    edge_surfaces[2].present(w.edges[2], rect.left, rect.bottom - t, edge_canvas);
 
-    // 0=上边，1=右边，2=下边，3=左边（严格直角长方形纯色边）
-    let geoms = [
-        (rect.left + off_x, rect.top, cur_w, t),
-        (rect.right - t, rect.top + off_y, t, cur_h),
-        (rect.left + off_x, rect.bottom - t, cur_w, t),
-        (rect.left, rect.top + off_y, t, cur_h),
-    ];
+    fill_solid_premul(edge_canvas, t, total_h, color, alpha);
+    edge_surfaces[1].present(w.edges[1], rect.right - t, rect.top, edge_canvas);
+    edge_surfaces[3].present(w.edges[3], rect.left, rect.top, edge_canvas);
+}
 
-    unsafe {
-        for (edge, (x, y, ew, eh)) in w.edges.iter().zip(geoms.into_iter()) {
-            let _ = SetLayeredWindowAttributes(*edge, COLORREF(0), alpha_u8, LWA_ALPHA);
-            let _ = SetWindowPos(*edge, Some(HWND_TOPMOST), x, y, ew, eh, SWP_NOACTIVATE);
-            if color_changed {
-                let _ = InvalidateRect(Some(*edge), None, false);
+fn is_own_window(w: Windows, hwnd: HWND) -> bool {
+    hwnd == w.bar || w.edges.iter().any(|e| *e == hwnd)
+}
+
+/// 检查是否有外部可见置顶窗口真正压到红框或时间码上方，避免无意义地定期重排 Z 序引发闪烁。
+fn needs_raise(w: Windows, border_ok: bool, bar_ok: bool) -> bool {
+    let mut targets = Vec::with_capacity(5);
+    if border_ok {
+        for edge in &w.edges {
+            let mut r = RECT::default();
+            if unsafe { GetWindowRect(*edge, &mut r) }.is_ok() {
+                targets.push(r);
             }
         }
     }
+    if bar_ok {
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(w.bar, &mut r) }.is_ok() {
+            targets.push(r);
+        }
+    }
+    if targets.is_empty() {
+        return false;
+    }
+    let anchor = if border_ok { w.edges[0] } else { w.bar };
+    unsafe {
+        let mut cur = GetWindow(anchor, GW_HWNDPREV).ok();
+        while let Some(h) = cur {
+            if h.0.is_null() {
+                break;
+            }
+            if !is_own_window(w, h) && IsWindowVisible(h).as_bool() {
+                let mut ext = RECT::default();
+                if GetWindowRect(h, &mut ext).is_ok() && targets.iter().any(|tr| rects_overlap(tr, &ext)) {
+                    return true;
+                }
+            }
+            cur = GetWindow(h, GW_HWNDPREV).ok();
+        }
+    }
+    false
 }
 
-/// 重新把边框/时间码提到 topmost 组最上层。
-/// 任务栏本身也是 topmost，点击任务栏后它会压到普通置顶窗口之上；录制期间低频重提一次保证红框不被任务栏盖住。
+/// 仅在确认被外部置顶窗口遮挡时，用 DeferWindowPos 在同一 DWM 帧内原子抬升覆盖层窗口。
 fn raise_overlay(w: Windows, border_ok: bool, bar_ok: bool) {
+    if !needs_raise(w, border_ok, bar_ok) {
+        return;
+    }
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOREDRAW | SWP_NOSENDCHANGING;
     unsafe {
+        let Ok(mut hdwp) = BeginDeferWindowPos(5) else {
+            return;
+        };
         if border_ok {
             for edge in &w.edges {
-                let _ = SetWindowPos(
-                    *edge,
-                    Some(HWND_TOPMOST),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
-                );
+                if let Ok(next) = DeferWindowPos(hdwp, *edge, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) {
+                    hdwp = next;
+                } else {
+                    return;
+                }
             }
         }
         if bar_ok {
-            let _ = SetWindowPos(
-                w.bar,
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
-            );
+            if let Ok(next) = DeferWindowPos(hdwp, w.bar, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) {
+                hdwp = next;
+            } else {
+                return;
+            }
         }
+        let _ = EndDeferWindowPos(hdwp);
     }
 }
 
@@ -706,157 +810,193 @@ fn show_edges(w: Windows) {
     }
 }
 
-fn run(rx: Receiver<OverlayCommand>) {
+fn pump_messages() {
+    let mut pump = MSG::default();
+    unsafe {
+        while PeekMessageW(&mut pump, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&pump);
+            DispatchMessageW(&pump);
+        }
+    }
+}
+
+fn wait_for_event_or_message(wake: Option<&WakeEvent>, timeout_ms: u32) {
+    unsafe {
+        if let Some(wake) = wake {
+            let handles = [wake.handle()];
+            let _ = MsgWaitForMultipleObjectsEx(Some(&handles), timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        } else {
+            let _ = MsgWaitForMultipleObjectsEx(None, timeout_ms.min(16), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
+    }
+}
+
+fn run(rx: Receiver<OverlayCommand>, wake: Option<Arc<WakeEvent>>) {
     let mut windows: Option<Windows> = None;
     let mut visual: Option<Visual> = None;
     let mut bar_canvas = Canvas::new(1, 1);
     let mut bar_surface = LayeredSurface::new();
+    let mut edge_canvas = Canvas::new(1, 1);
+    let mut edge_surfaces = [
+        LayeredSurface::new(),
+        LayeredSurface::new(),
+        LayeredSurface::new(),
+        LayeredSurface::new(),
+    ];
     let mut gdi: Option<Gdi> = None;
     let mut last_progress = f32::NAN;
     let mut last_alpha = f32::NAN;
     let mut last_color = (0u8, 0u8, 0u8);
+    let mut last_rect: Option<RECT> = None;
     let mut last_raise = Instant::now();
     let mut bar_shown = false;
 
     loop {
-        let first = match rx.recv() {
-            Ok(command) => command,
-            Err(_) => break,
-        };
-        if !handle_command(
-            first,
-            &mut windows,
-            &mut visual,
-            &mut gdi,
-            &mut last_progress,
-            &mut last_alpha,
-            &mut bar_shown,
-        ) {
-            break;
-        }
-        let mut wait_ms = 16u64;
+        pump_messages();
+        let mut disconnected = false;
         loop {
-            if visual.is_none() {
-                break;
-            }
-            let mut pump = MSG::default();
-            unsafe {
-                while PeekMessageW(&mut pump, None, 0, 0, PM_REMOVE).as_bool() {
-                    let _ = TranslateMessage(&pump);
-                    DispatchMessageW(&pump);
-                }
-            }
-            match rx.recv_timeout(Duration::from_millis(wait_ms)) {
+            match rx.try_recv() {
                 Ok(command) => {
                     if !handle_command(
                         command,
                         &mut windows,
                         &mut visual,
                         &mut gdi,
+                        &mut edge_surfaces,
+                        &mut edge_canvas,
                         &mut last_progress,
                         &mut last_alpha,
+                        &mut last_rect,
                         &mut bar_shown,
                     ) {
                         return;
                     }
-                    if visual.is_none() {
-                        break;
-                    }
                 }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-            let Some(state) = visual.as_mut() else { break };
-            let now = Instant::now();
-            let dt = now.saturating_duration_since(state.last_tick).min(Duration::from_millis(80));
-            state.last_tick = now;
-            state.tick(dt);
-
-            if state.finished() {
-                if let Some(w) = windows.take() {
-                    unsafe {
-                        for edge in w.edges {
-                            let _ = DestroyWindow(edge);
-                        }
-                        let _ = DestroyWindow(w.bar);
-                    }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
                 }
-                visual = None;
-                gdi = None;
-                bar_surface = LayeredSurface::new();
-                bar_canvas = Canvas::new(1, 1);
-                bar_shown = false;
-                last_progress = f32::NAN;
-                last_alpha = f32::NAN;
-                break;
             }
-            let Some(w) = windows.as_ref() else { continue };
-            if now.duration_since(last_raise) >= Duration::from_millis(180) {
-                raise_overlay(*w, state.border_ok, state.bar_ok);
-                last_raise = now;
-            }
-            let scale = dpi_scale(*w);
-            if gdi.as_ref().map(|g| (g.scale - scale).abs() > 0.05).unwrap_or(true) {
-                gdi = unsafe { Gdi::new(scale) };
-            }
-            let Some(gdi_ref) = gdi.as_ref() else { continue };
-
-            let color = state.color_u8();
-            let alpha = state.alpha;
-            let progress = state.progress;
-
-            let edge_changed = last_progress.is_nan()
-                || (progress - last_progress).abs() > 0.002
-                || (alpha - last_alpha).abs() > 0.004
-                || color != last_color;
-            if state.border_ok && edge_changed {
-                update_edges(*w, &state.spec.rect, progress, alpha, color, scale, state.spec.border_px);
-                last_progress = progress;
-                last_alpha = alpha;
-                last_color = color;
-            }
-
-            if state.bar_ok {
-                let second = state.elapsed.as_secs();
-                let pulse = matches!(state.mode, OverlayMode::Recording) && state.animated;
-                let need_bar = edge_changed || pulse || second != state.last_second || state.last_second == u64::MAX;
-                if need_bar {
-                    render_bar(&mut bar_canvas, gdi_ref, state, scale, alpha, color);
-                    let (bar_x, bar_y) = bar_position(&state.spec, bar_canvas.width, bar_canvas.height, scale);
-                    bar_surface.present(w.bar, bar_x, bar_y, &bar_canvas);
-                    state.last_second = second;
-                    if !bar_shown {
-                        unsafe {
-                            let _ = ShowWindow(w.bar, SW_SHOWNOACTIVATE);
-                        }
-                        bar_shown = true;
-                    }
-                }
-            } else if bar_shown {
-                unsafe {
-                    let _ = ShowWindow(w.bar, SW_HIDE);
-                }
-                bar_shown = false;
-            }
-
-            wait_ms = if state.is_transitioning() || state.exiting {
-                16
-            } else if matches!(state.mode, OverlayMode::Recording) && state.animated {
-                75
-            } else {
-                150
-            };
         }
+        if disconnected {
+            return;
+        }
+        if visual.is_none() {
+            wait_for_event_or_message(wake.as_deref(), INFINITE);
+            continue;
+        }
+
+        let Some(state) = visual.as_mut() else {
+            continue;
+        };
+        let now = Instant::now();
+        let dt = now.saturating_duration_since(state.last_tick).min(Duration::from_millis(80));
+        state.last_tick = now;
+        state.tick(dt);
+
+        if state.finished() {
+            if let Some(w) = windows.take() {
+                unsafe {
+                    for edge in w.edges {
+                        let _ = DestroyWindow(edge);
+                    }
+                    let _ = DestroyWindow(w.bar);
+                }
+            }
+            visual = None;
+            gdi = None;
+            bar_surface = LayeredSurface::new();
+            bar_canvas = Canvas::new(1, 1);
+            edge_surfaces = [
+                LayeredSurface::new(),
+                LayeredSurface::new(),
+                LayeredSurface::new(),
+                LayeredSurface::new(),
+            ];
+            edge_canvas = Canvas::new(1, 1);
+            bar_shown = false;
+            last_progress = f32::NAN;
+            last_alpha = f32::NAN;
+            last_rect = None;
+            continue;
+        }
+        let Some(w) = windows.as_ref() else {
+            wait_for_event_or_message(wake.as_deref(), 16);
+            continue;
+        };
+        if now.duration_since(last_raise) >= RAISE_CHECK_INTERVAL {
+            raise_overlay(*w, state.border_ok, state.bar_ok);
+            last_raise = now;
+        }
+        let scale = dpi_scale(*w);
+        if gdi.as_ref().map(|g| (g.scale - scale).abs() > 0.05).unwrap_or(true) {
+            gdi = unsafe { Gdi::new(scale) };
+        }
+        let Some(gdi_ref) = gdi.as_ref() else {
+            wait_for_event_or_message(wake.as_deref(), 16);
+            continue;
+        };
+
+        let color = state.color_u8();
+        let alpha = state.alpha;
+        let progress = state.progress;
+        let rect = state.spec.rect;
+
+        let edge_changed = edge_visual_changed(last_progress, last_alpha, last_color, last_rect, progress, alpha, color, rect);
+        if state.border_ok && edge_changed {
+            update_edges(*w, &mut edge_surfaces, &mut edge_canvas, &rect, progress, alpha, color, scale, state.spec.border_px);
+            last_progress = progress;
+            last_alpha = alpha;
+            last_color = color;
+            last_rect = Some(rect);
+        }
+
+        if state.bar_ok {
+            let second = state.elapsed.as_secs();
+            let pulse = matches!(state.mode, OverlayMode::Recording) && state.animated;
+            let need_bar = edge_changed || pulse || second != state.last_second || state.last_second == u64::MAX;
+            if need_bar {
+                render_bar(&mut bar_canvas, gdi_ref, state, scale, alpha, color);
+                let (bar_x, bar_y) = bar_position(&state.spec, bar_canvas.width, bar_canvas.height, scale);
+                bar_surface.present(w.bar, bar_x, bar_y, &bar_canvas);
+                state.last_second = second;
+                if !bar_shown {
+                    unsafe {
+                        let _ = ShowWindow(w.bar, SW_SHOWNOACTIVATE);
+                    }
+                    bar_shown = true;
+                }
+            }
+        } else if bar_shown {
+            unsafe {
+                let _ = ShowWindow(w.bar, SW_HIDE);
+            }
+            bar_shown = false;
+        }
+
+        let wait_ms = if state.is_transitioning() || state.exiting {
+            16
+        } else if matches!(state.mode, OverlayMode::Recording) && state.animated {
+            75
+        } else {
+            150
+        };
+        wait_for_event_or_message(wake.as_deref(), wait_ms);
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_command(
     command: OverlayCommand,
     windows: &mut Option<Windows>,
     visual: &mut Option<Visual>,
     gdi: &mut Option<Gdi>,
+    edge_surfaces: &mut [LayeredSurface; 4],
+    edge_canvas: &mut Canvas,
     last_progress: &mut f32,
     last_alpha: &mut f32,
+    last_rect: &mut Option<RECT>,
     bar_shown: &mut bool,
 ) -> bool {
     match command {
@@ -869,6 +1009,7 @@ fn handle_command(
             }
             *last_progress = f32::NAN;
             *last_alpha = f32::NAN;
+            *last_rect = None;
 
             let mut state = match visual.take() {
                 Some(mut existing) => {
@@ -887,8 +1028,8 @@ fn handle_command(
             state.border_ok = edges_ok;
             state.bar_ok = apply_affinity(w.bar, state.spec.exclude_bar, "时间码");
             let pre_color = mode_color(state.mode);
-            // 先把四条边定位到最终几何并压到零透明度，再显示，避免首帧在 (0,0) 闪 1×1 小点。
-            update_edges(w, &state.spec.rect, 1.0, state.alpha, pre_color, scale, state.spec.border_px);
+            // 先通过 UpdateLayeredWindow 把四条边定位到最终几何并压到零透明度，再显示，避免首帧闪烁。
+            update_edges(w, edge_surfaces, edge_canvas, &state.spec.rect, 1.0, state.alpha, pre_color, scale, state.spec.border_px);
             if state.border_ok {
                 show_edges(w);
             } else {
@@ -1085,15 +1226,6 @@ fn bar_position(spec: &ShowSpec, bar_w: i32, bar_h: i32, scale: f32) -> (i32, i3
 }
 
 unsafe extern "system" fn edge_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if message == windows::Win32::UI::WindowsAndMessaging::WM_PAINT {
-        let mut ps = PAINTSTRUCT::default();
-        let hdc = BeginPaint(hwnd, &mut ps);
-        let brush = CreateSolidBrush(COLORREF(EDGE_COLORREF.load(Ordering::Relaxed)));
-        let _ = FillRect(hdc, &ps.rcPaint, brush);
-        let _ = DeleteObject(HGDIOBJ(brush.0));
-        let _ = EndPaint(hwnd, &ps);
-        return LRESULT(0);
-    }
     if message == windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND {
         return LRESULT(1);
     }
@@ -1149,5 +1281,15 @@ mod overlay_tests {
         let v = Visual::new(test_spec());
         assert_eq!(v.progress, 1.0);
         assert_eq!(v.target_progress, 1.0);
+    }
+
+    #[test]
+    fn edge_steady_state_skips_redundant_updates() {
+        let r = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        assert!(edge_visual_changed(f32::NAN, f32::NAN, REC_COLOR, None, 1.0, 1.0, REC_COLOR, r));
+        assert!(!edge_visual_changed(1.0, 1.0, REC_COLOR, Some(r), 1.0, 1.0, REC_COLOR, r));
+        assert!(edge_visual_changed(1.0, 1.0, REC_COLOR, Some(r), 1.0, 1.0, PAUSE_COLOR, r));
+        let r2 = RECT { left: 10, top: 10, right: 1290, bottom: 730 };
+        assert!(edge_visual_changed(1.0, 1.0, REC_COLOR, Some(r), 1.0, 1.0, REC_COLOR, r2));
     }
 }

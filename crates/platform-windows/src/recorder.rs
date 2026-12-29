@@ -24,8 +24,8 @@ use crate::targets::{self, ResolvedTarget, TargetChoice};
 use crate::win::{fail, qpc_now, qpc_to_100ns, Threaded};
 
 pub enum Msg {
-    /// 一帧画面样本槽位和它在系统时钟上的位置（100 纳秒）。
-    Video(Threaded<SampleSlot>, i64),
+    /// 一帧画面样本槽位、时间零点（QPC 100ns）、严格单调相对 PTS（100ns）和精确帧时长（100ns）。
+    Video(Threaded<SampleSlot>, i64, i64, i64),
     /// 一段 PCM 和它在系统时钟上的位置（100 纳秒）。
     Audio(AudioPacket),
     Pause,
@@ -556,6 +556,7 @@ fn start_inner(request: StartRequest) -> Result<Recorder> {
     };
     let pixel_fmt = if source.nv12 { "NV12" } else { "RGB32" };
     let sink = FrameSink::new(
+        device.d3d.0.clone(),
         device.context.0.clone(),
         source,
         sender.clone(),
@@ -735,7 +736,7 @@ fn write_session(
                     stopping = true;
                 }
                 match &message {
-                    Msg::Video(_, _) => {
+                    Msg::Video(_, _, _, _) => {
                         in_flight_video.fetch_sub(1, Ordering::Relaxed);
                     }
                     Msg::Audio(_) => {
@@ -836,13 +837,12 @@ struct Writer {
 impl Writer {
     fn handle(&mut self, message: Msg) {
         match message {
-            Msg::Video(slot, raw) => {
+            Msg::Video(slot, origin_100ns, relative, duration) => {
                 if self.paused_since.is_some() || self.abort.is_some() {
                     return;
                 }
-                let origin = *self.origin.get_or_insert(raw);
-                let relative = raw - origin - self.paused_total;
-                if relative < self.last_video {
+                let _ = self.origin.get_or_insert(origin_100ns);
+                if self.video_frames > 0 && relative <= self.last_video {
                     return;
                 }
                 if self.encoder.has_audio() {
@@ -857,7 +857,7 @@ impl Writer {
                         return;
                     }
                 };
-                if let Err(err) = self.encoder.write_video(&sample, relative) {
+                if let Err(err) = self.encoder.write_video(&sample, relative, duration) {
                     let disk_full = is_disk_full(err.hresult);
                     log::error(format!(
                         "写入第 {} 帧失败（本帧 {}，上一帧 {}）：{err}",

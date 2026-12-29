@@ -29,7 +29,7 @@ pub fn wide_path(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
 }
 
-fn qpc_frequency() -> i64 {
+pub fn qpc_frequency() -> i64 {
     static FREQUENCY: OnceLock<i64> = OnceLock::new();
     *FREQUENCY.get_or_init(|| {
         let mut value = 0i64;

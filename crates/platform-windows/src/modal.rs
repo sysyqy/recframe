@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsWindowVisible, KillTimer, LoadCursorW,
     RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW,
     TranslateMessage, MSG, SM_CXSCREEN, SM_CYSCREEN, SPI_GETCLIENTAREAANIMATION, SW_SHOW,
-    WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD, WS_EX_TOOLWINDOW, WS_POPUP,
+    WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_POPUP,
     WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_TIMER,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
 };
@@ -185,7 +185,7 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             if child_of_visible { WINDOW_EX_STYLE(0) } else { WS_EX_TOOLWINDOW },
             PCWSTR(class.as_ptr()),
             PCWSTR(title_wide.as_ptr()),
-            if child_of_visible { WS_CHILD } else { WS_POPUP },
+            if child_of_visible { WS_CHILD | WS_CLIPSIBLINGS } else { WS_POPUP },
             0,
             0,
             0,
@@ -252,11 +252,14 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
 
         let choice = MODAL.lock().ok().and_then(|guard| guard.as_ref().and_then(|state| state.choice)).unwrap_or(cancel);
         let _ = DestroyWindow(hwnd);
+        let _ = MODAL.lock().ok().and_then(|mut guard| guard.take());
         if child_of_visible {
+            if crate::settings_ui::window() == Some(parent) {
+                crate::settings_ui::clear_interaction_and_repaint(parent);
+            }
             let _ = SetForegroundWindow(parent);
         }
         let _ = SetCursor(Some(LoadCursorW(None, windows::Win32::UI::WindowsAndMessaging::IDC_ARROW).unwrap_or_default()));
-        let _ = MODAL.lock().ok().and_then(|mut guard| guard.take());
         choice
     }
 }
@@ -406,9 +409,9 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         return LRESULT(0);
     };
 
-    // 空间景深进场：底层页面按 1.0 -> 0.96 微缩并叠加 34% 暗色遮罩，卡片轻柔浮现。
+    // 保持底层设置页 1:1 比例不缩放，仅叠加柔和压暗遮罩与卡片轻微上浮，避免「检查更新/清理缓存」时出现整体内缩感。
     let eased = ease_out_cubic(state.anim);
-    let dim_alpha = 0.34 * eased;
+    let dim_alpha = 0.28 * eased;
     let bg_ok = state
         .backdrop
         .as_ref()
@@ -416,33 +419,8 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
         .unwrap_or(false);
     if bg_ok {
         let bg = state.backdrop.as_ref().unwrap();
-        let bg_scale = 1.0 - 0.04 * eased;
-        let base_col = dim_pixel(ui::pack_opaque(ui::CANVAS), dim_alpha);
-        if (bg_scale - 1.0).abs() < 0.001 {
-            for (dst, src) in canvas.surface.pixels.iter_mut().zip(bg.iter()) {
-                *dst = dim_pixel(*src, dim_alpha);
-            }
-        } else {
-            let cx = w as f32 * 0.5;
-            let cy = h as f32 * 0.5;
-            let inv_scale = 1.0 / bg_scale;
-            for py in 0..h {
-                let sy = ((py as f32 - cy) * inv_scale + cy).round() as i32;
-                if sy < 0 || sy >= h {
-                    let row = (py * w) as usize;
-                    canvas.surface.pixels[row..row + w as usize].fill(base_col);
-                    continue;
-                }
-                for px in 0..w {
-                    let sx = ((px as f32 - cx) * inv_scale + cx).round() as i32;
-                    let dst = (py * w + px) as usize;
-                    if sx >= 0 && sx < w {
-                        canvas.surface.pixels[dst] = dim_pixel(bg[(sy * w + sx) as usize], dim_alpha);
-                    } else {
-                        canvas.surface.pixels[dst] = base_col;
-                    }
-                }
-            }
+        for (dst, src) in canvas.surface.pixels.iter_mut().zip(bg.iter()) {
+            *dst = dim_pixel(*src, dim_alpha);
         }
     } else {
         canvas.surface.fill(dim_color(ui::CANVAS, dim_alpha));
@@ -471,10 +449,10 @@ unsafe fn paint_modal(hwnd: HWND) -> LRESULT {
     let header_h = pad + (40.0 * s).round() as i32;
     let footer_h = (64.0 * s).round() as i32;
     let base_card_h = (header_h + body_h + footer_h).clamp((196.0 * s).round() as i32, (h - 24).max(196));
-    let card_scale = 0.94 + 0.06 * eased;
-    let scaled_w = (card_w as f32 * card_scale).round() as i32;
-    let scaled_h = (base_card_h as f32 * card_scale).round() as i32;
-    let dy = ((1.0 - eased) * 8.0 * s).round() as i32;
+    // 卡片尺寸在进场期间保持恒定，避免正文逐帧重排抖动；仅做轻柔上浮与透明度过渡。
+    let scaled_w = card_w;
+    let scaled_h = base_card_h;
+    let dy = ((1.0 - eased) * 6.0 * s).round() as i32;
     let card_x = ((w - scaled_w) / 2).max(12);
     let card_y = (((h - scaled_h) / 2) + dy).max(12);
     let card_h = scaled_h;

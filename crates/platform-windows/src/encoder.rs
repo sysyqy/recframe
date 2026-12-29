@@ -114,7 +114,6 @@ pub struct Encoder {
     writer: IMFSinkWriter,
     video_stream: u32,
     audio_stream: Option<u32>,
-    frame_duration: i64,
 }
 
 /// 后台预热 Media Foundation，降低首次按下录屏热键时的 DLL 加载延迟。
@@ -192,10 +191,10 @@ impl Encoder {
         self.audio_stream.is_some()
     }
 
-    pub fn write_video(&self, sample: &IMFSample, time: i64) -> Result<()> {
+    pub fn write_video(&self, sample: &IMFSample, time: i64, duration: i64) -> Result<()> {
         unsafe {
             sample.SetSampleTime(time).map_err(fail("写入画面时间戳"))?;
-            sample.SetSampleDuration(self.frame_duration).map_err(fail("写入画面时长"))?;
+            sample.SetSampleDuration(duration.max(1)).map_err(fail("写入画面时长"))?;
             self.writer.WriteSample(self.video_stream, sample).map_err(fail("写入画面帧"))?;
         }
         Ok(())
@@ -319,7 +318,6 @@ fn build(request: &EncoderRequest, config: WriterConfig) -> Result<Encoder> {
             writer,
             video_stream,
             audio_stream,
-            frame_duration: 10_000_000 / request.fps.max(1) as i64,
         })
     }
 }
@@ -457,6 +455,7 @@ unsafe fn configure_encoder(
         };
         set_u32_prop(&api, &CODECAPI_AVEncVideoMaxKeyframeDistance, keyframe_frames);
         set_u32_prop(&api, &CODECAPI_AVEncCommonQualityVsSpeed, 70);
+        set_bool_prop(&api, &CODECAPI_AVEncCommonLowLatency, true);
         if codec == VideoCodec::H264 {
             set_bool_prop(&api, &CODECAPI_AVEncH264CABACEnable, true);
         }

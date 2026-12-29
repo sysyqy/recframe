@@ -19,7 +19,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, 
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, RedrawWindow, ScreenToClient,
     SetBkColor, SetTextColor, UpdateWindow, HBRUSH, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER, DT_END_ELLIPSIS,
-    DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_TOP, DT_VCENTER, DT_WORDBREAK, RDW_INVALIDATE, RDW_UPDATENOW,
+    DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_TOP, DT_VCENTER, DT_WORDBREAK, RDW_ALLCHILDREN, RDW_INVALIDATE, RDW_UPDATENOW,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -564,6 +564,22 @@ pub(crate) fn modal_backdrop(w: i32, h: i32) -> Option<Vec<u32>> {
     paint_settings_ui(&mut canvas, &st.draft, &st.res, st.scale, &view);
     canvas.read_back_pixels();
     Some(canvas.surface.pixels.clone())
+}
+
+/// 模态弹窗关闭后清空悬停与按下态并立即重绘父设置窗，避免按钮残留高亮或子控件闪残影。
+pub(crate) fn clear_interaction_and_repaint(hwnd: HWND) {
+    if let Ok(mut guard) = UI.lock() {
+        if let Some(st) = guard.as_mut() {
+            if st.hwnd == hwnd {
+                st.hover = None;
+                st.pressed = None;
+            }
+        }
+    }
+    unsafe {
+        invalidate(hwnd);
+        let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    }
 }
 
 pub fn show_startup_hotkey_error(message: String) {

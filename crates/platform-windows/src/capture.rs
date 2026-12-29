@@ -4,13 +4,15 @@
 //! 完成裁剪/缩放并直接输出 NV12，再交给写入线程。静止补帧直接复用上一张已转换的纹理。
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use recframe_core::error::{Error, Result};
 use recframe_core::log;
-use windows::core::{factory, IInspectable, Interface, BOOL};
+use windows::core::{factory, IInspectable, Interface, BOOL, PCWSTR};
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
     Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
@@ -18,7 +20,7 @@ use windows::Graphics::Capture::{
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, RECT};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
 };
@@ -34,22 +36,29 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11VideoProcessorOutputView,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1};
 use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::Threading::{
+    CreateWaitableTimerExW, SetWaitableTimer, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+    TIMER_ALL_ACCESS,
+};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 
 use crate::recorder::Msg;
 use crate::targets::{ResolvedTarget, TargetKind};
-use crate::win::{fail, qpc_now, qpc_to_100ns, Threaded};
+use crate::win::{fail, qpc_frequency, qpc_now, qpc_to_100ns, Threaded};
 
-/// 帧时间和到达时间相差超过这个值（100 纳秒），就改用到达时间。
-const CLOCK_TOLERANCE: i64 = 200_000_000;
-/// 帧池缓冲数（双缓冲降低常驻共享显存）。
-const POOL_BUFFERS: i32 = 2;
+/// 帧池缓冲数（三缓冲，避免 240Hz 下 WGC 帧池饥饿）。
+const POOL_BUFFERS: i32 = 3;
+/// 活跃更新期到达 CFR 网格边界时，最多微等 2ms 迎接即将跨越边界的新帧。
+const PHASE_GRACE_US: u64 = 2_000;
+/// 调度抖动后单轮最多连续补追的槽位数，防止雪崩堆积。
+const MAX_CATCHUP_PER_TICK: u32 = 2;
 /// 样本纹理池固定容量，高于写入通道深度以适配异步硬件编码器。
 const POOL_SLOTS: usize = 18;
 /// DXGI_ADAPTER_DESC1.Flags 里的软件显卡标记。
@@ -714,84 +723,146 @@ impl CaptureSession {
     }
 }
 
-pub struct FrameSink {
-    inner: Mutex<FrameSinkInner>,
-    closed: Arc<AtomicBool>,
-    ticker: Mutex<Option<std::thread::JoinHandle<()>>>,
+/// 精确有理数 CFR 时间轴计算（避免 `10_000_000 / 60 = 166_666` 截断漂移）。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FrameClock {
+    fps: u32,
+    qpc_freq: i64,
 }
 
-/// CFR 定帧节拍器：把真实帧和补帧对齐到统一的 1/fps 真实时间网格（暂停时长统一由 Writer::paused_total 扣除）。
-#[derive(Clone, Debug)]
-struct CfrPacer {
-    slot: i64,
-    base_time: Option<i64>,
-    wall_base: Option<i64>,
-    grid_index: i64,
-    last_emit_wall: Option<i64>,
+impl FrameClock {
+    pub(crate) fn new(fps: u32, qpc_freq: i64) -> Self {
+        Self { fps: fps.max(1), qpc_freq: qpc_freq.max(1) }
+    }
+
+    pub(crate) fn pts_100ns(&self, index: u64) -> i64 {
+        ((index as u128 * 10_000_000) / self.fps as u128) as i64
+    }
+
+    pub(crate) fn duration_100ns(&self, index: u64) -> i64 {
+        (self.pts_100ns(index + 1) - self.pts_100ns(index)).max(1)
+    }
+
+    pub(crate) fn slot_qpc(&self) -> i64 {
+        (self.qpc_freq / self.fps as i64).max(1)
+    }
+
+    pub(crate) fn deadline_qpc(&self, start_qpc: i64, paused_qpc: i64, index: u64) -> i64 {
+        start_qpc + paused_qpc + ((index as i128 * self.qpc_freq as i128) / self.fps as i128) as i64
+    }
 }
 
-impl CfrPacer {
-    fn new(fps: u32) -> Self {
+struct HighResTimer(isize);
+
+impl HighResTimer {
+    fn new() -> Option<Self> {
+        unsafe {
+            let h = CreateWaitableTimerExW(
+                None,
+                PCWSTR::null(),
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                TIMER_ALL_ACCESS.0,
+            )
+            .or_else(|_| CreateWaitableTimerExW(None, PCWSTR::null(), 0, TIMER_ALL_ACCESS.0))
+            .ok()?;
+            Some(Self(h.0 as isize))
+        }
+    }
+
+    fn sleep_until_qpc(&self, target_qpc: i64, qpc_freq: i64) {
+        let remain_qpc = target_qpc - qpc_now();
+        if remain_qpc <= 0 {
+            return;
+        }
+        let remain_100ns = (remain_qpc as i128 * 10_000_000 / qpc_freq.max(1) as i128) as i64;
+        if remain_100ns > 1_500 {
+            let due = -(remain_100ns - 1_000).max(1);
+            unsafe {
+                let h = HANDLE(self.0 as *mut c_void);
+                if SetWaitableTimer(h, &due, 0, None, None, false).is_ok() {
+                    let _ = WaitForSingleObject(h, 200);
+                }
+            }
+        }
+        while qpc_now() < target_qpc {
+            std::hint::spin_loop();
+        }
+    }
+}
+
+impl Drop for HighResTimer {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(HANDLE(self.0 as *mut c_void));
+        }
+    }
+}
+
+struct AtomicCounters {
+    frames: AtomicU64,
+    dropped: AtomicU64,
+    errors: AtomicU64,
+    duplicated: AtomicU64,
+}
+
+impl AtomicCounters {
+    fn new() -> Self {
         Self {
-            slot: 10_000_000 / fps.max(1) as i64,
-            base_time: None,
-            wall_base: None,
-            grid_index: 0,
-            last_emit_wall: None,
+            frames: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
+            errors: AtomicU64::new(0),
+            duplicated: AtomicU64::new(0),
         }
     }
 
-    fn on_frame(&mut self, time: i64, wall: i64) -> Option<i64> {
-        let slot = self.slot;
-        let Some(base) = self.base_time else {
-            self.base_time = Some(time);
-            self.wall_base = Some(wall);
-            self.grid_index = 0;
-            self.last_emit_wall = Some(wall);
-            return Some(time);
-        };
-        let k = (time - base + slot / 4).div_euclid(slot);
-        if k <= self.grid_index {
-            return None;
+    fn snapshot(&self) -> FrameCounters {
+        FrameCounters {
+            frames: self.frames.load(Ordering::Relaxed),
+            dropped: self.dropped.load(Ordering::Relaxed),
+            errors: self.errors.load(Ordering::Relaxed),
+            duplicated: self.duplicated.load(Ordering::Relaxed),
         }
-        self.grid_index = k;
-        self.last_emit_wall = Some(wall);
-        Some(base + k * slot)
-    }
-
-    fn on_gap(&mut self, wall: i64) -> Option<i64> {
-        let base = self.base_time?;
-        let wall_base = self.wall_base?;
-        let last_wall = self.last_emit_wall?;
-        let slot = self.slot;
-        if wall - last_wall < slot + slot / 2 {
-            return None;
-        }
-        // 静止屏或暂停恢复到静止画面时，按墙上时钟对齐槽位，确保 Writer 扣除 paused_total 后无丢帧。
-        let wall_k = (wall - wall_base).div_euclid(slot);
-        let next_k = (self.grid_index + 1).max(wall_k);
-        self.grid_index = next_k;
-        self.last_emit_wall = Some(wall_base + next_k * slot);
-        Some(base + next_k * slot)
     }
 }
 
-struct FrameSinkInner {
-    source: SampleSource,
-    sender: Sender<Msg>,
-    in_flight: Arc<AtomicUsize>,
-    max_in_flight: usize,
+struct LatestFrame {
+    seq: u64,
+    arrival_qpc: i64,
+    texture: Option<Threaded<ID3D11Texture2D>>,
+    width: u32,
+    height: u32,
+    format: DXGI_FORMAT,
+}
+
+impl LatestFrame {
+    fn empty() -> Self {
+        Self {
+            seq: 0,
+            arrival_qpc: 0,
+            texture: None,
+            width: 0,
+            height: 0,
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        }
+    }
+}
+
+pub struct FrameSink {
+    device: Threaded<ID3D11Device>,
+    context: Threaded<ID3D11DeviceContext>,
+    latest: Arc<Mutex<LatestFrame>>,
+    cv: Arc<Condvar>,
     paused: Arc<AtomicBool>,
-    use_arrival_time: bool,
-    checked_clock: bool,
-    counters: FrameCounters,
-    pacer: CfrPacer,
-    last_texture: Option<ID3D11Texture2D>,
+    closed: Arc<AtomicBool>,
+    counters: Arc<AtomicCounters>,
+    pacer: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl FrameSink {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        _context: ID3D11DeviceContext,
+        device: ID3D11Device,
+        context: ID3D11DeviceContext,
         source: SampleSource,
         sender: Sender<Msg>,
         in_flight: Arc<AtomicUsize>,
@@ -800,44 +871,44 @@ impl FrameSink {
         fps: u32,
     ) -> Arc<Self> {
         let closed = Arc::new(AtomicBool::new(false));
-        let min_interval = 10_000_000 / fps.max(1) as i64;
-        let sleep_ms = ((min_interval / 40_000) as u64).clamp(1, 6);
+        let latest = Arc::new(Mutex::new(LatestFrame::empty()));
+        let cv = Arc::new(Condvar::new());
+        let counters = Arc::new(AtomicCounters::new());
+
         let sink = Arc::new(Self {
-            inner: Mutex::new(FrameSinkInner {
+            device: Threaded(device),
+            context: Threaded(context),
+            latest: latest.clone(),
+            cv: cv.clone(),
+            paused: paused.clone(),
+            closed: closed.clone(),
+            counters: counters.clone(),
+            pacer: Mutex::new(None),
+        });
+
+        let pacer_latest = latest;
+        let pacer_cv = cv;
+        let pacer_paused = paused;
+        let pacer_closed = closed;
+        let pacer_counters = counters;
+
+        if let Ok(handle) = std::thread::Builder::new().name("recframe-pacer".to_string()).spawn(move || {
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            run_pacer(
                 source,
                 sender,
                 in_flight,
                 max_in_flight,
-                paused,
-                use_arrival_time: false,
-                checked_clock: false,
-                counters: FrameCounters::default(),
-                pacer: CfrPacer::new(fps),
-                last_texture: None,
-            }),
-            closed: closed.clone(),
-            ticker: Mutex::new(None),
-        });
-        let weak = Arc::downgrade(&sink);
-        if let Ok(handle) = std::thread::Builder::new().name("recframe-ticker".to_string()).spawn(move || {
-            while !closed.load(Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
-                if closed.load(Ordering::Relaxed) {
-                    break;
-                }
-                let Some(sink) = weak.upgrade() else { break };
-                let locked = sink.inner.lock();
-                if let Ok(mut inner) = locked {
-                    if let Err(err) = inner.fill_gap() {
-                        inner.counters.errors += 1;
-                        if inner.counters.errors <= 5 {
-                            log::error(format!("补帧失败：{err}"));
-                        }
-                    }
-                }
-            }
+                pacer_latest,
+                pacer_cv,
+                pacer_paused,
+                pacer_closed,
+                pacer_counters,
+                fps,
+            );
+            unsafe { CoUninitialize() };
         }) {
-            if let Ok(mut guard) = sink.ticker.lock() {
+            if let Ok(mut guard) = sink.pacer.lock() {
                 *guard = Some(handle);
             }
         }
@@ -846,7 +917,8 @@ impl FrameSink {
 
     pub fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
-        if let Ok(mut guard) = self.ticker.lock() {
+        self.cv.notify_all();
+        if let Ok(mut guard) = self.pacer.lock() {
             if let Some(handle) = guard.take() {
                 let _ = handle.join();
             }
@@ -854,105 +926,274 @@ impl FrameSink {
     }
 
     pub fn counters(&self) -> FrameCounters {
-        match self.inner.lock() {
-            Ok(inner) => inner.counters,
-            Err(_) => FrameCounters::default(),
+        self.counters.snapshot()
+    }
+
+    fn record_error(&self, context: &str, detail: &str) {
+        let n = self.counters.errors.fetch_add(1, Ordering::Relaxed) + 1;
+        if n <= 5 {
+            log::error(format!("{context}：{detail}"));
         }
     }
 
+    /// WGC 回调只保留队列中最新一帧并拷入常驻暂存纹理，不在 240Hz 下执行颜色转换或向编码器发帧。
     fn on_frames(&self, pool: &Direct3D11CaptureFramePool) {
-        let Ok(mut inner) = self.inner.lock() else {
-            return;
-        };
+        let mut newest: Option<Direct3D11CaptureFrame> = None;
         while let Ok(frame) = pool.TryGetNextFrame() {
-            if let Err(err) = inner.push(&frame) {
-                inner.counters.errors += 1;
-                if inner.counters.errors <= 5 {
-                    log::error(format!("处理画面帧失败：{err}"));
-                }
+            newest = Some(frame);
+        }
+        let Some(frame) = newest else { return };
+        if self.paused.load(Ordering::Relaxed) || self.closed.load(Ordering::Relaxed) {
+            return;
+        }
+        let surface = match frame.Surface() {
+            Ok(s) => s,
+            Err(err) => {
+                self.record_error("读取帧表面失败", &err.to_string());
+                return;
             }
+        };
+        let access: IDirect3DDxgiInterfaceAccess = match surface.cast() {
+            Ok(a) => a,
+            Err(err) => {
+                self.record_error("读取帧表面失败", &err.to_string());
+                return;
+            }
+        };
+        let src_tex: ID3D11Texture2D = match unsafe { access.GetInterface() } {
+            Ok(t) => t,
+            Err(err) => {
+                self.record_error("读取帧纹理失败", &err.to_string());
+                return;
+            }
+        };
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { src_tex.GetDesc(&mut desc) };
+        let arrival = qpc_now();
+
+        let Ok(mut latest) = self.latest.lock() else { return };
+        let need_alloc = latest.texture.is_none()
+            || latest.width != desc.Width
+            || latest.height != desc.Height
+            || latest.format != desc.Format;
+        if need_alloc {
+            let mut staging_desc = desc;
+            staging_desc.Usage = D3D11_USAGE_DEFAULT;
+            // D3D11 CreateVideoProcessorInputView 要求输入纹理支持 RENDER_TARGET（或与源纹理一致），仅设 SHADER_RESOURCE 会返回 E_INVALIDARG。
+            staging_desc.BindFlags = (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32;
+            staging_desc.CPUAccessFlags = 0;
+            staging_desc.MiscFlags = 0;
+            staging_desc.MipLevels = 1;
+            staging_desc.ArraySize = 1;
+            let mut created: Option<ID3D11Texture2D> = None;
+            if let Err(err) = unsafe { self.device.0.CreateTexture2D(&staging_desc, None, Some(&mut created)) } {
+                drop(latest);
+                self.record_error("创建暂存帧纹理失败", &err.to_string());
+                return;
+            }
+            latest.texture = created.map(Threaded);
+            latest.width = desc.Width;
+            latest.height = desc.Height;
+            latest.format = desc.Format;
+        }
+        if let Some(dst) = latest.texture.as_ref() {
+            let copy_res = unsafe {
+                let src_res: Result<ID3D11Resource> = src_tex.cast().map_err(fail("转换源帧纹理"));
+                let dst_res: Result<ID3D11Resource> = dst.0.cast().map_err(fail("转换暂存纹理"));
+                match (src_res, dst_res) {
+                    (Ok(sr), Ok(dr)) => {
+                        self.context.0.CopyResource(&dr, &sr);
+                        Ok(())
+                    }
+                    (Err(e), _) | (_, Err(e)) => Err(e),
+                }
+            };
+            if let Err(err) = copy_res {
+                drop(latest);
+                self.record_error("拷贝最新帧失败", &err.to_string());
+                return;
+            }
+            latest.seq = latest.seq.wrapping_add(1);
+            latest.arrival_qpc = arrival;
+            self.cv.notify_one();
         }
     }
 }
 
-impl FrameSinkInner {
-    fn push(&mut self, frame: &Direct3D11CaptureFrame) -> Result<()> {
-        let arrival = qpc_to_100ns(qpc_now());
-        let presented = frame.SystemRelativeTime().map_err(fail("读取帧时间"))?.duration;
-        if !self.checked_clock {
-            self.checked_clock = true;
-            let drift = (presented - arrival).abs();
-            if drift > CLOCK_TOLERANCE {
-                self.use_arrival_time = true;
-                log::error(format!("帧时间与本机时钟相差 {drift}（100 纳秒），改用到达时间"));
-            } else {
-                log::info(format!("帧时间与本机时钟相差 {drift}（100 纳秒），使用帧时间"));
-            }
+#[allow(clippy::too_many_arguments)]
+fn run_pacer(
+    mut source: SampleSource,
+    sender: Sender<Msg>,
+    in_flight: Arc<AtomicUsize>,
+    max_in_flight: usize,
+    latest: Arc<Mutex<LatestFrame>>,
+    cv: Arc<Condvar>,
+    paused: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
+    counters: Arc<AtomicCounters>,
+    fps: u32,
+) {
+    let qpc_freq = qpc_frequency().max(1);
+    let clock = FrameClock::new(fps, qpc_freq);
+    let slot_qpc = clock.slot_qpc();
+    let timer = HighResTimer::new();
+
+    // 等待第一帧真正到来后再建立时间零点，避免首部全黑或空等。
+    let first_ok = {
+        let Ok(mut guard) = latest.lock() else { return };
+        while guard.seq == 0 && !closed.load(Ordering::Relaxed) {
+            let Ok((g, _)) = cv.wait_timeout(guard, Duration::from_millis(20)) else {
+                return;
+            };
+            guard = g;
         }
-        let time = if self.use_arrival_time { arrival } else { presented };
-        if self.paused.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        let Some(pts) = self.pacer.on_frame(time, arrival) else {
-            return Ok(());
-        };
-        let surface = frame.Surface().map_err(fail("读取帧表面"))?;
-        let access: IDirect3DDxgiInterfaceAccess = surface.cast().map_err(fail("读取帧表面"))?;
-        let texture: ID3D11Texture2D = unsafe { access.GetInterface() }.map_err(fail("读取帧纹理"))?;
-        if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
-            self.counters.dropped += 1;
-            return Ok(());
-        }
-        let slot_buf = match self.source.acquire() {
-            Ok(slot) => slot,
-            Err(_) => {
-                self.counters.dropped += 1;
-                return Ok(());
-            }
-        };
-        self.source.copy_frame(slot_buf.target(), &texture)?;
-        self.in_flight.fetch_add(1, Ordering::Relaxed);
-        if self.sender.send(Msg::Video(Threaded(slot_buf), pts)).is_err() {
-            self.in_flight.fetch_sub(1, Ordering::Relaxed);
-            self.counters.dropped += 1;
-            return Ok(());
-        }
-        self.last_texture = Some(texture);
-        self.counters.frames += 1;
-        Ok(())
+        guard.seq > 0 && !closed.load(Ordering::Relaxed)
+    };
+    if !first_ok {
+        return;
     }
 
-    fn fill_gap(&mut self) -> Result<()> {
-        if self.paused.load(Ordering::Relaxed) {
-            return Ok(());
+    let start_qpc = qpc_now();
+    let origin_100ns = qpc_to_100ns(start_qpc);
+    let mut paused_qpc = 0i64;
+    let mut frame_index = 0u64;
+    let mut last_encoded_seq = 0u64;
+    let mut catchup_streak = 0u32;
+
+    while !closed.load(Ordering::Relaxed) {
+        if paused.load(Ordering::Relaxed) {
+            let pause_start = qpc_now();
+            while paused.load(Ordering::Relaxed) && !closed.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            paused_qpc += (qpc_now() - pause_start).max(0);
+            catchup_streak = 0;
+            continue;
         }
-        let Some(texture) = self.last_texture.clone() else { return Ok(()) };
-        let wall = qpc_to_100ns(qpc_now());
-        let Some(time) = self.pacer.on_gap(wall) else {
-            return Ok(());
-        };
-        if self.in_flight.load(Ordering::Relaxed) >= self.max_in_flight {
-            self.counters.dropped += 1;
-            return Ok(());
+
+        if frame_index > 0 {
+            let deadline = clock.deadline_qpc(start_qpc, paused_qpc, frame_index);
+            let now = qpc_now();
+            if now < deadline {
+                if let Some(t) = timer.as_ref() {
+                    t.sleep_until_qpc(deadline, qpc_freq);
+                } else {
+                    let rem_ns = ((deadline - now) as i128 * 1_000_000_000 / qpc_freq as i128).max(0) as u64;
+                    if rem_ns > 1_500_000 {
+                        std::thread::sleep(Duration::from_nanos(rem_ns - 1_000_000));
+                    }
+                    while qpc_now() < deadline && !closed.load(Ordering::Relaxed) {
+                        std::hint::spin_loop();
+                    }
+                }
+                catchup_streak = 0;
+            } else {
+                catchup_streak = catchup_streak.saturating_add(1);
+            }
+            if closed.load(Ordering::Relaxed) || paused.load(Ordering::Relaxed) {
+                continue;
+            }
+
+            // 60Hz 边界相位宽容：画面处于活跃更新期且新帧尚未到达时微等最多 2ms，防止「重复+丢帧」。
+            let (seq_now, arrival_now) = match latest.lock() {
+                Ok(g) => (g.seq, g.arrival_qpc),
+                Err(_) => break,
+            };
+            if seq_now == last_encoded_seq && catchup_streak <= 1 {
+                let now2 = qpc_now();
+                if now2.saturating_sub(arrival_now) < slot_qpc.saturating_mul(2) {
+                    if let Ok(guard) = latest.lock() {
+                        let _ = cv.wait_timeout_while(guard, Duration::from_micros(PHASE_GRACE_US), |st| {
+                            st.seq == last_encoded_seq && !closed.load(Ordering::Relaxed) && !paused.load(Ordering::Relaxed)
+                        });
+                    }
+                }
+            }
         }
-        let slot_buf = match self.source.acquire() {
+
+        if closed.load(Ordering::Relaxed) || paused.load(Ordering::Relaxed) {
+            continue;
+        }
+
+        let pts = clock.pts_100ns(frame_index);
+        let duration = clock.duration_100ns(frame_index);
+
+        if in_flight.load(Ordering::Relaxed) >= max_in_flight {
+            counters.dropped.fetch_add(1, Ordering::Relaxed);
+            frame_index += 1;
+            continue;
+        }
+        let slot_buf = match source.acquire() {
             Ok(slot) => slot,
             Err(_) => {
-                self.counters.dropped += 1;
-                return Ok(());
+                counters.dropped.fetch_add(1, Ordering::Relaxed);
+                frame_index += 1;
+                continue;
             }
         };
-        if !self.source.copy_cached(slot_buf.target())? {
-            self.source.copy_frame(slot_buf.target(), &texture)?;
+
+        let emit_res = {
+            let Ok(guard) = latest.lock() else { break };
+            if guard.seq != last_encoded_seq {
+                if let Some(tex) = guard.texture.as_ref() {
+                    let res = source.copy_frame(slot_buf.target(), &tex.0);
+                    let next_seq = guard.seq;
+                    drop(guard);
+                    res.map(|()| (true, next_seq))
+                } else {
+                    drop(guard);
+                    source.copy_cached(slot_buf.target()).map(|_| (false, last_encoded_seq))
+                }
+            } else {
+                let tex_fallback = guard.texture.as_ref().map(|t| t.0.clone());
+                drop(guard);
+                match source.copy_cached(slot_buf.target()) {
+                    Ok(true) => Ok((false, last_encoded_seq)),
+                    Ok(false) => {
+                        if let Some(tex) = tex_fallback {
+                            source.copy_frame(slot_buf.target(), &tex).map(|()| (false, last_encoded_seq))
+                        } else {
+                            Ok((false, last_encoded_seq))
+                        }
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+        };
+
+        match emit_res {
+            Ok((is_fresh, next_seq)) => {
+                in_flight.fetch_add(1, Ordering::Relaxed);
+                if sender.send(Msg::Video(Threaded(slot_buf), origin_100ns, pts, duration)).is_err() {
+                    in_flight.fetch_sub(1, Ordering::Relaxed);
+                    counters.dropped.fetch_add(1, Ordering::Relaxed);
+                    break;
+                }
+                if is_fresh {
+                    last_encoded_seq = next_seq;
+                    counters.frames.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    counters.duplicated.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            Err(err) => {
+                let n = counters.errors.fetch_add(1, Ordering::Relaxed) + 1;
+                if n <= 5 {
+                    log::error(format!("处理画面帧失败：{err}"));
+                }
+            }
         }
-        self.in_flight.fetch_add(1, Ordering::Relaxed);
-        if self.sender.send(Msg::Video(Threaded(slot_buf), time)).is_err() {
-            self.in_flight.fetch_sub(1, Ordering::Relaxed);
-            self.counters.dropped += 1;
-            return Ok(());
+
+        frame_index += 1;
+
+        // 单轮最多连续补追 2 帧，若遇长时间系统挂起则稍作让步避免雪崩占用 GPU。
+        if catchup_streak >= MAX_CATCHUP_PER_TICK {
+            let next_deadline = clock.deadline_qpc(start_qpc, paused_qpc, frame_index);
+            if qpc_now() >= next_deadline {
+                catchup_streak = 0;
+                std::thread::yield_now();
+            }
         }
-        self.counters.duplicated += 1;
-        Ok(())
     }
 }
 
@@ -969,85 +1210,47 @@ mod tests {
     }
 
     #[test]
-    fn cfr_30fps_on_240hz_pacing() {
-        let mut pacer = CfrPacer::new(30);
-        let step_240hz = 10_000_000i64 / 240;
-        let offset = 86_000i64; // 模拟 WGC 帧时间与墙上时钟 8.6ms 偏差
-        let mut emitted = Vec::new();
-        for i in 0..240 {
-            let t = i * step_240hz;
-            if let Some(pts) = pacer.on_frame(t, t + offset) {
-                emitted.push(pts);
+    fn frame_clock_exact_cfr_60_30_120() {
+        for fps in [30u32, 60u32, 120u32] {
+            let clock = FrameClock::new(fps, 10_000_000);
+            let mut sum_dur = 0i64;
+            for i in 0..fps as u64 {
+                let d = clock.duration_100ns(i);
+                let ideal = 10_000_000i64 / fps as i64;
+                assert!((d - ideal).abs() <= 1, "fps={fps} i={i} d={d} ideal={ideal}");
+                assert_eq!(clock.pts_100ns(i + 1) - clock.pts_100ns(i), d);
+                sum_dur += d;
             }
-        }
-        assert!((29..=31).contains(&emitted.len()), "240Hz 下请求 30FPS 实得 {} 帧", emitted.len());
-        for w in emitted.windows(2) {
-            assert_eq!(w[1] - w[0], pacer.slot);
+            assert_eq!(sum_dur, 10_000_000, "fps={fps} 1 秒总时长必须精确等于 10_000_000");
         }
     }
 
     #[test]
-    fn cfr_60fps_on_60hz_with_jitter() {
-        let mut pacer = CfrPacer::new(60);
-        let slot = pacer.slot;
-        let mut emitted = 0usize;
-        let jitters = [0i64, -18_000, 22_000, -15_000, 10_000, -8_000];
-        for i in 0..60 {
-            let t = i as i64 * slot + jitters[i % jitters.len()];
-            if pacer.on_frame(t, t + 80_000).is_some() {
-                emitted += 1;
-            }
+    fn frame_clock_60fps_no_irregular_dts_over_ten_seconds() {
+        let clock = FrameClock::new(60, 10_000_000);
+        let total = 600u64;
+        for i in 0..total {
+            let dt = clock.pts_100ns(i + 1) - clock.pts_100ns(i);
+            assert!(
+                (166_666..=166_667).contains(&dt),
+                "frame {i} dt={dt} 偏离 16.667ms"
+            );
+            // 模拟 MP4 timescale=60000 下的量化间隔必须恒为 1000 tick。
+            let t0 = ((clock.pts_100ns(i) as i128 * 60_000 + 5_000_000) / 10_000_000) as i64;
+            let t1 = ((clock.pts_100ns(i + 1) as i128 * 60_000 + 5_000_000) / 10_000_000) as i64;
+            assert_eq!(t1 - t0, 1000, "frame {i} 60kHz timescale tick 间隔={}", t1 - t0);
         }
-        assert_eq!(emitted, 60);
     }
 
     #[test]
-    fn cfr_static_screen_gap_fill() {
-        let mut pacer = CfrPacer::new(30);
-        let slot = pacer.slot;
-        assert!(pacer.on_frame(0, 86_000).is_some());
-        // 墙上时钟偏差不触发误补帧
-        assert!(pacer.on_gap(86_000 + slot / 2).is_none());
-        // 静止超过 1.5 格才补一帧，且时间严格按槽位递增
-        let mut gaps = Vec::new();
-        let mut wall = 86_000;
-        for _ in 0..100 {
-            wall += 100_000; // 每 10ms 轮询
-            if let Some(pts) = pacer.on_gap(wall) {
-                gaps.push(pts);
-            }
-        }
-        assert!((28..=31).contains(&gaps.len()), "1 秒静止屏补了 {} 帧", gaps.len());
-        assert_eq!(gaps[0], slot);
-    }
-
-    #[test]
-    fn cfr_pause_resume_matches_writer_paused_total() {
-        let mut pacer = CfrPacer::new(30);
-        let slot = pacer.slot;
-        let origin = 1_000_000i64;
-        let offset = 86_000i64;
-        let _first = pacer.on_frame(origin, origin + offset).unwrap();
-        let second = pacer.on_frame(origin + slot, origin + slot + offset).unwrap();
-        let last_video = second - origin;
-        assert_eq!(last_video, slot);
-
-        // 模拟暂停 5 秒（Writer 累加 paused_total = 50_000_000），恢复后活跃帧不应被 Writer 丢弃
-        let paused_total = 50_000_000i64;
-        let resumed_raw = pacer
-            .on_frame(origin + slot + paused_total + slot, origin + slot + paused_total + slot + offset)
-            .unwrap();
-        let resumed_rel = resumed_raw - origin - paused_total;
-        assert!(
-            resumed_rel >= last_video && resumed_rel <= last_video + slot * 2,
-            "resumed_rel={resumed_rel}, last_video={last_video}"
-        );
-
-        // 再模拟一次暂停 5 秒后画面完全静止，on_gap 也应直接对齐墙上时钟槽位
-        let paused_total2 = paused_total + 50_000_000i64;
-        let gap_wall = origin + slot + paused_total2 + slot * 2 + offset;
-        let gap_raw = pacer.on_gap(gap_wall).unwrap();
-        let gap_rel = gap_raw - origin - paused_total2;
-        assert!(gap_rel >= resumed_rel, "gap_rel={gap_rel}, resumed_rel={resumed_rel}");
+    fn frame_clock_pause_resume_preserves_grid() {
+        let freq = 10_000_000i64;
+        let clock = FrameClock::new(60, freq);
+        let start = 50_000_000i64;
+        let d10 = clock.deadline_qpc(start, 0, 10);
+        let pause_len = 50_000_000i64; // 暂停 5 秒
+        let d11 = clock.deadline_qpc(start, pause_len, 11);
+        assert_eq!(d11 - d10 - pause_len, clock.deadline_qpc(start, 0, 11) - d10);
+        assert_eq!(clock.pts_100ns(11) - clock.pts_100ns(10), clock.duration_100ns(10));
     }
 }
