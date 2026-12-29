@@ -19,7 +19,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, 
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, InvalidateRect, RedrawWindow, ScreenToClient,
     SetBkColor, SetTextColor, UpdateWindow, HBRUSH, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, DT_CENTER, DT_END_ELLIPSIS,
-    DT_LEFT, DT_SINGLELINE, DT_TOP, DT_VCENTER, DT_WORDBREAK, RDW_INVALIDATE, RDW_UPDATENOW,
+    DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_TOP, DT_VCENTER, DT_WORDBREAK, RDW_INVALIDATE, RDW_UPDATENOW,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -104,9 +104,6 @@ pub(crate) fn border_preview_px(width: BorderWidth, scale: f32) -> f32 {
 }
 
 const TIMER_UI_ANIM: usize = 101;
-const TIMER_BRAND_CLICK: usize = 102;
-const TIMER_TARGET_THUMB: usize = 103;
-const THUMB_REFRESH_MS: u32 = 3000;
 const SAVE_ANIM_MS: f32 = 160.0;
 const EGG_ANIM_MS: f32 = 350.0;
 
@@ -418,13 +415,13 @@ impl Resources {
     fn new(dpi: i32) -> Self {
         unsafe {
             Self {
-                font_brand: ui::make_font_face(dpi, 15.0, 600, ui::FONT_READER),
-                font_title: ui::make_font_face(dpi, 19.0, 600, ui::FONT_SERIF),
-                font_group: ui::make_font_face(dpi, 11.5, 600, ui::FONT_SERIF),
-                font_body: ui::make_font_face(dpi, 12.5, 400, ui::FONT_SERIF),
-                font_sub: ui::make_font_face(dpi, 10.5, 400, ui::FONT_SERIF),
-                font_btn: ui::make_font_face(dpi, 12.0, 500, ui::FONT_SERIF),
-                font_nav_active: ui::make_font_face(dpi, 12.5, 600, ui::FONT_SERIF),
+                font_brand: ui::make_font_face_cleartype(dpi, 16.0, 600, ui::FONT_READER),
+                font_title: ui::make_font_face_cleartype(dpi, 20.0, 600, ui::FONT_SERIF),
+                font_group: ui::make_font_face_cleartype(dpi, 12.0, 600, ui::FONT_SERIF),
+                font_body: ui::make_font_face_cleartype(dpi, 14.0, 400, ui::FONT_SERIF),
+                font_sub: ui::make_font_face_cleartype(dpi, 12.0, 400, ui::FONT_SERIF),
+                font_btn: ui::make_font_face_cleartype(dpi, 13.0, 500, ui::FONT_SERIF),
+                font_nav_active: ui::make_font_face_cleartype(dpi, 14.0, 600, ui::FONT_SERIF),
                 brush_input: CreateSolidBrush(ui::colorref(ui::INPUT)),
                 brush_input_disabled: CreateSolidBrush(ui::colorref(ui::INPUT_DISABLED)),
                 brush_bg: CreateSolidBrush(ui::colorref(ui::CANVAS)),
@@ -507,14 +504,12 @@ struct UiState {
     last_brand_click: Option<std::time::Instant>,
     dirty: bool,
     suppress_change: bool,
-    target_thumb: Option<crate::targets::Thumb>,
     save_anim: f32,
     egg_anim: f32,
     nav_y_anim: f32,
     toggle_anims: [f32; 14],
     dropdown_anim: f32,
     last_anim_tick: std::time::Instant,
-    brand_armed: bool,
     source_w: u32,
     source_h: u32,
     source_hz: u32,
@@ -565,7 +560,6 @@ pub(crate) fn modal_backdrop(w: i32, h: i32) -> Option<Vec<u32>> {
         source_hz: st.source_hz,
         mic_names: &st.mic_names,
         preview: None,
-        target_thumb: st.target_thumb.as_ref(),
     };
     paint_settings_ui(&mut canvas, &st.draft, &st.res, st.scale, &view);
     canvas.read_back_pixels();
@@ -687,16 +681,8 @@ fn page1_key_rect(row_y: i32) -> Frame {
     Frame::new(right - 240, row_y + 8, 240, 28)
 }
 
-fn page2_thumb_outer() -> Frame {
-    Frame::new(CONTENT_X + PAD_R, 124, 196, 110)
-}
-
-fn page2_thumb_inner() -> Frame {
-    Frame::new(CONTENT_X + PAD_R + 2, 126, 192, 108)
-}
-
 fn page2_target_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 184, 88, 184, 28)
+    Frame::new(content_right(w) - PAD_R - 180, 76 + 8, 180, 28)
 }
 
 fn page1_countdown_edit() -> Frame {
@@ -708,11 +694,12 @@ fn page1_hold_dropdown(w: i32) -> Frame {
 }
 
 fn page2_row_y(i: i32) -> i32 {
-    260 + i * 36
+    180 + i * 44
 }
 
 fn volume_hint_for(draft: &DraftState, source_w: u32, source_h: u32, source_hz: u32) -> String {
-    let (width, height) = recframe_core::settings::output_size(source_w, source_h, draft.resolution_mode());
+    let res_mode = draft.resolution_mode();
+    let (width, height) = recframe_core::settings::output_size(source_w, source_h, res_mode);
     let fps = draft.fps_mode().requested(source_hz);
     let bps = draft
         .bitrate_mode()
@@ -723,43 +710,57 @@ fn volume_hint_for(draft: &DraftState, source_w: u32, source_h: u32, source_hz: 
         0.0
     };
     let mb_per_min = bps * 60.0 / 8.0 / 1_000_000.0 + audio;
-    if mb_per_min >= 100.0 {
-        format!("约 {mb_per_min:.0} MB/分钟")
+    let mb_text = if mb_per_min >= 100.0 {
+        format!("{mb_per_min:.0}")
     } else {
-        format!("约 {mb_per_min:.1} MB/分钟")
+        format!("{mb_per_min:.1}")
+    };
+    match draft.bitrate_mode() {
+        BitrateMode::FixedMbps(_) => format!("固定 · 约 {mb_text} MB/分"),
+        BitrateMode::Auto => {
+            let capped_by_screen = matches!(res_mode, ResolutionMode::Height(h) if h > source_h);
+            if capped_by_screen {
+                format!("屏限 {height}p{fps} · 约 {mb_text} MB/分")
+            } else {
+                format!("{height}p{fps} · 约 {mb_text} MB/分")
+            }
+        }
     }
 }
 
 fn page2_fps_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 174, page2_row_y(0) + 5, 174, 28)
+    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(0) + 8, 180, 28)
 }
 
 fn page2_res_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 168, page2_row_y(1) + 5, 168, 28)
+    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(1) + 8, 180, 28)
 }
 
 fn page2_custom_w() -> Frame {
-    Frame::new(542, page2_row_y(2) + 5, 62, 28)
+    let right = content_right(WIN_W) - PAD_R;
+    Frame::new(right - 64 - 18 - 64, page2_row_y(2) + 8, 64, 28)
 }
 
 fn page2_custom_h() -> Frame {
-    Frame::new(622, page2_row_y(2) + 5, 62, 28)
+    let right = content_right(WIN_W) - PAD_R;
+    Frame::new(right - 64, page2_row_y(2) + 8, 64, 28)
 }
 
 fn page2_codec_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 168, page2_row_y(3) + 5, 168, 28)
+    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(3) + 8, 180, 28)
 }
 
 fn page2_bitrate_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 148, page2_row_y(4) + 5, 148, 28)
+    Frame::new(content_right(w) - PAD_R - 180, page2_row_y(4) + 8, 180, 28)
 }
 
 fn page2_bitrate_edit() -> Frame {
-    Frame::new(432, page2_row_y(4) + 5, 52, 28)
+    let right = content_right(WIN_W) - PAD_R;
+    Frame::new(right - 180 - 12 - 40 - 52, page2_row_y(4) + 8, 52, 28)
 }
 
 fn page3_border_dropdown() -> Frame {
-    Frame::new(306, 263, 170, 28)
+    Frame::new(306, 266, 170, 28)
 }
 
 // 声音与取景页右侧四个开关等距排在一张 230 高的卡片内，和左侧预览卡上下对齐。
@@ -772,11 +773,11 @@ fn page3_toggle_h() -> i32 {
 }
 
 fn page3_sound_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 184, 328, 184, 28)
+    Frame::new(content_right(w) - PAD_R - 184, 332, 184, 28)
 }
 
 fn page3_mic_dropdown(w: i32) -> Frame {
-    Frame::new(content_right(w) - PAD_R - 190, 478, 190, 28)
+    Frame::new(content_right(w) - PAD_R - 184, 482, 184, 28)
 }
 
 fn edit_inner(field: Frame) -> Frame {
@@ -1042,7 +1043,6 @@ pub fn open(owner: HWND, current: &Settings) {
         }
         let mic_idx = mic_ids.iter().position(|id| *id == current.mic_device).unwrap_or(0);
         let draft = DraftState::from_settings(current, mic_idx);
-        let target_thumb = target_thumb_for(current.target, current.last_target);
         let monitor = crate::targets::mouse_monitor()
             .or_else(|_| crate::targets::monitor_by_index(0))
             .ok();
@@ -1077,14 +1077,12 @@ pub fn open(owner: HWND, current: &Settings) {
                 last_brand_click: None,
                 dirty: false,
                 suppress_change: true,
-                target_thumb,
                 save_anim: 0.0,
                 egg_anim: 0.0,
                 nav_y_anim: nav_rect(0).y as f32,
                 toggle_anims,
                 dropdown_anim: 0.0,
                 last_anim_tick: std::time::Instant::now(),
-                brand_armed: false,
                 source_w,
                 source_h,
                 source_hz,
@@ -1099,7 +1097,6 @@ pub fn open(owner: HWND, current: &Settings) {
         }
         sync_edit_controls(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOW);
-        let _ = SetTimer(Some(hwnd), TIMER_TARGET_THUMB, THUMB_REFRESH_MS, None);
         let _ = UpdateWindow(hwnd);
         activate_window(hwnd);
     }
@@ -1642,7 +1639,6 @@ struct View<'a> {
     source_hz: u32,
     mic_names: &'a [String],
     preview: Option<&'a PreviewFields>,
-    target_thumb: Option<&'a crate::targets::Thumb>,
 }
 
 fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources, scale: f32, view: &View<'_>) {
@@ -1811,16 +1807,14 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             }
             2 => {
                 let ta = |id: i32| toggle_index(id).map(|i| view.toggle_anims[i]).unwrap_or_else(|| if toggle_checked(draft, id) { 1.0 } else { 0.0 });
-                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 170), s);
+                card_shape(sf, Frame::new(CONTENT_X, 76, cw, 88), s);
+                divider_shape(sf, CONTENT_X + PAD_R, 120, cw - PAD_R * 2, s);
                 field_shape(sf, page2_target_dropdown(lw), view.open_dropdown == Some(ID_TARGET_MOUSE), true, s);
                 dd_arrow_shape(sf, page2_target_dropdown(lw), true, s);
-                let pv = page2_thumb_outer();
-                fill_round(sf, pv, 6, ui::CARD_ALT, 1.0, s);
-                stroke_round(sf, pv, 6, 1.0, ui::BORDER, 1.0, s);
 
-                card_shape(sf, Frame::new(CONTENT_X, 260, cw, 232), s);
+                card_shape(sf, Frame::new(CONTENT_X, 180, cw, 264), s);
                 for i in 1..=5 {
-                    divider_shape(sf, CONTENT_X + PAD_R, 260 + i * 36, cw - PAD_R * 2, s);
+                    divider_shape(sf, CONTENT_X + PAD_R, page2_row_y(i), cw - PAD_R * 2, s);
                 }
                 field_shape(sf, page2_fps_dropdown(lw), view.open_dropdown == Some(ID_FPS), true, s);
                 dd_arrow_shape(sf, page2_fps_dropdown(lw), true, s);
@@ -1888,24 +1882,6 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
         sf.stroke_round_rect(0.5, 0.5, sw - 1.0, sh - 1.0, 0.0, 1.0, ui::BORDER_STRONG, 0.85);
     }
     canvas.flush_pixels();
-
-    if page == 2 {
-        let outer = page2_thumb_outer();
-        if let Some(thumb) = view.target_thumb {
-            let inner = page2_thumb_inner();
-            canvas.draw_bitmap(
-                px(inner.x, s) as i32,
-                px(inner.y, s) as i32,
-                px(inner.w, s) as i32,
-                px(inner.h, s) as i32,
-                &thumb.pixels,
-                thumb.w,
-                thumb.h,
-            );
-        } else {
-            draw_centered(canvas, res.font_sub, "暂无画面预览", outer, ui::INK_MUTED, s);
-        }
-    }
 
     let close = minimize_rect(lw);
     let title = match page {
@@ -2020,72 +1996,67 @@ fn paint_settings_ui(canvas: &mut DibCanvas, draft: &DraftState, res: &Resources
             draw_label(canvas, res.font_body, "停止键长按确认", Frame::new(CONTENT_X + PAD_R, 244, 260, ROW_H), ui::INK, s);
         }
         2 => {
-            draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD_R, 88, 180, 28), ui::INK, s);
-            let preview_text = match draft.target {
-                TargetMode::Mouse => "实时预览 · 当前显示器",
-                TargetMode::Ask => "实时预览 · 光标所在屏幕",
-                TargetMode::Last => {
-                    if draft.last_target_text.contains("没有记录") {
-                        "实时预览 · 尚无上次目标"
-                    } else {
-                        "实时预览 · 沿用上次选择"
-                    }
-                }
-            };
-            draw_label(canvas, res.font_body, preview_text, Frame::new(416, 130, right - 416, 28), ui::INK, s);
-            draw_label(
-                canvas,
+            draw_label(canvas, res.font_body, "录制目标", Frame::new(CONTENT_X + PAD_R, 76, 180, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "上次目标", Frame::new(CONTENT_X + PAD_R, 120, 120, ROW_H), ui::INK, s);
+            let last_desc = draft
+                .last_target_text
+                .strip_prefix("上次目标：")
+                .unwrap_or(&draft.last_target_text);
+            canvas.draw_text(
                 res.font_sub,
-                &draft.last_target_text,
-                Frame::new(416, 162, right - 416, 22),
+                last_desc,
+                text_rect(Frame::new(CONTENT_X + PAD_R + 100, 120, cw - PAD_R * 2 - 100, ROW_H), s),
                 ui::INK_SUB,
-                s,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
-            draw_label(canvas, res.font_body, "帧率", Frame::new(CONTENT_X + PAD_R, page2_row_y(0), 200, 38), ui::INK, s);
-            draw_label(canvas, res.font_body, "分辨率", Frame::new(CONTENT_X + PAD_R, page2_row_y(1), 200, 38), ui::INK, s);
+            draw_label(canvas, res.font_body, "帧率", Frame::new(CONTENT_X + PAD_R, page2_row_y(0), 200, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "分辨率", Frame::new(CONTENT_X + PAD_R, page2_row_y(1), 200, ROW_H), ui::INK, s);
             let res_on = draft.resolution_custom();
             draw_label(
                 canvas,
                 res.font_body,
                 "自定义上限",
-                Frame::new(CONTENT_X + PAD_R, page2_row_y(2), 220, 38),
+                Frame::new(CONTENT_X + PAD_R, page2_row_y(2), 220, ROW_H),
                 if res_on { ui::INK } else { ui::INK_DISABLED },
                 s,
             );
+            let cw_f = page2_custom_w();
+            let ch_f = page2_custom_h();
             draw_centered(
                 canvas,
                 res.font_body,
                 "×",
-                Frame::new(604, page2_row_y(2) + 5, 18, 28),
+                Frame::new(cw_f.right(), page2_row_y(2) + 8, ch_f.x - cw_f.right(), 28),
                 if res_on { ui::INK_MUTED } else { ui::INK_DISABLED },
                 s,
             );
             if let Some(p) = view.preview {
                 let c = if res_on { ui::INK } else { ui::INK_DISABLED };
-                draw_label(canvas, res.font_body, &p.custom_w, Frame::new(548, page2_row_y(2) + 9, 50, 20), c, s);
-                draw_label(canvas, res.font_body, &p.custom_h, Frame::new(628, page2_row_y(2) + 9, 50, 20), c, s);
+                draw_label(canvas, res.font_body, &p.custom_w, Frame::new(cw_f.x + 6, cw_f.y + 4, cw_f.w - 12, 20), c, s);
+                draw_label(canvas, res.font_body, &p.custom_h, Frame::new(ch_f.x + 6, ch_f.y + 4, ch_f.w - 12, 20), c, s);
             }
-            draw_label(canvas, res.font_body, "视频编码", Frame::new(CONTENT_X + PAD_R, page2_row_y(3), 200, 38), ui::INK, s);
-            draw_label(canvas, res.font_body, "视频码率", Frame::new(CONTENT_X + PAD_R, page2_row_y(4), 200, 38), ui::INK, s);
+            draw_label(canvas, res.font_body, "视频编码", Frame::new(CONTENT_X + PAD_R, page2_row_y(3), 200, ROW_H), ui::INK, s);
+            draw_label(canvas, res.font_body, "视频码率", Frame::new(CONTENT_X + PAD_R, page2_row_y(4), 90, ROW_H), ui::INK, s);
             draw_label(
                 canvas,
                 res.font_sub,
                 &volume_hint_for(draft, view.source_w, view.source_h, view.source_hz),
-                Frame::new(292, page2_row_y(4), 136, 38),
+                Frame::new(CONTENT_X + PAD_R + 72, page2_row_y(4), 178, ROW_H),
                 ui::INK_SUB,
                 s,
             );
             if draft.bitrate_custom() {
-                draw_label(canvas, res.font_sub, "Mbps", Frame::new(484, page2_row_y(4) + 5, 44, 28), ui::INK_MUTED, s);
+                let be = page2_bitrate_edit();
+                draw_label(canvas, res.font_sub, "Mbps", Frame::new(be.right() + 4, be.y, 40, 28), ui::INK_MUTED, s);
                 if let Some(p) = view.preview {
-                    draw_label(canvas, res.font_body, &p.custom_bitrate, Frame::new(438, page2_row_y(4) + 9, 40, 20), ui::INK, s);
+                    draw_label(canvas, res.font_body, &p.custom_bitrate, Frame::new(be.x + 6, be.y + 4, be.w - 12, 20), ui::INK, s);
                 }
             }
-            draw_label(canvas, res.font_body, "录制鼠标光标", Frame::new(CONTENT_X + PAD_R, page2_row_y(5), 320, 44), ui::INK, s);
+            draw_label(canvas, res.font_body, "录制鼠标光标", Frame::new(CONTENT_X + PAD_R, page2_row_y(5), 320, PAGE2_CURSOR_ROW_H), ui::INK, s);
         }
         _ => {
-            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 263, 96, 28), ui::INK, s);
-            let row_label = |i: i32| Frame::new(516, page3_toggle_row(i) + 4, 168, ROW_H);
+            draw_label(canvas, res.font_body, "取景红框粗细", Frame::new(204, 266, 96, 28), ui::INK, s);
+            let row_label = |i: i32| Frame::new(516, page3_toggle_row(i), 172, page3_toggle_h());
             let dis_border = toggle_disabled(draft, ID_RECORD_BORDER);
             let dis_bar = toggle_disabled(draft, ID_RECORD_BAR);
             draw_label(canvas, res.font_body, "显示取景红框与时间码", row_label(0), ui::INK, s);
@@ -2297,20 +2268,6 @@ unsafe fn refresh_after_change(hwnd: HWND) {
     invalidate(hwnd);
 }
 
-/// 按目标模式抓预览：当前显示器优先，抓取失败时回退到上次保存的目标。
-fn target_thumb_for(
-    target: TargetMode,
-    last: Option<recframe_core::settings::SavedTarget>,
-) -> Option<crate::targets::Thumb> {
-    let saved = || last.and_then(crate::targets::capture_saved_thumb);
-    match target {
-        TargetMode::Last => saved(),
-        TargetMode::Mouse | TargetMode::Ask => {
-            crate::targets::capture_cursor_monitor_thumb().or_else(saved)
-        }
-    }
-}
-
 unsafe fn refresh_dirty(hwnd: HWND) {
     let new_dirty = is_dirty(hwnd);
     if let Ok(mut g) = UI.lock() {
@@ -2343,7 +2300,6 @@ unsafe fn invalidate_anim(hwnd: HWND, logical_h: i32, scale: f32) {
     };
     let _ = InvalidateRect(Some(hwnd), Some(&sr as *const RECT), false);
     let _ = InvalidateRect(Some(hwnd), Some(&br as *const RECT), false);
-    let _ = UpdateWindow(hwnd);
 }
 
 unsafe fn start_ui_anim(hwnd: HWND) {
@@ -2465,18 +2421,27 @@ unsafe fn handle_action(hwnd: HWND, action: Action) {
         Action::Close => confirm_close(hwnd),
         Action::Brand => {
             let mut open = false;
+            let now = std::time::Instant::now();
+            let dbl = std::time::Duration::from_millis(GetDoubleClickTime() as u64);
             if let Ok(mut g) = UI.lock() {
                 if let Some(st) = g.as_mut() {
-                    if st.brand_armed {
-                        st.brand_armed = false;
-                        let _ = KillTimer(Some(hwnd), TIMER_BRAND_CLICK);
-                        open = true;
+                    if let Some(prev) = st.last_brand_click.take() {
+                        if now.duration_since(prev) <= dbl {
+                            open = true;
+                        } else {
+                            st.last_brand_click = Some(now);
+                        }
                     } else {
-                        st.brand_armed = true;
-                        st.last_brand_click = Some(std::time::Instant::now());
-                        let _ = SetTimer(Some(hwnd), TIMER_BRAND_CLICK, GetDoubleClickTime(), None);
+                        st.last_brand_click = Some(now);
+                    }
+                    if !reduce_motion() {
+                        st.egg_anim = 1.0;
                     }
                 }
+            }
+            if !reduce_motion() {
+                start_ui_anim(hwnd);
+                invalidate(hwnd);
             }
             if open {
                 open_site(hwnd);
@@ -2566,12 +2531,6 @@ unsafe fn select_dropdown(hwnd: HWND, id: i32, index: usize) {
                         1 => TargetMode::Ask,
                         _ => TargetMode::Last,
                     };
-                    let next = target_thumb_for(st.draft.target, st.current.last_target);
-                    if next.is_some()
-                        || (st.draft.target == TargetMode::Last && st.current.last_target.is_none())
-                    {
-                        st.target_thumb = next;
-                    }
                 }
                 ID_HOLD_STOP => {
                     if let Some(ms) = recframe_core::settings::HOLD_STOP_CHOICES.get(index).copied() {
@@ -3128,59 +3087,6 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         WM_TIMER => {
             match wparam.0 {
                 TIMER_UI_ANIM => anim_step(hwnd),
-                TIMER_TARGET_THUMB => {
-                    let snap = {
-                        let Ok(g) = UI.lock() else { return LRESULT(0) };
-                        let Some(st) = g.as_ref() else { return LRESULT(0) };
-                        if st.page == 2 {
-                            Some((st.draft.target, st.current.last_target, st.scale))
-                        } else {
-                            None
-                        }
-                    };
-                    // 缩略图抓屏放在 UI 锁外，避免 GDI 抓屏阻塞设置页消息循环。
-                    if let Some((target, last_target, scale)) = snap {
-                        let next = target_thumb_for(target, last_target);
-                        let keep = next.is_some()
-                            || (target == TargetMode::Last && last_target.is_none());
-                        if keep {
-                            if let Ok(mut g) = UI.lock() {
-                                if let Some(st) = g.as_mut() {
-                                    if st.page == 2
-                                        && st.draft.target == target
-                                        && st.current.last_target == last_target
-                                    {
-                                        st.target_thumb = next;
-                                    }
-                                }
-                            }
-                        }
-                        if !crate::modal::is_open() {
-                            let thumb = page2_thumb_outer();
-                            let rc = RECT {
-                                left: (thumb.x as f32 * scale).round() as i32,
-                                top: (thumb.y as f32 * scale).round() as i32,
-                                right: (thumb.right() as f32 * scale).round() as i32,
-                                bottom: (thumb.bottom() as f32 * scale).round() as i32,
-                            };
-                            let _ = InvalidateRect(Some(hwnd), Some(&rc as *const RECT), false);
-                        }
-                    }
-                }
-                TIMER_BRAND_CLICK => {
-                    let _ = KillTimer(Some(hwnd), TIMER_BRAND_CLICK);
-                    if let Ok(mut g) = UI.lock() {
-                        if let Some(st) = g.as_mut() {
-                            if st.brand_armed {
-                                st.brand_armed = false;
-                                if !reduce_motion() {
-                                    st.egg_anim = 1.0;
-                                    let _ = SetTimer(Some(hwnd), TIMER_UI_ANIM, 16, None);
-                                }
-                            }
-                        }
-                    }
-                }
                 _ => {}
             }
             return LRESULT(0);
@@ -3219,7 +3125,6 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
                                 source_hz: st.source_hz,
                                 mic_names: &st.mic_names,
                                 preview: None,
-                                target_thumb: st.target_thumb.as_ref(),
                             };
                             paint_settings_ui(canvas, &st.draft, &st.res, st.scale, &view);
                             if let Some(id) = st.open_dropdown {
@@ -3498,16 +3403,13 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
         }
         WM_SIZE => {
             if wparam.0 == 1 {
-                // SIZE_MINIMIZED：最小化时停掉缩略图定时器并释放整窗 DIB 后备缓冲。
-                let _ = KillTimer(Some(hwnd), TIMER_TARGET_THUMB);
+                // SIZE_MINIMIZED：最小化时释放整窗 DIB 后备缓冲。
                 if let Ok(mut buffer) = BACKBUFFER.lock() {
                     buffer.0 = None;
                 }
                 if let Ok(mut cache) = BRAND_CACHE.lock() {
                     *cache = (0, Vec::new());
                 }
-            } else {
-                let _ = SetTimer(Some(hwnd), TIMER_TARGET_THUMB, THUMB_REFRESH_MS, None);
             }
             return LRESULT(0);
         }
@@ -3516,7 +3418,7 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, message: u32, wparam: WPARAM
             return LRESULT(0);
         }
         WM_DESTROY => {
-            let _ = KillTimer(Some(hwnd), TIMER_TARGET_THUMB);
+            let _ = KillTimer(Some(hwnd), TIMER_UI_ANIM);
             if let Ok(mut buffer) = BACKBUFFER.lock() {
                 buffer.0 = None;
             }
@@ -3600,7 +3502,6 @@ mod tests {
             source_hz: 60,
             mic_names: &mic_names,
             preview: Some(&fields),
-            target_thumb: None,
         };
         paint_preview(&res, scale, &draft, &view)
     }
@@ -3750,7 +3651,6 @@ mod tests {
                     source_hz: 60,
                     mic_names: &mic_names,
                     preview: Some(&fields),
-                    target_thumb: None,
                 };
                 let Some(surface) = paint_preview(&res, scale, &draft, &view) else { continue };
                 let diff = mean_abs_diff(previous.as_ref(), &surface);
@@ -3779,11 +3679,6 @@ mod tests {
                 custom_bitrate: draft.custom_bitrate.to_string(),
                 countdown: draft.countdown_secs.to_string(),
             };
-            let thumb = crate::targets::Thumb {
-                w: 192,
-                h: 108,
-                pixels: vec![ui::pack_opaque(ui::ACCENT); 192 * 108],
-            };
             let cases: Vec<(String, ViewStatePatch)> = vec![
                 (String::from("hover_toggle_autostart"), ViewStatePatch { hover: Some(Action::Toggle(ID_AUTOSTART)), pressed: None, open: None, focus: None, dirty: false, save_anim: 1.0, thumb: false }),
                 (String::from("pressed_toggle_autostart"), ViewStatePatch { hover: None, pressed: Some(Action::Toggle(ID_AUTOSTART)), open: None, focus: None, dirty: false, save_anim: 1.0, thumb: false }),
@@ -3791,10 +3686,9 @@ mod tests {
                 (String::from("focus_directory_edit"), ViewStatePatch { hover: None, pressed: None, open: None, focus: Some(ID_DIR_EDIT), dirty: true, save_anim: 1.0, thumb: false }),
                 (String::from("toggle_autostart_off"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: false }),
                 (String::from("toggle_autostart_on"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: false }),
-                (String::from("target_thumb_refresh"), ViewStatePatch { hover: None, pressed: None, open: None, focus: None, dirty: true, save_anim: 1.0, thumb: true }),
             ];
             for (label, patch) in cases {
-                let page = if label.contains("target") || label.contains("thumb") { 2 } else { 0 };
+                let page = if label.contains("target") { 2 } else { 0 };
                 draft.autostart = !label.contains("off");
                 fields.dir = if label.contains("focus") { String::from("D:\\Record\\测试目录 2026") } else { settings.output_dir.to_string_lossy().to_string() };
                 let view = View {
@@ -3816,7 +3710,6 @@ mod tests {
                     source_hz: 60,
                     mic_names: &mic_names,
                     preview: Some(&fields),
-                    target_thumb: patch.thumb.then_some(&thumb),
                 };
                 let Some(surface) = paint_preview(&res, scale, &draft, &view) else { continue };
                 let diff = mean_abs_diff(previous.as_ref(), &surface);
@@ -3865,7 +3758,6 @@ mod tests {
                     source_hz: 60,
                     mic_names: &mic_names,
                     preview: Some(&fields),
-                    target_thumb: None,
                 };
                 let Some(surface) = paint_preview(&res, scale, &draft, &view) else { continue };
                 let diff = mean_abs_diff(previous.as_ref(), &surface);
@@ -3901,6 +3793,7 @@ mod tests {
         focus: Option<i32>,
         dirty: bool,
         save_anim: f32,
+        #[allow(dead_code)]
         thumb: bool,
     }
 
@@ -4083,26 +3976,53 @@ mod tests {
     }
 
     #[test]
-    fn page2_thumbnail_stays_inside_card_and_clear_of_label() {
-        let card1 = Frame::new(CONTENT_X, 76, content_right(WIN_W) - CONTENT_X, 170);
-        let label = Frame::new(CONTENT_X + PAD_R, 88, 180, 28);
-        let outer = page2_thumb_outer();
-        let thumb = page2_thumb_inner();
-        let card2 = Frame::new(CONTENT_X, 260, content_right(WIN_W) - CONTENT_X, 232);
-        let right_text = Frame::new(416, 130, content_right(WIN_W) - PAD_R - 416, 28);
+    fn page2_dropdowns_align_and_fit_cards() {
+        let right = content_right(WIN_W) - PAD_R;
+        let card1 = Frame::new(CONTENT_X, 76, content_right(WIN_W) - CONTENT_X, 88);
+        let card2 = Frame::new(CONTENT_X, 180, content_right(WIN_W) - CONTENT_X, 264);
+        let dd_t = page2_target_dropdown(WIN_W);
+        let dd_f = page2_fps_dropdown(WIN_W);
+        let dd_r = page2_res_dropdown(WIN_W);
+        let dd_c = page2_codec_dropdown(WIN_W);
+        let dd_b = page2_bitrate_dropdown(WIN_W);
 
-        assert!(outer.x >= card1.x && outer.right() <= card1.right());
-        assert!(outer.y >= card1.y && outer.bottom() <= card1.bottom());
-        assert!(outer.bottom() + 10 <= card1.bottom(), "thumbnail touches card bottom");
-        assert!(outer.y >= label.bottom());
-        assert_eq!(thumb.w * 9, thumb.h * 16);
-        assert!(thumb.w == 192 && thumb.h == 108);
-        assert!(thumb.x >= outer.x && thumb.right() <= outer.right());
-        assert!(thumb.y >= outer.y && thumb.bottom() <= outer.bottom());
-        assert!(outer.right() < right_text.x);
-        assert_eq!(right_text.right(), content_right(WIN_W) - PAD_R);
-        assert!(card2.bottom() + 12 <= WIN_H - 20);
-        assert!(page2_row_y(5) + 44 <= card2.bottom());
+        for dd in [dd_t, dd_f, dd_r, dd_c, dd_b] {
+            assert_eq!(dd.right(), right);
+            assert_eq!(dd.w, 180);
+            assert_eq!(dd.h, 28);
+        }
+        assert!(dd_t.y >= card1.y + 8 && dd_t.bottom() + 8 <= card1.y + ROW_H);
+        assert!(card2.y > card1.bottom());
+        assert_eq!(page2_custom_h().right(), right);
+        assert!(page2_custom_w().right() < page2_custom_h().x);
+        assert_eq!(page2_row_y(5) + PAGE2_CURSOR_ROW_H, card2.bottom());
+        assert!(card2.bottom() + 20 <= WIN_H);
+    }
+
+    #[test]
+    fn volume_hint_reflects_fps_resolution_codec_and_fixed_bitrate() {
+        let s = Settings::default();
+        let mut d = DraftState::from_settings(&s, 0);
+        // 60 vs 120 vs 240 FPS
+        d.fps_idx = FPS_CHOICES.iter().position(|&v| v == 60).unwrap();
+        let h60 = volume_hint_for(&d, 1920, 1080, 240);
+        d.fps_idx = FPS_CHOICES.iter().position(|&v| v == 120).unwrap();
+        let h120 = volume_hint_for(&d, 1920, 1080, 240);
+        d.fps_idx = FPS_CHOICES.iter().position(|&v| v == 240).unwrap();
+        let h240 = volume_hint_for(&d, 1920, 1080, 240);
+        assert!(h60.contains("1080p60") && h120.contains("1080p120") && h240.contains("1080p240"));
+        assert_ne!(h60, h120);
+        assert_ne!(h120, h240);
+
+        // Higher than screen preset reports screen cap clearly
+        d.res_idx = RESOLUTION_CHOICES.iter().position(|&v| v == 2160).unwrap() as i32 + 1;
+        let hcap = volume_hint_for(&d, 1920, 1080, 240);
+        assert!(hcap.contains("屏限 1080p240"));
+
+        // Fixed bitrate reports fixed mode
+        d.bitrate_idx = 2; // Fixed 16 Mbps
+        let hfix = volume_hint_for(&d, 1920, 1080, 240);
+        assert!(hfix.starts_with("固定 ·"));
     }
 
     #[test]
@@ -4243,7 +4163,6 @@ mod tests {
                 source_hz: 60,
                 mic_names: &mic_names,
                 preview: None,
-                target_thumb: None,
             };
             paint_settings_ui(&mut canvas, &draft, &res_scaled, scale, &view);
             let dummy_res = Resources::new((96.0 * scale).round() as i32);
@@ -4268,7 +4187,6 @@ mod tests {
                 last_brand_click: None,
                 dirty: true,
                 suppress_change: false,
-                target_thumb: None,
                 save_anim: 1.0,
                 egg_anim: 0.0,
                 nav_y_anim: nav_rect(2).y as f32,
@@ -4278,7 +4196,6 @@ mod tests {
                 source_w: 1920,
                 source_h: 1080,
                 source_hz: 60,
-                brand_armed: false,
             };
             draw_dropdown_popup(&mut canvas, &st, 2, ID_TARGET_MOUSE, 1, 1.0, scale);
             canvas.read_back_pixels();
@@ -4336,14 +4253,12 @@ mod tests {
             last_brand_click: None,
             dirty: false,
             suppress_change: false,
-            target_thumb: None,
             save_anim: 0.0,
             egg_anim: 0.0,
             nav_y_anim: nav_rect(page).y as f32,
             toggle_anims,
             dropdown_anim: 0.0,
             last_anim_tick: std::time::Instant::now(),
-            brand_armed: false,
             source_w: 1920,
             source_h: 1080,
             source_hz: 60,

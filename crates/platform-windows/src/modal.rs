@@ -148,9 +148,9 @@ pub fn show(parent: HWND, title: &str, body: &str, actions: &[ModalAction], defa
             && parent_bounds.bottom > 0;
         let dpi = if child_of_visible { GetDpiForWindow(parent) } else { GetDpiForSystem() }.max(96) as i32;
         let fonts = ModalFonts {
-            title: ui::make_font_face(dpi, 18.0, 600, ui::FONT_SERIF),
-            body: ui::make_font_face(dpi, 13.0, 400, ui::FONT_SERIF),
-            button: ui::make_font_face(dpi, 12.5, 500, ui::FONT_SERIF),
+            title: ui::make_font_face_cleartype(dpi, 18.0, 600, ui::FONT_SERIF),
+            body: ui::make_font_face_cleartype(dpi, 14.0, 400, ui::FONT_SERIF),
+            button: ui::make_font_face_cleartype(dpi, 13.0, 500, ui::FONT_SERIF),
         };
         let backdrop = if child_of_visible && crate::settings_ui::window() == Some(parent) {
             crate::settings_ui::modal_backdrop(

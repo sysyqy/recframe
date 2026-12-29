@@ -192,7 +192,7 @@ impl BitrateMode {
                     VideoCodec::Hevc => 40,
                 };
                 let bits = pixels_per_second * per_mille / 1000;
-                bits.clamp(2_000_000, 25_000_000) as u32
+                bits.clamp(2_000_000, 120_000_000) as u32
             }
             Self::FixedMbps(mbps) => mbps.clamp(1, 200) * 1_000_000,
         }
@@ -968,6 +968,8 @@ mod tests {
         assert_eq!(BitrateMode::FixedMbps(0).target_bps(1920, 1080, 60), 1_000_000);
         assert_eq!(BitrateMode::Auto.target_bps(1920, 1080, 60), 8_709_120);
         assert_eq!(BitrateMode::Auto.target_bps_for(VideoCodec::Hevc, 1920, 1080, 60), 4_976_640);
+        assert!(BitrateMode::Auto.target_bps(1920, 1080, 240) > BitrateMode::Auto.target_bps(1920, 1080, 120));
+        assert!(BitrateMode::Auto.target_bps(1920, 1080, 120) > BitrateMode::Auto.target_bps(1920, 1080, 60));
     }
 
     #[test]

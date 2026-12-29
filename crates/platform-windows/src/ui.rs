@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
     GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, SetBkMode, SetTextColor, StretchDIBits,
-    ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
+    ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP,
     DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS,
     SRCCOPY, TRANSPARENT,
@@ -195,6 +195,30 @@ pub fn make_font_face(dpi: i32, px: f32, weight: i32, face: &str) -> HFONT {
     }
 }
 
+/// 不透明双缓冲窗口（设置页、弹窗）使用 ClearType 子像素渲染，文字更锐利。
+pub fn make_font_face_cleartype(dpi: i32, px: f32, weight: i32, face: &str) -> HFONT {
+    let height = -((px * dpi.max(96) as f32 / 96.0).round() as i32);
+    let face = wide(face);
+    unsafe {
+        CreateFontW(
+            height,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            0,
+            PCWSTR(face.as_ptr()),
+        )
+    }
+}
+
 pub fn make_font(dpi: i32, px: f32, weight: i32, mono: bool) -> HFONT {
     make_font_face(dpi, px, weight, if mono { FONT_MONO } else { FONT_SERIF })
 }
@@ -332,7 +356,7 @@ impl Surface {
         let fast_opaque = alpha >= 0.999;
         let packed = pack_opaque(color);
         for py in y0..y1 {
-            if fast_opaque && py >= safe_top && py < safe_bottom && safe_right > safe_left {
+            if py >= safe_top && py < safe_bottom && safe_right > safe_left {
                 let row = (py * self.width) as usize;
                 for px in x0..safe_left.min(x1) {
                     let sd = sdf_round_rect(px as f32 + 0.5, py as f32 + 0.5, x, y, w, h, r);
@@ -344,7 +368,13 @@ impl Surface {
                 let mid_start = safe_left.max(x0);
                 let mid_end = safe_right.min(x1);
                 if mid_end > mid_start {
-                    self.pixels[row + mid_start as usize..row + mid_end as usize].fill(packed);
+                    if fast_opaque {
+                        self.pixels[row + mid_start as usize..row + mid_end as usize].fill(packed);
+                    } else {
+                        for px in mid_start..mid_end {
+                            self.blend_opaque(px, py, color, alpha);
+                        }
+                    }
                 }
                 for px in safe_right.max(x0)..x1 {
                     let sd = sdf_round_rect(px as f32 + 0.5, py as f32 + 0.5, x, y, w, h, r);

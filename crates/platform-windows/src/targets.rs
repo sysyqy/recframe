@@ -577,6 +577,7 @@ unsafe fn capture_window_thumb(hwnd: HWND, rect: &RECT) -> Option<Thumb> {
 }
 
 /// 设置页“上次目标”的缩略预览：按上次保存的显示器/区域截当前屏幕。
+#[allow(dead_code)]
 pub(crate) fn capture_saved_thumb(saved: SavedTarget) -> Option<Thumb> {
     unsafe {
         match saved {
@@ -598,6 +599,7 @@ pub(crate) fn capture_saved_thumb(saved: SavedTarget) -> Option<Thumb> {
 }
 
 /// 设置页「鼠标所在显示器」的缩略预览：抓光标当前所在显示器的当前屏幕内容。
+#[allow(dead_code)]
 pub(crate) fn capture_cursor_monitor_thumb() -> Option<Thumb> {
     unsafe {
         let mut pt = POINT::default();
