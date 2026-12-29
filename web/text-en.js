@@ -1,4 +1,10 @@
 window.RECFRAME_TEXT_EN = {
+  "v0.6.3": "v0.6.3",
+  "单时钟真定帧消除 60 FPS 微卡顿，切窗红框零闪烁与弹窗不内缩": "Single-clock CFR pacing eliminates 60 FPS micro-stutter, flicker-free borders, and steady modals",
+  "采集端改为高精等待定时器单时钟节拍与三缓冲最新帧暂存，实测 1080p60 连续录屏平均帧率精确 60/1、VFR 抖动归零。": "Rebuilt capture with a high-resolution waitable timer and triple-buffered latest-frame staging; 1080p60 recordings hit exact 60/1 avg FPS with zero VFR jitter.",
+  "4 条录制边框改用 UpdateLayeredWindow 持久合成表面与即时消息泵，仅被外部置顶窗口遮挡时原子抬升，切窗不再闪烁。": "Switched the 4 border strips to persistent UpdateLayeredWindow surfaces with an instant message pump and on-demand atomic raising, eliminating flicker when switching windows.",
+  "移除设置页子弹窗（「检查更新」「清理缓存」等）的底图缩小动画与卡片缩放，关闭后立即清理悬停与按下态并重绘。": "Removed backdrop shrink and card scale animations on child Settings dialogs (Update, Clear Cache) and cleared hover/pressed state immediately on close.",
+  "单文件 407.0 KB": "407.0 KB single exe",
   "v0.6.2": "v0.6.2",
   "设置页 ClearType 锐化与重排对齐，移除卡顿缩略图并接入丝滑阻尼动效": "Sharper ClearType Settings, aligned layout, remove laggy thumbnail, smooth damped motion",
   "设置页与弹窗全面切换为 ClearType 子像素渲染并规整为整数像素字号，消除文字模糊感。": "Switched Settings and modals to ClearType subpixel rendering with crisp integer pixel font sizes.",
