@@ -1,7 +1,7 @@
 (() => {
   const root = document.documentElement;
   // 版本号集中在这里一处；HTML 里的下载链接是未加载 JS 前的兜底，同一版本。
-  const APP_VERSION = "0.6.5";
+  const APP_VERSION = "0.6.6";
   const REPO = "sysyqy/recframe";
   const ZIP_NAME = `RECFrame-v${APP_VERSION}-windows-x64.zip`;
   const EXE_NAME = `RECFrame-v${APP_VERSION}.exe`;
@@ -596,7 +596,7 @@ const MEM_DETAIL = {
       <div class="s-card">
         <div class="s-file">
           <span class="s-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 15l-2 2 2 2M15 15l2 2-2 2M13 13l-2 6"/></svg></span>
-          <div class="s-meta"><strong>Rust 架构</strong><span>RECFrame.exe · Windows 10 / 11 x64 · 426.0 KB</span></div>
+          <div class="s-meta"><strong>Rust 架构</strong><span>RECFrame.exe · Windows 10 / 11 x64 · 428.0 KB</span></div>
         </div>
         <div class="s-facts">
           <div><span>开发语言</span><b>Rust</b></div>
@@ -651,7 +651,7 @@ const MEM_DETAIL = {
     "Windows 10 / 11 x64": "Windows 10 / 11 x64", "开发语言": "Language", "界面与采集": "UI & capture",
     "Windows 原生接口": "Native Windows APIs", "安装与运行库": "Installer / runtime", "不需要": "None needed",
     "Rust 架构": "Rust architecture",
-    "RECFrame.exe · Windows 10 / 11 x64 · 426.0 KB": "RECFrame.exe · Windows 10 / 11 x64 · 426.0 KB",
+    "RECFrame.exe · Windows 10 / 11 x64 · 428.0 KB": "RECFrame.exe · Windows 10 / 11 x64 · 428.0 KB",
     "无浏览器内核 · 无额外运行库 · Apache-2.0": "No browser engine · no extra runtime · Apache-2.0",
     "开始 / 结束": "Start / Stop", "暂停 / 继续": "Pause / Resume",
     "按一下开始或结束": "Press once to start or stop", "录制中随时暂停": "Pause or resume anytime",
@@ -692,7 +692,7 @@ const MEM_DETAIL = {
       fnMemory: "运行内存：RECFrame 与 WCap 为 2026-12-22 同一台 Windows 11 x64 机器、1080p60 H.264、Get-Process 私有内存（PrivateUsage）实测；Windows、OBS、NVIDIA 为第三方公开测试或后台读数（OBS 为 2 路 1080p60 采集、任务管理器显示值），口径不同，仅作参考。NVIDIA 未公开录制峰值。",
       visitPv: "访问量",
       macosSoon: "macOS · 开发中", linuxSoon: "Linux · 开发中",
-      specMemIdle: "空闲内存 3.43 MB", specMemFree: "自动释放闲置内存", specSize: "单文件 426.0 KB",
+      specMemIdle: "空闲内存 3.43 MB", specMemFree: "自动释放闲置内存", specSize: "单文件 428.0 KB",
       specPresets: "最高 8K / 360 FPS 预设", specCodec: "H.264 / HEVC 硬编优先", specArch: "Rust 原生架构",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux 开发中",
       statsSrc: "下载次数来自 GitHub Releases 公开接口。",
@@ -717,7 +717,7 @@ const MEM_DETAIL = {
       rustPoint1: "Apache-2.0 开源", rustPoint2: "停录后释放编码器与纹理池",
       footerFeedback: "反馈", footerPrivacy: "隐私", footerTag: "轻·快·好·省 录屏软件",
       dlLead: 'Windows 10 / 11 x64。macOS 与 Linux 正在开发中。',
-      dlMeta: "免费，无广告，无需账号 · Apache-2.0 · 426.0 KB（436,224 B）",
+      dlMeta: "免费，无广告，无需账号 · Apache-2.0 · 428.0 KB（438,272 B）",
     },
     en: {
       brandSub: "Screen recorder",
@@ -733,7 +733,7 @@ const MEM_DETAIL = {
       fnMemory: "Runtime memory: RECFrame and WCap were measured locally on the same Windows 11 x64 machine on 2026-12-22 at 1080p60 H.264 using Get-Process private memory (PrivateUsage). Windows, OBS and NVIDIA numbers come from third-party tests or background readings (OBS is 2x 1080p60 capture sources, Task Manager value); definitions differ, compare with care. NVIDIA does not publish a recording peak.",
       visitPv: "Views",
       macosSoon: "macOS · Dev", linuxSoon: "Linux · Dev",
-      specMemIdle: "3.43 MB idle memory", specMemFree: "Releases idle memory automatically", specSize: "426.0 KB single exe",
+      specMemIdle: "3.43 MB idle memory", specMemFree: "Releases idle memory automatically", specSize: "428.0 KB single exe",
       specPresets: "Up to 8K / 360 FPS presets", specCodec: "H.264 / HEVC, hardware first", specArch: "Native Rust architecture",
       footerLegal: "© 2026 SYSYQY · Apache-2.0 · Windows 10 / 11 x64 · macOS / Linux in development",
       statsSrc: "Downloads come from the public GitHub Releases API.",
@@ -758,7 +758,7 @@ const MEM_DETAIL = {
       rustPoint1: "Apache-2.0 open source", rustPoint2: "Encoder and texture pool released after stop",
       footerFeedback: "Feedback", footerPrivacy: "Privacy", footerTag: "Light, fast, refined screen recorder",
       dlLead: 'Windows 10 / 11 x64. macOS and Linux are in development.',
-      dlMeta: "Free, no ads, no account · Apache-2.0 · 426.0 KB (436,224 B)",
+      dlMeta: "Free, no ads, no account · Apache-2.0 · 428.0 KB (438,272 B)",
     },
   };
 

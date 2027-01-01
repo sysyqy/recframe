@@ -1,4 +1,10 @@
 window.RECFRAME_TEXT_EN = {
+  "v0.6.6": "v0.6.6",
+  "修复录屏红框被任务栏与截图遮罩遮挡，区域框选支持覆盖任务栏": "Fix recording border occlusion by taskbar and screenshot overlays, and let region picker cover the taskbar",
+  "Z 序检测改为自顶向下完整扫描所有红边与时间码窗口，并校验置顶标志、过滤 DWM 隐藏窗口与更高系统频带。": "Switched Z-order checks to a full top-down scan across all border edges and the timer pill, verifying topmost flags while skipping DWM-cloaked windows and higher OS bands.",
+  "移除会抑制置顶重排的标志位，必要时执行 NOTOPMOST → TOPMOST 抢回任务栏与全屏截图遮罩上方，并挂载前景切换钩子即时响应。": "Removed flags that suppressed Z-order promotion, escalating via NOTOPMOST → TOPMOST when needed to stay above the taskbar and fullscreen screenshot overlays, driven by a foreground WinEvent hook.",
+  "区域框选窗口改为无 owner 独立顶层并显式置顶，拖动选区不再被任务栏挡住底边。": "Made the region picker an ownerless explicitly topmost window so selections can cleanly drag over the taskbar.",
+  "单文件 428.0 KB": "428.0 KB single exe",
   "v0.6.5": "v0.6.5",
   "支持侧边栏折叠与摄像头画中画，修复下拉丢字并压缩运行缓存": "Collapsible sidebar, camera PiP, dropdown edit fix, and tighter buffers",
   "设置页左上角新增侧边栏折叠按钮，可在 176 px 与 64 px 之间平滑切换，图标保持对齐纵轴且内容卡片同步展宽。": "Added a sidebar collapse button in the Settings header that smoothly animates between 176 px and 64 px while keeping icons aligned and widening content cards.",
