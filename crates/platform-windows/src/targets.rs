@@ -28,12 +28,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
     GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsDialogMessageW, IsHungAppWindow, IsIconic, IsWindowVisible, LoadCursorW, PostMessageW,
+    GetWindowThreadProcessId, HWND_TOPMOST, IsDialogMessageW, IsHungAppWindow, IsIconic, IsWindowVisible, LoadCursorW, PostMessageW,
     RegisterClassExW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
     UpdateLayeredWindow, BS_OWNERDRAW, DC_HASDEFID, DM_GETDEFID, DM_SETDEFID, GWL_EXSTYLE, HICON, HMENU, IDC_ARROW,
     IDC_CROSS, IDC_HAND, LB_ADDSTRING, LB_GETCURSEL, LB_SETCURSEL, LBN_DBLCLK, LBS_HASSTRINGS, LBS_NOINTEGRALHEIGHT,
     LBS_NOTIFY, LBS_OWNERDRAWFIXED, MONITORINFOF_PRIMARY, MSG, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOZORDER, SW_HIDE, SW_SHOW, ULW_ALPHA,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, ULW_ALPHA,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORLISTBOX, WM_DESTROY, WM_DRAWITEM,
     WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE, WM_PAINT,
     WM_RBUTTONUP, WM_SETCURSOR, WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE,
@@ -1308,7 +1308,7 @@ unsafe impl Send for RegionState {}
 static REGION: Mutex<Option<RegionState>> = Mutex::new(None);
 
 /// 让用户拖一个矩形，返回桌面坐标（物理像素）；Esc、右键或太小都算取消。
-pub fn pick_region(owner: HWND) -> Option<RECT> {
+pub fn pick_region(_owner: HWND) -> Option<RECT> {
     let vs = virtual_screen();
     let width = (vs.right - vs.left).max(1);
     let height = (vs.bottom - vs.top).max(1);
@@ -1353,13 +1353,14 @@ pub fn pick_region(owner: HWND) -> Option<RECT> {
             vs.top,
             width,
             height,
-            Some(owner),
+            None,
             None,
             Some(HINSTANCE(module.0)),
             None,
         )
         .ok()?;
         let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), vs.left, vs.top, width, height, SWP_SHOWWINDOW);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetCapture(hwnd);
         render_region(hwnd, width, height);

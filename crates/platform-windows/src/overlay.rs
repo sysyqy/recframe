@@ -6,15 +6,17 @@
 //! - 仅当外部可见置顶窗口真正压到红框上方时，用 DeferWindowPos 原子抬升，消除定期重排闪烁；
 //! - 默认用 SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) 排除在成片之外；排除失败则自动隐藏。
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use recframe_core::log;
-use windows::core::{BOOL, PCWSTR};
+use windows::core::{BOOL, PCSTR, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
     DrawTextW, GetDC, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
@@ -22,25 +24,72 @@ use windows::Win32::Graphics::Gdi::{
     DIB_RGB_COLORS, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_TOP, HDC, HFONT, HGDIOBJ,
     TRANSPARENT,
 };
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, INFINITE};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BeginDeferWindowPos, CreateWindowExW, DefWindowProcW, DeferWindowPos, DestroyWindow, DispatchMessageW,
-    EndDeferWindowPos, GetWindow, GetWindowRect, IsWindowVisible, MsgWaitForMultipleObjectsEx, PeekMessageW,
-    RegisterClassExW, SetWindowDisplayAffinity, ShowWindow, SystemParametersInfoW,
-    TranslateMessage, UpdateLayeredWindow, GW_HWNDPREV, HWND_TOPMOST, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE,
-    QS_ALLINPUT, SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOREDRAW,
-    SWP_NOSENDCHANGING, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE,
-    WDA_NONE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetTopWindow, GetWindow,
+    GetWindowLongW, GetWindowRect, IsWindowVisible, MsgWaitForMultipleObjectsEx, PeekMessageW,
+    RegisterClassExW, SetWindowDisplayAffinity, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    TranslateMessage, UpdateLayeredWindow, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GW_HWNDNEXT,
+    HWND_NOTOPMOST, HWND_TOPMOST, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
+    SPI_GETCLIENTAREAANIMATION, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::ui;
 
 const EDGE_CLASS: &str = "RECFrameEdge";
 const BAR_CLASS: &str = "RECFrameBarOverlay";
-const RAISE_CHECK_INTERVAL: Duration = Duration::from_millis(400);
+const RAISE_CHECK_INTERVAL: Duration = Duration::from_millis(150);
+const ESCALATE_COOLDOWN: Duration = Duration::from_millis(500);
+const MAX_ZORDER_SCAN: usize = 512;
+
+thread_local! {
+    static FOREGROUND_DIRTY: Cell<bool> = const { Cell::new(false) };
+}
+
+unsafe extern "system" fn foreground_hook_proc(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    _hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    FOREGROUND_DIRTY.with(|f| f.set(true));
+}
+
+struct ForegroundHook(HWINEVENTHOOK);
+
+impl ForegroundHook {
+    fn install() -> Option<Self> {
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(foreground_hook_proc),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            )
+        };
+        if hook.is_invalid() { None } else { Some(Self(hook)) }
+    }
+}
+
+impl Drop for ForegroundHook {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = UnhookWinEvent(self.0);
+        }
+    }
+}
 
 /// Sony 电影机/α 系列纯正录制红。
 const REC_COLOR: (u8, u8, u8) = (232, 36, 44);
@@ -721,77 +770,188 @@ fn update_edges(
     edge_surfaces[3].present(w.edges[3], rect.left, rect.top, edge_canvas);
 }
 
+fn window_band(hwnd: HWND) -> Option<u32> {
+    type GetWindowBandFn = unsafe extern "system" fn(HWND, *mut u32) -> i32;
+    static FN: OnceLock<Option<GetWindowBandFn>> = OnceLock::new();
+    let func = (*FN.get_or_init(|| unsafe {
+        let name = wide("user32.dll");
+        let hmod = GetModuleHandleW(PCWSTR(name.as_ptr())).ok()?;
+        let proc = GetProcAddress(hmod, PCSTR(b"GetWindowBand\0".as_ptr()))?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, GetWindowBandFn>(proc))
+    }))?;
+    let mut band = 0u32;
+    let ok = unsafe { func(hwnd, &mut band) };
+    if ok != 0 && band != 0 { Some(band) } else { None }
+}
+
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut c_void,
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+    }
+}
+
+#[cfg(test)]
+struct ZEntry {
+    own_index: Option<usize>,
+    visible: bool,
+    cloaked: bool,
+    band: Option<u32>,
+    rect: RECT,
+}
+
+#[cfg(test)]
+fn check_top_down_occlusion(
+    active_rects: &[RECT],
+    active_flags_ok: bool,
+    our_band: Option<u32>,
+    z_entries: &[ZEntry],
+) -> bool {
+    if active_rects.is_empty() {
+        return false;
+    }
+    if !active_flags_ok {
+        return true;
+    }
+    let mut remaining: u8 = (1u8 << active_rects.len()) - 1;
+    for entry in z_entries {
+        if let Some(idx) = entry.own_index {
+            remaining &= !(1u8 << idx);
+            if remaining == 0 {
+                return false;
+            }
+            continue;
+        }
+        if !entry.visible || entry.cloaked {
+            continue;
+        }
+        if let (Some(eb), Some(ob)) = (entry.band, our_band) {
+            if eb > ob {
+                continue;
+            }
+        }
+        if entry.rect.right <= entry.rect.left || entry.rect.bottom <= entry.rect.top {
+            continue;
+        }
+        for (i, tr) in active_rects.iter().enumerate() {
+            if (remaining & (1u8 << i)) != 0 && rects_overlap(tr, &entry.rect) {
+                return true;
+            }
+        }
+    }
+    remaining != 0
+}
+
 fn is_own_window(w: Windows, hwnd: HWND) -> bool {
     hwnd == w.bar || w.edges.iter().any(|e| *e == hwnd)
 }
 
-/// 检查是否有外部可见置顶窗口真正压到红框或时间码上方，避免无意义地定期重排 Z 序引发闪烁。
-fn needs_raise(w: Windows, border_ok: bool, bar_ok: bool) -> bool {
-    let mut targets = Vec::with_capacity(5);
+/// 自顶向下扫描桌面 Z 序，检查是否有外部可见且同频带窗口压住任意一条红边或时间码。
+/// 忽略已隐藏/cloaked 窗口与无法超越的更高系统频带（如开始菜单、锁屏）。
+fn needs_raise(w: Windows, border_ok: bool, bar_visible: bool) -> bool {
+    let mut active: Vec<(HWND, RECT)> = Vec::with_capacity(5);
     if border_ok {
         for edge in &w.edges {
             let mut r = RECT::default();
             if unsafe { GetWindowRect(*edge, &mut r) }.is_ok() {
-                targets.push(r);
+                active.push((*edge, r));
             }
         }
     }
-    if bar_ok {
+    if bar_visible {
         let mut r = RECT::default();
         if unsafe { GetWindowRect(w.bar, &mut r) }.is_ok() {
-            targets.push(r);
+            active.push((w.bar, r));
         }
     }
-    if targets.is_empty() {
+    if active.is_empty() {
         return false;
     }
-    let anchor = if border_ok { w.edges[0] } else { w.bar };
+    for (h, _) in &active {
+        unsafe {
+            if !IsWindowVisible(*h).as_bool() {
+                return true;
+            }
+            let ex = GetWindowLongW(*h, GWL_EXSTYLE) as u32;
+            if ex & WS_EX_TOPMOST.0 == 0 {
+                return true;
+            }
+        }
+    }
+    let our_band = window_band(active[0].0);
+    let mut remaining: u8 = (1u8 << active.len()) - 1;
     unsafe {
-        let mut cur = GetWindow(anchor, GW_HWNDPREV).ok();
+        let mut cur = GetTopWindow(None).ok();
+        let mut scanned = 0usize;
         while let Some(h) = cur {
-            if h.0.is_null() {
+            if h.0.is_null() || scanned >= MAX_ZORDER_SCAN {
                 break;
             }
-            if !is_own_window(w, h) && IsWindowVisible(h).as_bool() {
-                let mut ext = RECT::default();
-                if GetWindowRect(h, &mut ext).is_ok() && targets.iter().any(|tr| rects_overlap(tr, &ext)) {
-                    return true;
+            scanned += 1;
+            if let Some(idx) = active.iter().position(|(ah, _)| *ah == h) {
+                remaining &= !(1u8 << idx);
+                if remaining == 0 {
+                    return false;
+                }
+            } else if !is_own_window(w, h) && IsWindowVisible(h).as_bool() && !is_cloaked(h) {
+                let band_ok = match (window_band(h), our_band) {
+                    (Some(eb), Some(ob)) => eb <= ob,
+                    _ => true,
+                };
+                if band_ok {
+                    let mut ext = RECT::default();
+                    if GetWindowRect(h, &mut ext).is_ok() && ext.right > ext.left && ext.bottom > ext.top {
+                        for (i, (_, tr)) in active.iter().enumerate() {
+                            if (remaining & (1u8 << i)) != 0 && rects_overlap(tr, &ext) {
+                                return true;
+                            }
+                        }
+                    }
                 }
             }
-            cur = GetWindow(h, GW_HWNDPREV).ok();
+            cur = GetWindow(h, GW_HWNDNEXT).ok();
+        }
+    }
+    remaining != 0
+}
+
+/// 确认被外部窗口压住时，逐个抬升至置顶层；若普通置顶仍未压过同频带窗口（如任务栏或全屏截图遮罩），
+/// 再执行一次 NOTOPMOST -> TOPMOST 重排抢回顶层。返回是否执行了升级重排。
+fn raise_overlay(w: Windows, border_ok: bool, bar_visible: bool, allow_escalate: bool) -> bool {
+    if !needs_raise(w, border_ok, bar_visible) {
+        return false;
+    }
+    let mut active: Vec<HWND> = Vec::with_capacity(5);
+    if border_ok {
+        active.extend_from_slice(&w.edges);
+    }
+    if bar_visible {
+        active.push(w.bar);
+    }
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    unsafe {
+        for &hwnd in &active {
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+        }
+        if allow_escalate && needs_raise(w, border_ok, bar_visible) {
+            for &hwnd in &active {
+                let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+            }
+            return true;
         }
     }
     false
-}
-
-/// 仅在确认被外部置顶窗口遮挡时，用 DeferWindowPos 在同一 DWM 帧内原子抬升覆盖层窗口。
-fn raise_overlay(w: Windows, border_ok: bool, bar_ok: bool) {
-    if !needs_raise(w, border_ok, bar_ok) {
-        return;
-    }
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOREDRAW | SWP_NOSENDCHANGING;
-    unsafe {
-        let Ok(mut hdwp) = BeginDeferWindowPos(5) else {
-            return;
-        };
-        if border_ok {
-            for edge in &w.edges {
-                if let Ok(next) = DeferWindowPos(hdwp, *edge, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) {
-                    hdwp = next;
-                } else {
-                    return;
-                }
-            }
-        }
-        if bar_ok {
-            if let Ok(next) = DeferWindowPos(hdwp, w.bar, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) {
-                hdwp = next;
-            } else {
-                return;
-            }
-        }
-        let _ = EndDeferWindowPos(hdwp);
-    }
 }
 
 fn hide_edges(w: Windows) {
@@ -849,6 +1009,8 @@ fn run(rx: Receiver<OverlayCommand>, wake: Option<Arc<WakeEvent>>) {
     let mut last_color = (0u8, 0u8, 0u8);
     let mut last_rect: Option<RECT> = None;
     let mut last_raise = Instant::now();
+    let mut last_escalate = Instant::now() - ESCALATE_COOLDOWN;
+    let mut fg_hook: Option<ForegroundHook> = None;
     let mut bar_shown = false;
 
     loop {
@@ -883,8 +1045,12 @@ fn run(rx: Receiver<OverlayCommand>, wake: Option<Arc<WakeEvent>>) {
             return;
         }
         if visual.is_none() {
+            fg_hook = None;
             wait_for_event_or_message(wake.as_deref(), INFINITE);
             continue;
+        }
+        if fg_hook.is_none() {
+            fg_hook = ForegroundHook::install();
         }
 
         let Some(state) = visual.as_mut() else {
@@ -896,6 +1062,7 @@ fn run(rx: Receiver<OverlayCommand>, wake: Option<Arc<WakeEvent>>) {
         state.tick(dt);
 
         if state.finished() {
+            fg_hook = None;
             if let Some(w) = windows.take() {
                 unsafe {
                     for edge in w.edges {
@@ -925,8 +1092,12 @@ fn run(rx: Receiver<OverlayCommand>, wake: Option<Arc<WakeEvent>>) {
             wait_for_event_or_message(wake.as_deref(), 16);
             continue;
         };
-        if now.duration_since(last_raise) >= RAISE_CHECK_INTERVAL {
-            raise_overlay(*w, state.border_ok, state.bar_ok);
+        let fg_changed = FOREGROUND_DIRTY.with(|f| f.replace(false));
+        if fg_changed || now.duration_since(last_raise) >= RAISE_CHECK_INTERVAL {
+            let allow_escalate = now.duration_since(last_escalate) >= ESCALATE_COOLDOWN;
+            if raise_overlay(*w, state.border_ok, state.bar_ok && bar_shown, allow_escalate) {
+                last_escalate = now;
+            }
             last_raise = now;
         }
         let scale = dpi_scale(*w);
@@ -966,6 +1137,10 @@ fn run(rx: Receiver<OverlayCommand>, wake: Option<Arc<WakeEvent>>) {
                         let _ = ShowWindow(w.bar, SW_SHOWNOACTIVATE);
                     }
                     bar_shown = true;
+                    if raise_overlay(*w, state.border_ok, true, true) {
+                        last_escalate = now;
+                    }
+                    last_raise = now;
                 }
             }
         } else if bar_shown {
@@ -1032,6 +1207,8 @@ fn handle_command(
             update_edges(w, edge_surfaces, edge_canvas, &state.spec.rect, 1.0, state.alpha, pre_color, scale, state.spec.border_px);
             if state.border_ok {
                 show_edges(w);
+                raise_overlay(w, true, false, true);
+                FOREGROUND_DIRTY.with(|f| f.set(false));
             } else {
                 hide_edges(w);
             }
@@ -1291,5 +1468,122 @@ mod overlay_tests {
         assert!(edge_visual_changed(1.0, 1.0, REC_COLOR, Some(r), 1.0, 1.0, PAUSE_COLOR, r));
         let r2 = RECT { left: 10, top: 10, right: 1290, bottom: 730 };
         assert!(edge_visual_changed(1.0, 1.0, REC_COLOR, Some(r), 1.0, 1.0, REC_COLOR, r2));
+    }
+
+    #[test]
+    fn occlusion_detects_taskbar_between_top_and_bottom_edges() {
+        let edges = [
+            RECT { left: 0, top: 0, right: 1920, bottom: 4 },
+            RECT { left: 1916, top: 0, right: 1920, bottom: 1080 },
+            RECT { left: 0, top: 1076, right: 1920, bottom: 1080 },
+            RECT { left: 0, top: 0, right: 4, bottom: 1080 },
+        ];
+        let taskbar = RECT { left: 0, top: 1032, right: 1920, bottom: 1080 };
+        let z = [
+            ZEntry { own_index: Some(0), visible: true, cloaked: false, band: Some(1), rect: edges[0] },
+            ZEntry { own_index: None, visible: true, cloaked: false, band: Some(1), rect: taskbar },
+            ZEntry { own_index: Some(1), visible: true, cloaked: false, band: Some(1), rect: edges[1] },
+            ZEntry { own_index: Some(2), visible: true, cloaked: false, band: Some(1), rect: edges[2] },
+            ZEntry { own_index: Some(3), visible: true, cloaked: false, band: Some(1), rect: edges[3] },
+        ];
+        assert!(check_top_down_occlusion(&edges, true, Some(1), &z));
+    }
+
+    #[test]
+    fn occlusion_ignores_cloaked_and_higher_band_windows() {
+        let edges = [
+            RECT { left: 0, top: 0, right: 1920, bottom: 4 },
+            RECT { left: 0, top: 1076, right: 1920, bottom: 1080 },
+        ];
+        let cloaked = RECT { left: 0, top: 0, right: 1, bottom: 1 };
+        let start_menu = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let z_clear = [
+            ZEntry { own_index: None, visible: true, cloaked: true, band: Some(1), rect: cloaked },
+            ZEntry { own_index: None, visible: true, cloaked: false, band: Some(16), rect: start_menu },
+            ZEntry { own_index: Some(0), visible: true, cloaked: false, band: Some(1), rect: edges[0] },
+            ZEntry { own_index: Some(1), visible: true, cloaked: false, band: Some(1), rect: edges[1] },
+        ];
+        assert!(!check_top_down_occlusion(&edges, true, Some(1), &z_clear));
+        assert!(check_top_down_occlusion(&edges, false, Some(1), &z_clear));
+
+        let z_manggo = [
+            ZEntry { own_index: None, visible: true, cloaked: false, band: Some(1), rect: start_menu },
+            ZEntry { own_index: Some(0), visible: true, cloaked: false, band: Some(1), rect: edges[0] },
+            ZEntry { own_index: Some(1), visible: true, cloaked: false, band: Some(1), rect: edges[1] },
+        ];
+        assert!(check_top_down_occlusion(&edges, true, Some(1), &z_manggo));
+    }
+
+    #[test]
+    fn win32_raise_overlay_beats_taskbar_and_fullscreen_topmost() {
+        let mut windows: Option<Windows> = None;
+        let Some(w) = ensure_windows(&mut windows) else {
+            return;
+        };
+        let mut edge_surfaces = [
+            LayeredSurface::new(),
+            LayeredSurface::new(),
+            LayeredSurface::new(),
+            LayeredSurface::new(),
+        ];
+        let mut edge_canvas = Canvas::new(1, 1);
+        let rect = crate::targets::monitor_by_index(0)
+            .map(|m| m.rect)
+            .unwrap_or(RECT { left: 0, top: 0, right: 1920, bottom: 1080 });
+
+        update_edges(w, &mut edge_surfaces, &mut edge_canvas, &rect, 1.0, 0.0, REC_COLOR, 1.0, 3.0);
+        show_edges(w);
+        raise_overlay(w, true, false, true);
+        assert!(!needs_raise(w, true, false), "红框应位于任务栏与普通置顶窗口之上");
+
+        let mock = unsafe {
+            let module = GetModuleHandleW(None).unwrap();
+            let class = wide(EDGE_CLASS);
+            let title = wide("RECFrameMockOverlay");
+            let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            CreateWindowExW(
+                ex,
+                PCWSTR(class.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                WS_POPUP,
+                rect.left,
+                rect.top,
+                (rect.right - rect.left).max(1),
+                (rect.bottom - rect.top).max(1),
+                None,
+                None,
+                Some(HINSTANCE(module.0)),
+                None,
+            )
+            .unwrap()
+        };
+        let mut mock_surface = LayeredSurface::new();
+        let mut mock_canvas = Canvas::new(1, 1);
+        fill_solid_premul(&mut mock_canvas, (rect.right - rect.left).max(1), (rect.bottom - rect.top).max(1), (0, 0, 0), 0.0);
+        mock_surface.present(mock, rect.left, rect.top, &mock_canvas);
+        unsafe {
+            let _ = ShowWindow(mock, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(
+                mock,
+                Some(HWND_TOPMOST),
+                rect.left,
+                rect.top,
+                (rect.right - rect.left).max(1),
+                (rect.bottom - rect.top).max(1),
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+
+        assert!(needs_raise(w, true, false), "新建全屏置顶遮罩应被检测为遮挡红框");
+        raise_overlay(w, true, false, true);
+        assert!(!needs_raise(w, true, false), "抬升后红框应重新压在全屏置顶遮罩之上");
+
+        unsafe {
+            let _ = DestroyWindow(mock);
+            for edge in w.edges {
+                let _ = DestroyWindow(edge);
+            }
+            let _ = DestroyWindow(w.bar);
+        }
     }
 }
